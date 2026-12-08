@@ -71,5 +71,9 @@ Obsidian's "analysis" is synthesised from a hash of the track id; there is no au
 | `S/playback/automix/analysis/TempoEstimator.kt` | Ellis, "Beat Tracking by Dynamic Programming" (2007); `librosa.beat.tempo` (ISC) | Autocorrelation with a log-normal prior at 120 BPM; the Fourier refinement is original. No source copied. |
 | `S/playback/automix/analysis/BeatTracker.kt` | Ellis (2007); `librosa.beat.beat_track` (ISC) | The dynamic-programming recursion and tail rule; the attack refinement, grid fit and confidence are original. No source copied. qm-dsp TempoTrackV2 is not used. |
 | `S/playback/automix/analysis/DownbeatPicker.kt` | Goto and Muraoka (1999); Davies and Plumbley (2006) | Bar phase from bass onset and harmonic change at beats; written from the ideas. |
+| `S/playback/automix/analysis/EnergyCurves.kt` | RMS level (textbook); the 0.5 s curve schema recorded from Obsidian | Re-implemented; Obsidian synthesises the values, MetroLoop measures them. |
+| `S/playback/automix/analysis/Structure.kt` | the audible-range (10% of the 85th-percentile level) and 0.7 x mean energy rules recorded from Obsidian | The two thresholds reused; the bar-level reading, phrase snapping and code are original. |
+| `S/playback/automix/analysis/MixCandidates.kt` | the candidate type names recorded from Obsidian | Names reused; detection and scoring are original. |
+| `S/playback/automix/analysis/KeyDetector.kt` | Krumhansl and Schmuckler key finding; Krumhansl-Kessler (1982) profiles (published data) | The 24-profile correlation; chroma by plain semitone banding over C2-B6. Mixxx and qm-dsp key detectors (GPL-2.0-or-later) were not copied. |
 
 No Haze, Kawarp, Spicy Lyrics, compose-cupertino or SF Pro code or assets are bundled. Blur goes through Compose and Metrolist's `BlurCompat`, icons come from Material Symbols, and fonts follow the app setting.

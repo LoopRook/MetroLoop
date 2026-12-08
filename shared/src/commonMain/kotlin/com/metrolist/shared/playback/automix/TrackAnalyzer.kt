@@ -13,8 +13,14 @@ package com.metrolist.shared.playback.automix
 import com.metrolist.shared.playback.automix.analysis.AnalysisParams
 import com.metrolist.shared.playback.automix.analysis.AttackEnvelope
 import com.metrolist.shared.playback.automix.analysis.BeatTracker
+import com.metrolist.shared.playback.automix.analysis.ChromaExtractor
 import com.metrolist.shared.playback.automix.analysis.DownbeatPicker
+import com.metrolist.shared.playback.automix.analysis.EnergyCurves
+import com.metrolist.shared.playback.automix.analysis.FineEnergy
+import com.metrolist.shared.playback.automix.analysis.KeyDetector
+import com.metrolist.shared.playback.automix.analysis.MixCandidates
 import com.metrolist.shared.playback.automix.analysis.OnsetEnvelope
+import com.metrolist.shared.playback.automix.analysis.Structure
 import com.metrolist.shared.playback.automix.analysis.TempoEstimator
 import com.metrolist.shared.playback.automix.dsp.PowerFrameSink
 import com.metrolist.shared.playback.automix.dsp.Resampler
@@ -96,24 +102,55 @@ class TrackAnalyzer {
         val onset = front.onset
         val frames = onset.frameCount
         var analysis = TrackAnalysis(trackId = trackId, durationMs = durationMs)
-        val tempo = TempoEstimator.estimate(onset.flux, frames) ?: return analysis
-        val beatFrames = BeatTracker.trackFrames(onset.flux, frames, tempo.bpm)
-        if (beatFrames.size < MIN_BEATS) return analysis
-        val times = BeatTracker.refine(beatFrames, front.attack.energy, front.attack.blockCount)
-        val track = BeatTracker.describe(times, beatFrames, onset.flux, frames)
-        val confidence = BeatTracker.confidence(track, tempo.periodicity)
-        // A steady grid gives a far better tempo than the 23 ms-resolution envelope can: use the fitted interval.
-        val bpm = if (track.stability >= STEADY && track.intervalSec > 0.0) 60.0 / track.intervalSec else tempo.bpm
-        val beatsMs = IntArray(times.size) { (times[it] * 1000.0).roundToInt() }
-        val downbeats = DownbeatPicker.pick(times, onset.lowFlux, frames)
+
+        // Tempo, beats and bars.
+        var beatTimes = DoubleArray(0)
+        val tempo = TempoEstimator.estimate(onset.flux, frames)
+        if (tempo != null) {
+            val beatFrames = BeatTracker.trackFrames(onset.flux, frames, tempo.bpm)
+            if (beatFrames.size >= MIN_BEATS) {
+                val times = BeatTracker.refine(beatFrames, front.attack.energy, front.attack.blockCount)
+                val track = BeatTracker.describe(times, beatFrames, onset.flux, frames)
+                val confidence = BeatTracker.confidence(track, tempo.periodicity)
+                // A steady grid gives a far better tempo than the 23 ms-resolution envelope can: use the fitted interval.
+                val bpm = if (track.stability >= STEADY && track.intervalSec > 0.0) 60.0 / track.intervalSec else tempo.bpm
+                val downbeats = DownbeatPicker.pick(times, onset.lowFlux, frames, chromaNovelty = front.chroma.noveltyAtBeats(times))
+                beatTimes = times
+                analysis =
+                    analysis.copy(
+                        bpm = bpm.toFloat(),
+                        beatConfidence = confidence,
+                        beats = BeatGrid.fromTimes(IntArray(times.size) { (times[it] * 1000.0).roundToInt() }),
+                        downbeatPhase = downbeats.phase,
+                        downbeatConfidence = downbeats.confidence,
+                    )
+            }
+        }
+
+        // Energy and structure.
+        val fineCount = front.energy.blockCount
+        val fineRms = EnergyCurves.rms(front.energy.meanSquare, fineCount)
+        val lowBlocks = EnergyCurves.lowBandPerBlock(onset.lowMeanSquare, frames, fineCount)
+        val measuredSec = front.samples.toDouble() / AnalysisParams.SAMPLE_RATE
+        val gridTrusted = analysis.beatConfidence >= TRUSTED_GRID && beatTimes.isNotEmpty()
+        val bars = if (gridTrusted) analysis.downbeatTimesMs().let { d -> DoubleArray(d.size) { d[it] / 1000.0 } } else DoubleArray(0)
+        val structure = Structure.analyse(fineRms, fineCount, bars, measuredSec)
+        val candidates = MixCandidates.build(structure)
         analysis =
             analysis.copy(
-                bpm = bpm.toFloat(),
-                beatConfidence = confidence,
-                beats = BeatGrid.fromTimes(beatsMs),
-                downbeatPhase = downbeats.phase,
-                downbeatConfidence = downbeats.confidence,
+                audibleStartMs = structure.audibleStartMs,
+                contentEndMs = structure.contentEndMs,
+                introEndMs = structure.introEndMs,
+                outroStartMs = structure.outroStartMs,
+                phraseBoundariesMs = structure.phraseBoundariesMs,
+                mixInCandidates = candidates.mixIn,
+                mixOutCandidates = candidates.mixOut,
+                energyCurve = if (fineCount > 0) EnergyCurves.curve(front.energy.meanSquare, fineCount) else null,
+                lowEnergyCurve = if (fineCount > 0) EnergyCurves.curve(lowBlocks, fineCount) else null,
             )
+
+        // Key.
+        KeyDetector.detect(front.chroma.total())?.let { analysis = analysis.copy(key = it.key, keyConfidence = it.confidence) }
         return analysis
     }
 
@@ -124,6 +161,8 @@ class TrackAnalyzer {
     ) {
         val onset = OnsetEnvelope((expectedSeconds * AnalysisParams.FRAME_RATE).toInt() + 8)
         val attack = AttackEnvelope((expectedSeconds * AnalysisParams.SAMPLE_RATE).toInt() + 8)
+        val energy = FineEnergy(expectedSeconds)
+        val chroma = ChromaExtractor((expectedSeconds * AnalysisParams.FRAME_RATE).toInt() + 8)
         var samples = 0L
             private set
 
@@ -140,7 +179,10 @@ class TrackAnalyzer {
             StftProcessor(
                 AnalysisParams.FRAME_SIZE,
                 AnalysisParams.HOP,
-                PowerFrameSink { index, power -> onset.onFrame(index, power) },
+                PowerFrameSink { index, power ->
+                    onset.onFrame(index, power)
+                    chroma.onFrame(index, power)
+                },
             )
 
         fun push(
@@ -157,6 +199,7 @@ class TrackAnalyzer {
         fun finish() {
             if (resampler != null) consume(converted, resampler.finish(converted, 0))
             stft.finish()
+            energy.finish()
         }
 
         private fun consume(
@@ -166,6 +209,7 @@ class TrackAnalyzer {
             if (length <= 0) return
             samples += length
             attack.push(data, 0, length)
+            energy.push(data, 0, length)
             stft.push(data, 0, length)
         }
     }
@@ -177,5 +221,8 @@ class TrackAnalyzer {
 
         // Share of beats within 15% of a beat of the fitted grid above which the grid interval is trusted over the envelope estimate.
         const val STEADY = 0.8
+
+        // Beat confidence from which the beat grid defines the bars used for structure; below it two-second bars are assumed.
+        const val TRUSTED_GRID = 0.3
     }
 }

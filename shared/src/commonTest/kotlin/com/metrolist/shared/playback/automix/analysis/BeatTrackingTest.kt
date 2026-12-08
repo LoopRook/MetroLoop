@@ -131,4 +131,20 @@ class BeatTrackingTest {
             for (i in 1 until times.size) assertTrue(times[i] > times[i - 1])
             assertTrue(analysis.hasBeatGrid)
         }
+
+    @Test
+    fun clicksUnderBroadbandNoiseAreStillTracked() =
+        runTest {
+            val fixture = Fixtures.clickTrack(124.0, seconds = 90.0)
+            val noise = Signals.noise(fixture.sampleRate, 90.0, amplitude = 0.05)
+            val mixed = FloatArray(fixture.samples.size) { fixture.samples[it] + noise[it] }
+            val analysis = analyse(ClickFixture(mixed, fixture.sampleRate, fixture.beatTimesSec, fixture.downbeatTimesSec, fixture.bpm))
+            val f = Fixtures.fMeasure(beatsSec(analysis), fixture.beatTimesSec)
+            val mae = Fixtures.meanAbsoluteError(beatsSec(analysis), fixture.beatTimesSec) * 1000
+            println(
+                "automix-metric: 124 BPM clicks + white noise (about 0 dB SNR on average) -> bpm=${analysis.bpm}, F=$f, MAE=$mae ms, beatConfidence=${analysis.beatConfidence}",
+            )
+            assertTrue(abs(analysis.bpm - 124f) <= 0.5, "bpm ${analysis.bpm}")
+            assertTrue(f >= 0.9, "F-measure $f")
+        }
 }
