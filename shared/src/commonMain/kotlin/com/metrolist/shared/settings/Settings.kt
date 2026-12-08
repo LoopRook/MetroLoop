@@ -157,14 +157,13 @@ import com.metrolist.shared.constants.LyricsShareImageStyleKey
 import com.metrolist.shared.constants.LyricsShowOriginalLyricsKey
 import com.metrolist.shared.constants.LyricsYoutubeCaptionsEnabledKey
 import com.metrolist.shared.constants.MatugenThemeKey
-// MetroLoop: Obsidian style preference keys
-import com.metrolist.shared.constants.MetroLoopObsidianMasterKey
-import com.metrolist.shared.constants.MetroLoopPlayerLayoutKey
-import com.metrolist.shared.constants.MetroLoopPlayerMorphKey
-import com.metrolist.shared.constants.MetroLoopPressSquishKey
-import com.metrolist.shared.constants.MetroLoopProgressBarKey
-import com.metrolist.shared.constants.MetroLoopSongTransitionKey
-import com.metrolist.shared.constants.MetroLoopTextBlurInKey
+import com.metrolist.shared.constants.MetroLoopObsidianMasterKey // MetroLoop: Obsidian style key
+import com.metrolist.shared.constants.MetroLoopPlayerLayoutKey // MetroLoop: Obsidian style key
+import com.metrolist.shared.constants.MetroLoopPlayerMorphKey // MetroLoop: Obsidian style key
+import com.metrolist.shared.constants.MetroLoopPressSquishKey // MetroLoop: Obsidian style key
+import com.metrolist.shared.constants.MetroLoopProgressBarKey // MetroLoop: Obsidian style key
+import com.metrolist.shared.constants.MetroLoopSongTransitionKey // MetroLoop: Obsidian style key
+import com.metrolist.shared.constants.MetroLoopTextBlurInKey // MetroLoop: Obsidian style key
 import com.metrolist.shared.constants.MinimumSongDurationSecondsKey
 import com.metrolist.shared.constants.MonochromePlayerControlsKey
 import com.metrolist.shared.constants.MultilineSongTitlesKey
