@@ -242,6 +242,9 @@ import com.metrolist.shared.ui.navigation.currentAdaptiveLayout
 import com.metrolist.shared.ui.navigation.isNavigationBar
 import com.metrolist.shared.ui.navigation.navigationPopupSource
 import com.metrolist.shared.ui.navigation.rememberNavigationMotion
+import com.metrolist.shared.ui.obsidian.morph.ObsidianSheetMotion // MetroLoop: Obsidian morph
+import com.metrolist.shared.ui.obsidian.morph.obsidianPrismOverlay // MetroLoop: Obsidian morph
+import com.metrolist.shared.ui.obsidian.rememberObsidianStyle // MetroLoop: Obsidian morph
 import com.metrolist.shared.ui.playback.LocalPlaybackController
 import com.metrolist.shared.ui.playback.PlaybackController
 import com.metrolist.shared.ui.playback.PlaybackControllerPlayerSession
@@ -2052,12 +2055,15 @@ fun MobileApp(
                     val collapsedLeft = with(density) { (collapsedBounds.left - playerRootOffset.x).toDp() }.coerceIn(0.dp, playerWidth)
                     val collapsedRight =
                         (playerWidth - with(density) { (collapsedBounds.right - playerRootOffset.x).toDp() }).coerceIn(0.dp, playerWidth)
+                    val obsidianStyle = rememberObsidianStyle() // MetroLoop: Obsidian morph
                     val sheetState =
                         rememberBottomSheetState(
                             dismissedBound = 0.dp,
                             collapsedBound = collapsedBound.coerceIn(0.dp, maxHeight),
                             expandedBound = maxHeight,
                             initialAnchor = COLLAPSED_ANCHOR,
+                            spatialSpec = if (obsidianStyle.morph) ObsidianSheetMotion.spatialSpec else null, // MetroLoop
+                            releasePolicy = if (obsidianStyle.morph) ObsidianSheetMotion.releasePolicy else null, // MetroLoop
                         )
                     LaunchedEffect(sheetState) {
                         snapshotFlow { sheetState.targetAnchor }.drop(1).collect { anchor ->
@@ -2131,6 +2137,20 @@ fun MobileApp(
                             isCollapsedContentClickable = false,
                             preserveContentWhenCollapsed = true,
                             morphCollapsedContainer = true,
+                            // MetroLoop: prism wavefront from the mini player's centre (no-op on iOS and desktop for now).
+                            sheetOverlay =
+                                Modifier.obsidianPrismOverlay(
+                                    progress = { sheetState.progress },
+                                    origin = {
+                                        Offset(
+                                            (collapsedLeft + playerWidth - collapsedRight).value / 2f / playerWidth.value,
+                                            miniPlayerHeight.value / 2f / maxHeight.value,
+                                        )
+                                    },
+                                    primary = MaterialTheme.colorScheme.primary,
+                                    accent = MaterialTheme.colorScheme.tertiary,
+                                    enabled = obsidianStyle.morph,
+                                ),
                             collapsedContent = {
                                 val miniPlayerActive = !sheetState.isExpanded
                                 val positionMs = playerSession.currentPosition.collectWhilePlayerActive(miniPlayerActive)
