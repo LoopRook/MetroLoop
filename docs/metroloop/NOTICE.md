@@ -67,5 +67,9 @@ Obsidian's "analysis" is synthesised from a hash of the track id; there is no au
 | `S/playback/automix/dsp/Stft.kt` | `librosa.stft` conventions (ISC) | Centred frames and periodic Hann window; written from the definition. |
 | `S/playback/automix/dsp/Resampler.kt` | Crochiere and Rabiner (1983); Kaiser (1974) | Polyphase FIR resampler with a Kaiser-windowed sinc; written from the references. |
 | `S/playback/automix/dsp/MelBank.kt` | Slaney, Auditory Toolbox (1998); `librosa.filters.mel` (ISC) | Slaney mel scale and area normalisation; re-derived, no source copied. |
+| `S/playback/automix/analysis/OnsetEnvelope.kt` | spectral flux (Masri 1996; Bello et al. 2005); `librosa.onset.onset_strength` (ISC) | Mean over mel bands of the half-wave rectified log-power difference; written from the definition. |
+| `S/playback/automix/analysis/TempoEstimator.kt` | Ellis, "Beat Tracking by Dynamic Programming" (2007); `librosa.beat.tempo` (ISC) | Autocorrelation with a log-normal prior at 120 BPM; the Fourier refinement is original. No source copied. |
+| `S/playback/automix/analysis/BeatTracker.kt` | Ellis (2007); `librosa.beat.beat_track` (ISC) | The dynamic-programming recursion and tail rule; the attack refinement, grid fit and confidence are original. No source copied. qm-dsp TempoTrackV2 is not used. |
+| `S/playback/automix/analysis/DownbeatPicker.kt` | Goto and Muraoka (1999); Davies and Plumbley (2006) | Bar phase from bass onset and harmonic change at beats; written from the ideas. |
 
 No Haze, Kawarp, Spicy Lyrics, compose-cupertino or SF Pro code or assets are bundled. Blur goes through Compose and Metrolist's `BlurCompat`, icons come from Material Symbols, and fonts follow the app setting.

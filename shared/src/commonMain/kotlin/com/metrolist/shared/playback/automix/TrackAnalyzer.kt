@@ -1,0 +1,181 @@
+/**
+ * Metrolist Project (C) 2026
+ * Licensed under GPL-3.0 | See git history for contributors
+ *
+ * MetroLoop (Metrolist fork), GPL-3.0. Entry point of the analysis core. The pipeline (resample to 22,050 Hz,
+ * STFT, log-mel flux, tempo, dynamic-programming beats, downbeats, energy, structure, key) follows the method
+ * documented for librosa (ISC licence; https://librosa.org) and the papers cited in each stage. Written fresh;
+ * no Obsidian code is involved (Obsidian's own "analysis" is a hash of the track id).
+ */
+
+package com.metrolist.shared.playback.automix
+
+import com.metrolist.shared.playback.automix.analysis.AnalysisParams
+import com.metrolist.shared.playback.automix.analysis.AttackEnvelope
+import com.metrolist.shared.playback.automix.analysis.BeatTracker
+import com.metrolist.shared.playback.automix.analysis.DownbeatPicker
+import com.metrolist.shared.playback.automix.analysis.OnsetEnvelope
+import com.metrolist.shared.playback.automix.analysis.TempoEstimator
+import com.metrolist.shared.playback.automix.dsp.PowerFrameSink
+import com.metrolist.shared.playback.automix.dsp.Resampler
+import com.metrolist.shared.playback.automix.dsp.StftProcessor
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlin.math.roundToInt
+
+/**
+ * Decoded audio for the analyser: mono float samples in -1..1 at [sampleRate]. A decoder (MediaCodec on Android,
+ * FFmpeg on desktop) downmixes and implements this; the analyser resamples as needed.
+ */
+interface MonoPcmSource {
+    val sampleRate: Int
+
+    /** Reads up to [length] samples into [buffer] at [offset]. Returns the count (at least 1), or -1 at the end. May block. */
+    fun read(
+        buffer: FloatArray,
+        offset: Int,
+        length: Int,
+    ): Int
+}
+
+/** [MonoPcmSource] over samples already in memory. */
+class FloatArrayPcmSource(
+    private val samples: FloatArray,
+    override val sampleRate: Int,
+) : MonoPcmSource {
+    private var position = 0
+
+    override fun read(
+        buffer: FloatArray,
+        offset: Int,
+        length: Int,
+    ): Int {
+        if (position >= samples.size) return -1
+        val n = minOf(length, samples.size - position)
+        samples.copyInto(buffer, offset, position, position + n)
+        position += n
+        return n
+    }
+}
+
+/**
+ * Analyses one track. The audio is streamed in blocks: only the onset envelopes, a coarse attack envelope and a
+ * few per-frame features are kept (about 2 MB for a 4-minute track), never the full PCM. Cancellable: the
+ * coroutine is checked between blocks, and a cancelled analysis leaves nothing behind.
+ */
+class TrackAnalyzer {
+    /**
+     * Reads [pcm] to its end and returns the analysis. [durationMs] is the duration the player reports; it is
+     * stored for cache invalidation. Pass 0 to use the measured length.
+     */
+    suspend fun analyze(
+        trackId: String,
+        pcm: MonoPcmSource,
+        durationMs: Long,
+    ): TrackAnalysis {
+        val expectedSeconds = if (durationMs > 0) durationMs / 1000.0 else DEFAULT_EXPECTED_SECONDS
+        val front = FrontEnd(pcm.sampleRate, expectedSeconds)
+        val block = FloatArray(READ_BLOCK)
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            val n = pcm.read(block, 0, block.size)
+            if (n <= 0) break
+            front.push(block, n)
+        }
+        front.finish()
+        currentCoroutineContext().ensureActive()
+        val measuredMs = (front.samples * 1000L / AnalysisParams.SAMPLE_RATE)
+        return interpret(trackId, if (durationMs > 0) durationMs else measuredMs, front)
+    }
+
+    private fun interpret(
+        trackId: String,
+        durationMs: Long,
+        front: FrontEnd,
+    ): TrackAnalysis {
+        val onset = front.onset
+        val frames = onset.frameCount
+        var analysis = TrackAnalysis(trackId = trackId, durationMs = durationMs)
+        val tempo = TempoEstimator.estimate(onset.flux, frames) ?: return analysis
+        val beatFrames = BeatTracker.trackFrames(onset.flux, frames, tempo.bpm)
+        if (beatFrames.size < MIN_BEATS) return analysis
+        val times = BeatTracker.refine(beatFrames, front.attack.energy, front.attack.blockCount)
+        val track = BeatTracker.describe(times, beatFrames, onset.flux, frames)
+        val confidence = BeatTracker.confidence(track, tempo.periodicity)
+        // A steady grid gives a far better tempo than the 23 ms-resolution envelope can: use the fitted interval.
+        val bpm = if (track.stability >= STEADY && track.intervalSec > 0.0) 60.0 / track.intervalSec else tempo.bpm
+        val beatsMs = IntArray(times.size) { (times[it] * 1000.0).roundToInt() }
+        val downbeats = DownbeatPicker.pick(times, onset.lowFlux, frames)
+        analysis =
+            analysis.copy(
+                bpm = bpm.toFloat(),
+                beatConfidence = confidence,
+                beats = BeatGrid.fromTimes(beatsMs),
+                downbeatPhase = downbeats.phase,
+                downbeatConfidence = downbeats.confidence,
+            )
+        return analysis
+    }
+
+    /** Streams PCM through the resampler and STFT into the per-frame feature collectors. */
+    private class FrontEnd(
+        sourceRate: Int,
+        expectedSeconds: Double,
+    ) {
+        val onset = OnsetEnvelope((expectedSeconds * AnalysisParams.FRAME_RATE).toInt() + 8)
+        val attack = AttackEnvelope((expectedSeconds * AnalysisParams.SAMPLE_RATE).toInt() + 8)
+        var samples = 0L
+            private set
+
+        private val resampler = if (sourceRate == AnalysisParams.SAMPLE_RATE) null else Resampler(sourceRate, AnalysisParams.SAMPLE_RATE)
+        private val converted =
+            if (resampler ==
+                null
+            ) {
+                FloatArray(0)
+            } else {
+                FloatArray(maxOf(resampler.maxOutputLength(READ_BLOCK), resampler.maxFinishLength))
+            }
+        private val stft =
+            StftProcessor(
+                AnalysisParams.FRAME_SIZE,
+                AnalysisParams.HOP,
+                PowerFrameSink { index, power -> onset.onFrame(index, power) },
+            )
+
+        fun push(
+            block: FloatArray,
+            length: Int,
+        ) {
+            if (resampler == null) {
+                consume(block, length)
+            } else {
+                consume(converted, resampler.process(block, 0, length, converted, 0))
+            }
+        }
+
+        fun finish() {
+            if (resampler != null) consume(converted, resampler.finish(converted, 0))
+            stft.finish()
+        }
+
+        private fun consume(
+            data: FloatArray,
+            length: Int,
+        ) {
+            if (length <= 0) return
+            samples += length
+            attack.push(data, 0, length)
+            stft.push(data, 0, length)
+        }
+    }
+
+    private companion object {
+        const val READ_BLOCK = 8192
+        const val DEFAULT_EXPECTED_SECONDS = 240.0
+        const val MIN_BEATS = 8
+
+        // Share of beats within 15% of a beat of the fitted grid above which the grid interval is trusted over the envelope estimate.
+        const val STEADY = 0.8
+    }
+}
