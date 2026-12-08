@@ -9,17 +9,23 @@
 
 package com.metrolist.shared.ui.obsidian.immersive
 
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Canvas
-import androidx.compose.ui.graphics.FilterQuality
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import coil3.SingletonImageLoader
+import coil3.compose.LocalPlatformContext
+import coil3.request.ImageRequest
+import coil3.request.SuccessResult
+import coil3.size.Scale
+import com.metrolist.shared.ui.utils.configurePreparedArtwork
+import com.metrolist.shared.ui.utils.toImageBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
+import kotlin.math.max
 
 /** How far from each edge a letterbox bar is looked for. A bar that fills this whole span is dark art, not a bar. */
 const val LETTERBOX_SCAN_FRACTION = 0.26f
@@ -30,11 +36,14 @@ const val LETTERBOX_ASPECT_TOLERANCE = 0.02f
 /** A pixel at or below this brightness (0 to 255) counts as black. */
 internal const val LETTERBOX_BLACK_LEVEL = 24
 
-/** The share of a row or column that must be black for it to belong to a bar (a little noise is allowed). */
-internal const val LETTERBOX_BLACK_SHARE = 0.98f
+/** The share of a row or column that must be black for it to belong to a bar. Bars are flat: almost no exceptions. */
+internal const val LETTERBOX_BLACK_SHARE = 0.99f
 
-/** The cover is looked at on a grid this many cells on a side, which is plenty for bars and cheap to read. */
-internal const val LETTERBOX_GRID = 96
+/** How much two opposite bars may differ in thickness (a share of the thicker one, at least two cells). Real bars are even. */
+internal const val LETTERBOX_SYMMETRY = 0.25f
+
+/** The cover is sampled to fit this many pixels on its long side, which is plenty for bars and cheap to decode and read. */
+internal const val LETTERBOX_SAMPLE_EDGE = 128
 
 /**
  * The picture inside an image, as fractions of its width and height: the image without black letterbox rows or pillarbox
@@ -54,9 +63,15 @@ internal class ArtworkContent(
 }
 
 /**
- * Finds the black bars of a letterboxed cover (a 16:9 video frame in a 4:3 or square image) from [grid], the image
- * sampled to [gridWidth] by [gridHeight] ARGB pixels, and returns the picture between them. Bars are looked for up to
- * [LETTERBOX_SCAN_FRACTION] from each edge, and only when the image is not square (see [LETTERBOX_ASPECT_TOLERANCE]).
+ * Finds the black bars of a letterboxed cover (a 16:9 video frame in a 4:3 or square image) from [grid], the cover at its
+ * own aspect ratio sampled to [gridWidth] by [gridHeight] ARGB pixels, and returns the picture between them.
+ *
+ * Only real letterbox bars are cut, never a dark band that belongs to the artwork:
+ * - the image is not square (see [LETTERBOX_ASPECT_TOLERANCE]; [imageWidth] and [imageHeight] are the source's);
+ * - the band is flat near-black across the whole width (or height), up to [LETTERBOX_SCAN_FRACTION] from the edge;
+ * - the opposite edge has a band of about the same thickness ([LETTERBOX_SYMMETRY]): top and bottom, or left and right.
+ *   A band on one edge only, or two unequal ones, is artwork;
+ * - a band that fills the whole scan is a dark cover, not a bar.
  * One grid cell is cut off each stripped side so a blended edge row cannot show as a dark line.
  */
 internal fun detectLetterbox(
@@ -95,11 +110,15 @@ internal fun detectLetterbox(
     while (left < columnLimit && columnIsBlack(left)) left++
     var right = 0
     while (right < columnLimit && columnIsBlack(gridWidth - 1 - right)) right++
-    // A bar that runs the whole scan is a dark cover, not a bar.
-    if (top >= rowLimit) top = 0
-    if (bottom >= rowLimit) bottom = 0
-    if (left >= columnLimit) left = 0
-    if (right >= columnLimit) right = 0
+    // A band that runs the whole scan is a dark cover, not a bar; an unmatched or uneven pair is artwork.
+    if (top >= rowLimit || bottom >= rowLimit || !barsMatch(top, bottom)) {
+        top = 0
+        bottom = 0
+    }
+    if (left >= columnLimit || right >= columnLimit || !barsMatch(left, right)) {
+        left = 0
+        right = 0
+    }
     if (top + bottom + left + right == 0) return ArtworkContent.Full
     if (top > 0) top++
     if (bottom > 0) bottom++
@@ -113,6 +132,12 @@ internal fun detectLetterbox(
     )
 }
 
+/** Two opposite bars belong to one letterbox when both exist and are about equally thick. */
+private fun barsMatch(
+    first: Int,
+    second: Int,
+): Boolean = first > 0 && second > 0 && abs(first - second) <= max(2, (max(first, second) * LETTERBOX_SYMMETRY).toInt())
+
 private fun isBlack(argb: Int): Boolean {
     val red = (argb shr 16) and 0xFF
     val green = (argb shr 8) and 0xFF
@@ -120,22 +145,56 @@ private fun isBlack(argb: Int): Boolean {
     return (299 * red + 587 * green + 114 * blue) / 1000 <= LETTERBOX_BLACK_LEVEL
 }
 
+/** The last few covers' results, by URL, so a remount (lyrics closing, a cover coming back) does not scan again. Main thread only. */
+private val letterboxCache = LinkedHashMap<String, ArtworkContent>()
+private const val LETTERBOX_CACHE_SIZE = 24
+
+private fun cachedLetterbox(url: String): ArtworkContent? = letterboxCache.remove(url)?.also { letterboxCache[url] = it }
+
+private fun cacheLetterbox(
+    url: String,
+    content: ArtworkContent,
+) {
+    letterboxCache.remove(url)
+    letterboxCache[url] = content
+    while (letterboxCache.size > LETTERBOX_CACHE_SIZE) letterboxCache.remove(letterboxCache.keys.first())
+}
+
 /**
- * The picture inside [this] cover, without its letterbox bars. Reads a [LETTERBOX_GRID] square copy of the cover, so it is
- * cheap and never touches a pixel of the full-size image; any failure answers [ArtworkContent.Full].
+ * The picture inside the cover at [url], without its letterbox bars, or null while it is still being worked out.
+ * The cover is decoded again at a small size that keeps its own aspect ratio (not the window-sized copy the player draws),
+ * off the main thread, so the near-square guard sees the source and no frame pays for it. Results are cached by URL.
+ * A failure answers [ArtworkContent.Full].
  */
-internal fun ImageBitmap.letterboxContent(): ArtworkContent =
-    runCatching {
-        val sample = ImageBitmap(LETTERBOX_GRID, LETTERBOX_GRID)
-        CanvasDrawScope().draw(
-            Density(1f),
-            LayoutDirection.Ltr,
-            Canvas(sample),
-            Size(LETTERBOX_GRID.toFloat(), LETTERBOX_GRID.toFloat()),
-        ) {
-            drawImage(this@letterboxContent, dstSize = IntSize(LETTERBOX_GRID, LETTERBOX_GRID), filterQuality = FilterQuality.Low)
+@Composable
+internal fun rememberArtworkContent(url: String): ArtworkContent? {
+    val context = LocalPlatformContext.current
+    val content by produceState(initialValue = cachedLetterbox(url), url) {
+        if (value == null) {
+            val found =
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        val request =
+                            ImageRequest
+                                .Builder(context)
+                                .data(url)
+                                .size(LETTERBOX_SAMPLE_EDGE, LETTERBOX_SAMPLE_EDGE)
+                                .scale(Scale.FIT)
+                                .configurePreparedArtwork()
+                                .build()
+                        val bitmap = (SingletonImageLoader.get(context).execute(request) as? SuccessResult)?.image?.toImageBitmap()
+                        if (bitmap == null) {
+                            ArtworkContent.Full
+                        } else {
+                            val pixels = IntArray(bitmap.width * bitmap.height)
+                            bitmap.readPixels(pixels)
+                            detectLetterbox(bitmap.width, bitmap.height, pixels, bitmap.width, bitmap.height)
+                        }
+                    }.getOrDefault(ArtworkContent.Full)
+                }
+            cacheLetterbox(url, found)
+            value = found
         }
-        val pixels = IntArray(LETTERBOX_GRID * LETTERBOX_GRID)
-        sample.readPixels(pixels)
-        detectLetterbox(width, height, pixels, LETTERBOX_GRID, LETTERBOX_GRID)
-    }.getOrDefault(ArtworkContent.Full)
+    }
+    return content
+}

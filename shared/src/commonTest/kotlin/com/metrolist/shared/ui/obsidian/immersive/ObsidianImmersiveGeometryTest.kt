@@ -111,16 +111,11 @@ class ObsidianImmersiveGeometryTest {
     }
 
     @Test
-    fun theLayerFadesWithItsProgressAndTheCardIsItsComplement() {
+    fun theLayerFadesWithItsProgress() {
         near(0f, immersiveLayerAlpha(0f))
         near(0.5f, immersiveLayerAlpha(0.5f))
         near(1f, immersiveLayerAlpha(1f))
         near(1f, immersiveLayerAlpha(1.3f))
-        for (i in 0..100) {
-            val p = i / 100f
-            near(1f, immersiveLayerAlpha(p) + immersiveCardAlpha(p), "p=$p")
-        }
-        // Fully shown art: the card is not seen.
-        near(0f, immersiveCardAlpha(1f))
+        near(0f, immersiveLayerAlpha(-0.2f))
     }
 }

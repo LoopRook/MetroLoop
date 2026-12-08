@@ -4,10 +4,13 @@ package com.metrolist.shared.ui.obsidian.immersive
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class ArtworkLetterboxTest {
-    private val gridSize = 96
+    // A 4:3 source sampled to 128 x 96, as the detector gets it.
+    private val gridWidth = 128
+    private val gridHeight = 96
     private val black = 0xFF000000.toInt()
     private val picture = 0xFF8844AA.toInt()
 
@@ -24,17 +27,21 @@ class ArtworkLetterboxTest {
         left: Int = 0,
         right: Int = 0,
         fill: Int = picture,
-    ) = IntArray(gridSize * gridSize) { i ->
-        val x = i % gridSize
-        val y = i / gridSize
-        if (y < top || y >= gridSize - bottom || x < left || x >= gridSize - right) black else fill
+        width: Int = gridWidth,
+        height: Int = gridHeight,
+    ) = IntArray(width * height) { i ->
+        val x = i % width
+        val y = i / width
+        if (y < top || y >= height - bottom || x < left || x >= width - right) black else fill
     }
 
     private fun detect(
         grid: IntArray,
         width: Int = 480,
         height: Int = 360,
-    ) = detectLetterbox(width, height, grid, gridSize, gridSize)
+        gridW: Int = gridWidth,
+        gridH: Int = gridHeight,
+    ) = detectLetterbox(width, height, grid, gridW, gridH)
 
     @Test
     fun aCoverWithoutBarsIsLeftAlone() {
@@ -42,7 +49,7 @@ class ArtworkLetterboxTest {
     }
 
     @Test
-    fun blackBarsAtTheTopAndBottomAreStripped() {
+    fun matchingBlackBarsAtTheTopAndBottomAreStripped() {
         // 12 of 96 rows is the 12.5 percent bar of a 16:9 frame in a 4:3 image.
         val content = detect(grid(top = 12, bottom = 12))
         // One cell is cut off each stripped side on top of the bar, so no blended row is left.
@@ -53,37 +60,81 @@ class ArtworkLetterboxTest {
     }
 
     @Test
-    fun barsOnOneSideOnlyAreStrippedOnThatSideOnly() {
-        val content = detect(grid(top = 10))
-        near(11f / 96f, content.top)
-        near(1f, content.bottom)
+    fun barsThatDifferByACellOrTwoStillMatch() {
+        val content = detect(grid(top = 12, bottom = 13))
+        near(13f / 96f, content.top)
+        near(1f - 14f / 96f, content.bottom)
     }
 
     @Test
-    fun pillarboxColumnsAreStrippedToo() {
-        val content = detect(grid(left = 14, right = 14), width = 360, height = 480)
-        near(15f / 96f, content.left)
-        near(1f - 15f / 96f, content.right)
+    fun pillarboxColumnsAreStrippedWhenBothSidesMatch() {
+        val content = detect(grid(left = 18, right = 18, width = 96, height = 128), width = 360, height = 480, gridW = 96, gridH = 128)
+        near(19f / 96f, content.left)
+        near(1f - 19f / 96f, content.right)
         near(0f, content.top)
         near(1f, content.bottom)
     }
 
     @Test
-    fun aSquareImageIsNeverStrippedEvenWithBlackRows() {
+    fun aBandOnOneEdgeOnlyIsArtworkNotABar() {
+        // A black sky, a dark title band: no opposite bar, so nothing is cut.
+        assertTrue(detect(grid(top = 12)).isFull)
+        assertTrue(detect(grid(bottom = 12)).isFull)
+        assertTrue(detect(grid(left = 20), width = 480, height = 360).isFull)
+    }
+
+    @Test
+    fun twoBandsOfVeryDifferentThicknessAreArtworkNotALetterbox() {
+        // A real letterbox is even; 5 rows against 20 is a design, not a bar.
+        assertTrue(detect(grid(top = 5, bottom = 20)).isFull)
+        assertTrue(detect(grid(top = 3, bottom = 12)).isFull)
+    }
+
+    @Test
+    fun aDarkBandWithBrightSpecksIsArtworkNotABar() {
+        // A night sky at both edges with stars: a few bright cells in every row break the flat black.
+        val sky = grid(top = 12, bottom = 12)
+        for (y in listOf(2, 5, 8, 10)) for (x in listOf(10, 60, 100)) sky[y * gridWidth + x] = 0xFFFFFFFF.toInt()
+        for (y in listOf(86, 90)) for (x in listOf(20, 70, 110)) sky[y * gridWidth + x] = 0xFFFFFFFF.toInt()
+        val content = detect(sky)
+        // The starry rows are not bars, so the bar is cut short or not at all; it never reaches into the stars' rows.
+        assertTrue(content.top <= 2f / 96f, "top ${content.top}")
+        assertTrue(content.bottom >= 1f - 6f / 96f, "bottom ${content.bottom}")
+    }
+
+    @Test
+    fun aDarkButNotBlackBandIsArtwork() {
+        val dim = grid(top = 12, bottom = 12)
+        for (i in 0 until 12 * gridWidth) dim[i] = 0xFF505050.toInt()
+        for (i in (gridHeight - 12) * gridWidth until gridHeight * gridWidth) dim[i] = 0xFF505050.toInt()
+        assertTrue(detect(dim).isFull)
+    }
+
+    @Test
+    fun aRealCoverWithBlackBandsOnBothEdgesButNotUniformIsKept() {
+        // Dark bands that are gradients (a vignette) rise above black within a few rows, so only the flat part would count,
+        // and that is below the symmetric-bar test here: top is flat for 3 rows, bottom for 12.
+        val g = grid(top = 12, bottom = 12)
+        for (y in 3 until 12) for (x in 0 until gridWidth) g[y * gridWidth + x] = 0xFF303030.toInt()
+        assertTrue(detect(g).isFull)
+    }
+
+    @Test
+    fun aSquareSourceIsNeverStrippedEvenWithBlackBars() {
         assertTrue(detect(grid(top = 12, bottom = 12), width = 500, height = 500).isFull)
         // Within 2 percent of square counts as square.
         assertTrue(detect(grid(top = 12, bottom = 12), width = 500, height = 491).isFull)
         // Just outside it does not.
-        assertTrue(!detect(grid(top = 12, bottom = 12), width = 500, height = 489).isFull)
+        assertFalse(detect(grid(top = 12, bottom = 12), width = 500, height = 489).isFull)
     }
 
     @Test
-    fun aBarThatFillsTheWholeScanIsDarkArtNotABar() {
+    fun aBandThatFillsTheWholeScanIsDarkArtNotABar() {
         // Scanning stops 26 percent from the edge (24 rows of 96). A black area that long is the cover itself.
-        assertTrue(detect(grid(top = 40)).isFull)
-        assertTrue(detect(grid(top = 24)).isFull)
+        assertTrue(detect(grid(top = 40, bottom = 40)).isFull)
+        assertTrue(detect(grid(top = 24, bottom = 24)).isFull)
         // One row short of the scan limit is still a bar.
-        assertTrue(!detect(grid(top = 23)).isFull)
+        assertFalse(detect(grid(top = 23, bottom = 23)).isFull)
     }
 
     @Test
@@ -92,25 +143,17 @@ class ArtworkLetterboxTest {
     }
 
     @Test
-    fun aNoisyBarStillCounts() {
-        val noisy = grid(top = 12)
-        // A couple of off-black pixels in the bar rows (JPEG noise) must not hide it.
-        noisy[3 * gridSize + 5] = 0xFF303030.toInt()
-        val content = detect(noisy)
-        near(13f / 96f, content.top)
-    }
-
-    @Test
-    fun aDarkButNotBlackEdgeIsNotABar() {
-        val dim = grid(top = 12)
-        for (i in 0 until 12 * gridSize) dim[i] = 0xFF505050.toInt()
-        assertTrue(detect(dim).isFull)
+    fun aSingleOffBlackPixelInABarRowStillCounts() {
+        val noisy = grid(top = 12, bottom = 12)
+        // One off-black pixel in a 128 cell row (JPEG noise) must not hide it.
+        noisy[3 * gridWidth + 5] = 0xFF303030.toInt()
+        near(13f / 96f, detect(noisy).top)
     }
 
     @Test
     fun badInputIsFull() {
-        assertTrue(detectLetterbox(0, 0, IntArray(0), gridSize, gridSize).isFull)
-        assertTrue(detectLetterbox(480, 360, IntArray(10), gridSize, gridSize).isFull)
+        assertTrue(detectLetterbox(0, 0, IntArray(0), gridWidth, gridHeight).isFull)
+        assertTrue(detectLetterbox(480, 360, IntArray(10), gridWidth, gridHeight).isFull)
     }
 
     @Test

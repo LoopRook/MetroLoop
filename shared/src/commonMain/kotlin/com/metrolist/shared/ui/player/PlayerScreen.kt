@@ -262,12 +262,13 @@ import com.metrolist.shared.ui.obsidian.background.ObsidianMeshBackground // Met
 import com.metrolist.shared.ui.obsidian.immersive.FullBleedTransitionSource // MetroLoop: T14 Immersive Player Mode
 import com.metrolist.shared.ui.obsidian.immersive.IMMERSIVE_ART_OVERLAP_DP // MetroLoop: T14 Immersive Player Mode
 import com.metrolist.shared.ui.obsidian.immersive.ObsidianImmersiveArtworkLayer // MetroLoop: T14 Immersive Player Mode
+import com.metrolist.shared.ui.obsidian.immersive.artworkSlideEnabled // MetroLoop: T14 Immersive Player Mode
 import com.metrolist.shared.ui.obsidian.immersive.artworkTransitionHostsArtwork // MetroLoop: T14 Immersive Player Mode
 import com.metrolist.shared.ui.obsidian.immersive.expandedArtHeightPx // MetroLoop: T14 Immersive Player Mode
 import com.metrolist.shared.ui.obsidian.immersive.fullBleedLayerPresent // MetroLoop: T14 Immersive Player Mode
 import com.metrolist.shared.ui.obsidian.immersive.fullBleedTransitionRuns // MetroLoop: T14 Immersive Player Mode
 import com.metrolist.shared.ui.obsidian.immersive.fullBleedTransitionSlotAvailable // MetroLoop: T14 Immersive Player Mode
-import com.metrolist.shared.ui.obsidian.immersive.immersiveCardFade // MetroLoop: T14 Immersive Player Mode
+import com.metrolist.shared.ui.obsidian.immersive.immersiveCardHidden // MetroLoop: T14 Immersive Player Mode
 import com.metrolist.shared.ui.obsidian.immersive.immersiveCardTransitionActive // MetroLoop: T14 Immersive Player Mode
 import com.metrolist.shared.ui.obsidian.immersive.immersiveHidesStatusBar // MetroLoop: T14 Immersive Player Mode
 import com.metrolist.shared.ui.obsidian.immersive.movingCoverShown // MetroLoop: T14 Immersive Player Mode
@@ -1713,6 +1714,8 @@ fun PlayerScreen(
                             // the controls. A still cover is drawn here; an Apple animated cover plays over it in the same box.
                             if (immersiveCapable && immersiveLayerVisible && currentSong?.displayThumbnail != null && !showVideoSurface) {
                                 val density = LocalDensity.current
+                                // Before the first layout pass the window height stands in, so the art is never zero tall.
+                                val rootHeightPx = if (playerRootHeightPx > 0f) playerRootHeightPx else windowSize.height.toFloat()
                                 // The poster steps aside once the animation is showing, so it never covers it.
                                 val animationShown by animateFloatAsState(
                                     if (animatedCoverReady && isArtworkCover) 1f else 0f,
@@ -1735,10 +1738,8 @@ fun PlayerScreen(
                                         expandedArtHeightPx(
                                             titleTopPx = songTitleTopPx,
                                             overlapPx = with(density) { IMMERSIVE_ART_OVERLAP_DP.dp.toPx() },
-                                            fallbackPx =
-                                                playerRootHeightPx -
-                                                    with(density) { (navigationBarBottomPadding + 296.dp).toPx() },
-                                            maxPx = playerRootHeightPx,
+                                            fallbackPx = rootHeightPx - with(density) { (navigationBarBottomPadding + 296.dp).toPx() },
+                                            maxPx = rootHeightPx,
                                         ),
                                     transitionOn = fullBleedTransitionOn,
                                     posterAlpha = { 1f - animationShown },
@@ -2550,11 +2551,11 @@ fun PlayerScreen(
                                                                 videoPlaybackResource?.hasVideo == true &&
                                                                 bottomSheetState.isCollapsed,
                                                     )
-                                                // MetroLoop: T14b the card is still drawn for a moving cover, but no transition runs in it,
-                                                // so the swipe must not count it as hosting one.
+                                                // MetroLoop: T14 round 5 with Immersive the card is never seen and hosts nothing,
+                                                // so the swipe must not count it as hosting a transition.
                                                 val compactSwipeSlot =
-                                                    swipeCompactSlot(artworkTransitionSlot, immersiveCapable, movingCover)
-                                                val immersiveFillsSlot = immersiveCapable && immersiveLayerVisible && !showActiveLyrics
+                                                    swipeCompactSlot(artworkTransitionSlot, immersiveCapable)
+                                                val immersiveFillsSlot = immersiveCapable && !showActiveLyrics
                                                 val artworkBoxFillsSlot =
                                                     usesCanvasThumbnail || usesFullscreenThumbnail || immersiveFillsSlot
                                                 val artworkSwipeMode =
@@ -2572,7 +2573,7 @@ fun PlayerScreen(
                                                     )
                                                 ArtworkSwipeBox(
                                                     enabled = artworkSwipeEnabled,
-                                                    slideEnabled = artworkSwipeMode != SwipeArtworkMode.TRANSITION, // MetroLoop: no slide
+                                                    slideEnabled = artworkSlideEnabled(artworkSwipeMode, immersiveCapable), // MetroLoop
                                                     sensitivity = Settings.shared.swipeSensitivity,
                                                     canNavigatePrevious = uiState.hasPreviousTrack(),
                                                     canNavigateNext = uiState.canSkipNext,
@@ -2692,8 +2693,8 @@ fun PlayerScreen(
                                                                         ).aspectRatio(1f)
                                                                         .clip(albumArtShape)
                                                                         .obsidianArtworkBottomFade(obsidianPortrait) // MetroLoop: H6
-                                                                        // MetroLoop: T14
-                                                                        .immersiveCardFade(immersiveCapable && obsidianPortrait, immersive),
+                                                                        // MetroLoop: T14 round 5 never seen with Immersive
+                                                                        .immersiveCardHidden(immersiveCapable),
                                                             ) {
                                                                 // MetroLoop: Classic / Sketch Wave song-change transition; Metrolist's art is unchanged.
                                                                 val albumArtDescription = stringResource(Res.string.album_art)
@@ -2701,12 +2702,7 @@ fun PlayerScreen(
                                                                     tracker = artworkChangeTracker,
                                                                     enabled = artworkTransitionOn, // MetroLoop: shared with the swipe gate
                                                                     // MetroLoop: T14b the expanded layer runs the one transition while the art is out.
-                                                                    active =
-                                                                        immersiveCardTransitionActive(
-                                                                            immersiveCapable,
-                                                                            immersiveLayerVisible,
-                                                                            movingCover,
-                                                                        ),
+                                                                    active = immersiveCardTransitionActive(immersiveCapable),
                                                                     uiState = uiState,
                                                                     artworkUrl = currentSong.displayThumbnail,
                                                                     artworkReady = displaysPlayingSong && replacementArtworkReady,
@@ -2735,11 +2731,9 @@ fun PlayerScreen(
                                                                         )
                                                                     },
                                                                 )
-                                                                // MetroLoop: T14 round 4 Immersive plays the animated cover in its
-                                                                // full-bleed layer, not here.
-                                                                if (!uiState.isLyricsVisible &&
-                                                                    !(immersiveCapable && immersiveLayerVisible)
-                                                                ) {
+                                                                // MetroLoop: T14 round 5 with Immersive the full-bleed layer is the only
+                                                                // host of the animated cover, so the card never plays it.
+                                                                if (!uiState.isLyricsVisible && !immersiveCapable) {
                                                                     artworkOverlay(Modifier.fillMaxSize())
                                                                 }
                                                             }
@@ -2826,7 +2820,10 @@ fun PlayerScreen(
                                                                 modifier = Modifier.fillMaxSize(),
                                                                 contentScale = ContentScale.Crop,
                                                             )
-                                                            if (uiState.isLyricsVisible) artworkOverlay(Modifier.fillMaxSize())
+                                                            // MetroLoop: T14 round 5 one host with Immersive: the full-bleed layer.
+                                                            if (uiState.isLyricsVisible && !immersiveCapable) {
+                                                                artworkOverlay(Modifier.fillMaxSize())
+                                                            }
                                                         }
                                                     }
                                                 }

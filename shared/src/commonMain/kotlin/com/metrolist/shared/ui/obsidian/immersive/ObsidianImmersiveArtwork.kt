@@ -39,14 +39,11 @@ import com.metrolist.shared.ui.player.PlayerBackgroundArtwork
 import kotlin.math.roundToInt
 
 /**
- * Fades the compact card out while the full-bleed art is shown. The card keeps its slot (the swipe box and the layout
- * depend on it) but is not seen; it is only drawn where Immersive hides the art (the lyrics line on the player). A no-op
- * unless [enabled].
+ * Hides the compact card for good. With Immersive the full-bleed layer is the only artwork host, so the card is never seen and
+ * never plays the animated cover; it stays composed only as the layout and gesture carrier (the swipe box and the title
+ * position depend on its slot). A no-op unless [enabled].
  */
-internal fun Modifier.immersiveCardFade(
-    enabled: Boolean,
-    immersive: ObsidianImmersive,
-): Modifier = if (!enabled) this else graphicsLayer { alpha = immersiveCardAlpha(immersive.progress.value) }
+internal fun Modifier.immersiveCardHidden(enabled: Boolean): Modifier = if (!enabled) this else graphicsLayer { alpha = 0f }
 
 /**
  * The full-bleed artwork. One box as wide as the player and [artHeightPx] tall, anchored at the very top of the screen
@@ -129,13 +126,15 @@ private fun ImmersiveArtworkPane(
     // The player's prepared artwork is used when it matches; otherwise the cover loads at about the size of the full-bleed art.
     val window = LocalWindowInfo.current.containerSize
     val bitmap = rememberHeldArtworkBitmap(url, IntSize(window.width, window.height * 2 / 3))
-    // Where the picture is inside the image, once per bitmap: a letterboxed cover is cropped to its picture, never its bars.
-    val content = remember(bitmap) { bitmap?.letterboxContent() ?: ArtworkContent.Full }
+    // Where the picture is inside the image, worked out off the main thread and cached by URL: a letterboxed cover is cropped to
+    // its picture, never its bars. Until it is known the pane draws nothing (the previous cover or the background shows).
+    val content = rememberArtworkContent(url)
     val crop = remember { ImmersiveCrop() }
     Canvas(modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) {
         val image = bitmap ?: return@Canvas
+        val picture = content ?: return@Canvas
         if (size.width <= 0f || size.height <= 0f) return@Canvas
-        crop.fill(image.width.toFloat(), image.height.toFloat(), size.width, size.height, content)
+        crop.fill(image.width.toFloat(), image.height.toFloat(), size.width, size.height, picture)
         drawCover(image, crop, size)
         drawFade()
     }

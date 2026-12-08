@@ -10,6 +10,7 @@
 package com.metrolist.shared.ui.obsidian.immersive
 
 import com.metrolist.shared.ui.obsidian.SongTransitionKind
+import com.metrolist.shared.ui.obsidian.transition.SwipeArtworkMode
 import com.metrolist.shared.ui.obsidian.transition.playsOnSwipe
 
 /**
@@ -161,22 +162,29 @@ internal fun videoCoverHoldDelayMs(
     }
 
 /**
- * Whether the T8 card's own `ObsidianArtworkTransition` runs a session. The card is always composed where its slot is
- * open (it also plays an animated cover); with Immersive it only gives the transition up, never the artwork: while the
- * expanded layer is visible that layer runs the one transition, and a moving cover has none to run.
+ * Whether the T8 card's own `ObsidianArtworkTransition` runs a session. With Immersive the card is never seen: the
+ * full-bleed layer is the only artwork host and runs the one transition, so the card never does.
  */
-internal fun immersiveCardTransitionActive(
-    immersiveCapable: Boolean,
-    layerVisible: Boolean,
-    movingCover: Boolean,
-): Boolean = !(immersiveCapable && (layerVisible || movingCover))
+internal fun immersiveCardTransitionActive(immersiveCapable: Boolean): Boolean = !immersiveCapable
 
-/** The compact slot as the swipe gate counts it: a card that runs no transition does not turn the slide off. */
+/**
+ * The compact slot as the swipe gate counts it. With Immersive the card hosts nothing, so it never counts as hosting a
+ * transition; the full-bleed slot does that for a still cover.
+ */
 internal fun swipeCompactSlot(
     artworkTransitionSlot: Boolean,
     immersiveCapable: Boolean,
-    movingCover: Boolean,
-): Boolean = artworkTransitionSlot && !(immersiveCapable && movingCover)
+): Boolean = artworkTransitionSlot && !immersiveCapable
+
+/**
+ * Whether the swipe pans neighbour panes. Never with Immersive: the art is the full-bleed layer, outside the swipe box, so a
+ * slide would only drag a floating square over static art. A swipe there changes the song at once, and the layer cross-fades
+ * (or runs the transition for a still cover). Without Immersive: the slide stays except where the transition replaces it.
+ */
+internal fun artworkSlideEnabled(
+    mode: SwipeArtworkMode,
+    immersiveCapable: Boolean,
+): Boolean = mode != SwipeArtworkMode.TRANSITION && !immersiveCapable
 
 /**
  * Whether the full-bleed layer (Metrolist's FULLSCREEN style, or Immersive's expanded art) is the artwork layer at all.

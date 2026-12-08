@@ -89,9 +89,6 @@ internal fun immersiveFadeAlpha(fraction: Float): Float {
 /** The art fades with its progress (lyrics open or close); the card of the earlier rounds is gone. */
 internal fun immersiveLayerAlpha(progress: Float): Float = progress.coerceIn(0f, 1f)
 
-/** The compact card is only drawn where Immersive hides the full-bleed art (the lyrics line on the player): the complement. */
-internal fun immersiveCardAlpha(progress: Float): Float = 1f - progress.coerceIn(0f, 1f)
-
 private fun lerpFloat(
     from: Float,
     to: Float,
