@@ -38,14 +38,13 @@ import com.metrolist.shared.ui.obsidian.rememberObsidianStyle
 import com.metrolist.shared.ui.player.PlayerArtworkCrossfade
 import com.metrolist.shared.viewmodels.PlayerViewModel
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
-import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
 /**
@@ -184,12 +183,14 @@ private fun ClassicArtwork(
             } else {
                 direction = changeDirection
                 // Rapid skips replace the waiting flip, so only the newest art ever slides in.
-                pending.job =
-                    scope.launch {
+                val flip =
+                    scope.launch(start = CoroutineStart.LAZY) {
                         awaitArtwork({ currentReady.value })
                         frame = ClassicFrame(frame.generation + 1, currentUrl.value)
-                        pending.job = null
+                        if (pending.job === coroutineContext[Job]) pending.job = null
                     }
+                pending.job = flip
+                flip.start()
             }
         },
         onArtworkUrl = { url -> if (pending.job == null) frame = frame.copy(url = url) },
@@ -217,18 +218,32 @@ private data class SketchSession(
     val driver: ArtworkDriver,
 )
 
-private const val MIX_RECENT_MS = 1_500
+/** What the crossfade engine reports at one instant. */
+private data class MixSample(
+    val progress: Float,
+    val currentIsIncoming: Boolean,
+    val nextUrl: String?,
+    val displayedUrl: String?,
+)
+
+private const val MIX_COMPLETED_PROGRESS = 0.5f
 
 /**
  * Two artwork panes ping-pong between outgoing and incoming, so the outgoing pane keeps its
  * composition (no reload flash) and the incoming pane loads while hidden. `wall` is the position in
  * the 2900 ms timeline; it is only read in layer and draw blocks.
+ *
+ * One coroutine owns `wall` at a time: [driveJob] for the wall-clock drivers or [mixJob] for a
+ * crossfade. Both are always stopped by [finishNow] before a new owner starts, and a session's end
+ * is decided in [settle], not by effect ordering.
  */
 @Stable
 private class SketchWaveController(
     private val scope: CoroutineScope,
     initialUrl: String?,
     private val artworkReady: () -> Boolean,
+    private val displayedUrl: () -> String?,
+    private val crossfade: () -> PlayerArtworkCrossfade,
 ) {
     val urls = mutableStateListOf(initialUrl, initialUrl)
     var shown by mutableIntStateOf(0)
@@ -238,21 +253,29 @@ private class SketchWaveController(
     private val wall = mutableFloatStateOf(SKETCH_WAVE_DURATION_MS.toFloat())
     val wallMs: Float get() = wall.floatValue
     private var driveJob: Job? = null
-    private var mixFlipped by mutableStateOf(false)
-    private var mixTrackChanged = false
-    private var lastMixEnd: TimeMark? = null
+    private var mixJob: Job? = null
+    private var mixProgressLast = 0f
+    private var mixCurrentIsIncoming = false
+    private val mixGate = MixChangeGate()
+    private val clock = TimeSource.Monotonic.markNow()
 
-    private val mixRecent: Boolean
-        get() = lastMixEnd?.let { it.elapsedNow() < MIX_RECENT_MS.milliseconds } == true
+    private val nowMs: Long get() = clock.elapsedNow().inWholeMilliseconds
+
+    private fun setUrl(
+        slot: Int,
+        url: String?,
+    ) {
+        if (urls[slot] != url) urls[slot] = url
+    }
 
     fun onArtworkUrl(url: String?) {
         val current = session
         if (current == null) {
-            urls[shown] = url
-            return
+            setUrl(shown, url)
+        } else if (current.driver != ArtworkDriver.MIX) {
+            // During a crossfade the panes follow the engine's own samples instead.
+            setUrl(current.inSlot, url)
         }
-        if (current.driver == ArtworkDriver.MIX && url != urls[current.outSlot]) mixFlipped = true
-        urls[current.inSlot] = url
     }
 
     fun onChange(
@@ -260,14 +283,15 @@ private class SketchWaveController(
         source: ArtworkChangeSource,
         latestUrl: String?,
     ) {
-        val mixActive = session?.driver == ArtworkDriver.MIX || mixRecent
+        val mixInProgress = session?.driver == ArtworkDriver.MIX || crossfade().nextArtworkUrl != null
+        val mixActive = mixGate.routesToMix(mixInProgress, nowMs)
         when (selectArtworkDriver(source, mixActive)) {
             ArtworkDriver.NONE -> {
                 finishNow()
             }
 
             ArtworkDriver.MIX -> {
-                mixTrackChanged = true
+                Unit
             }
 
             ArtworkDriver.MANUAL_SKIP -> {
@@ -280,6 +304,12 @@ private class SketchWaveController(
         }
     }
 
+    /** The new art is ready and sits in the incoming pane. */
+    private fun incomingReady(): Boolean {
+        val current = session ?: return true
+        return artworkReady() && urls[current.inSlot] == displayedUrl()
+    }
+
     private fun beginOrRetarget(
         direction: Int,
         driver: ArtworkDriver,
@@ -289,14 +319,16 @@ private class SketchWaveController(
         val elapsedMs = wall.floatValue.roundToInt()
         if (current != null && current.driver != ArtworkDriver.MIX && elapsedMs < SKETCH_RETRACT_END_MS) {
             // Skip during the sweep or retract: fast-forward to the stage end, then play the new driver's rest.
+            // The wait for the new art stays in the plan: the incoming pane has not been shown yet.
             session = current.copy(driver = driver)
             run(planRetargetSteps(driver, elapsedMs))
             return
         }
         // The art on screen becomes the outgoing pane of a fresh session.
+        finishNow(keepSession = true)
         val outSlot = current?.inSlot ?: shown
         val inSlot = 1 - outSlot
-        urls[inSlot] = latestUrl
+        setUrl(inSlot, latestUrl)
         session = SketchSession(outSlot, inSlot, direction, driver)
         wall.floatValue = 0f
         run(planDriverSteps(driver, 0))
@@ -317,7 +349,7 @@ private class SketchWaveController(
                         }
 
                         is DriverStep.WaitForArt -> {
-                            awaitArtwork(artworkReady, step.maxMs)
+                            awaitArtwork(::incomingReady, step.maxMs)
                         }
                     }
                 }
@@ -325,40 +357,64 @@ private class SketchWaveController(
             }
     }
 
-    suspend fun runMix(
-        nextUrl: String?,
-        mixProgress: () -> Float,
-    ) {
+    /** Starts a crossfade session. The mix job is the only writer of `wall` until it is stopped. */
+    fun startMix() {
         finishNow()
         val outSlot = shown
-        val inSlot = 1 - outSlot
-        urls[inSlot] = nextUrl
-        mixFlipped = false
-        mixTrackChanged = false
-        session = SketchSession(outSlot, inSlot, direction = 1, driver = ArtworkDriver.MIX)
-        try {
-            // After the player flips to the incoming song, the platform reports 1 - progress.
-            snapshotFlow { mixToWallMs(if (mixFlipped) 1f - mixProgress() else mixProgress()) }
-                .collect { wall.floatValue = it.toFloat() }
-        } finally {
-            if (session?.driver == ArtworkDriver.MIX) {
-                val current = session
-                shown = if (mixFlipped || mixTrackChanged) current?.inSlot ?: shown else current?.outSlot ?: shown
-                session = null
-                wall.floatValue = SKETCH_WAVE_DURATION_MS.toFloat()
-                lastMixEnd = TimeSource.Monotonic.markNow()
+        session = SketchSession(outSlot, 1 - outSlot, direction = 1, driver = ArtworkDriver.MIX)
+        wall.floatValue = 0f
+        mixProgressLast = 0f
+        mixCurrentIsIncoming = false
+        mixGate.onMixStart()
+        mixJob =
+            scope.launch {
+                snapshotFlow {
+                    val mix = crossfade()
+                    MixSample(mix.mixProgressProvider(), mix.currentIsIncoming(), mix.nextArtworkUrl, displayedUrl())
+                }.collect { apply(it) }
             }
-        }
     }
 
-    fun finishNow() {
+    private fun apply(sample: MixSample) {
+        val current = session?.takeIf { it.driver == ArtworkDriver.MIX } ?: return
+        // After the player flips to the incoming song the outgoing art is the crossfade's "next" URL.
+        val outgoingUrl = if (sample.currentIsIncoming) sample.nextUrl else sample.displayedUrl
+        val incomingUrl = if (sample.currentIsIncoming) sample.displayedUrl else sample.nextUrl
+        if (outgoingUrl != null) setUrl(current.outSlot, outgoingUrl)
+        if (incomingUrl != null) setUrl(current.inSlot, incomingUrl)
+        val wallMs = nextMixWallMs(wall.floatValue.roundToInt(), mixProgressLast, sample.progress)
+        mixProgressLast = sample.progress
+        mixCurrentIsIncoming = sample.currentIsIncoming
+        wall.floatValue = wallMs.toFloat()
+    }
+
+    /** The crossfade finished or was cancelled. */
+    fun stopMix() {
+        if (session?.driver != ArtworkDriver.MIX) return
+        finishNow()
+    }
+
+    /** Stops every driver, then ends the session. */
+    fun finishNow(keepSession: Boolean = false) {
         driveJob?.cancel()
         driveJob = null
-        settle()
+        mixJob?.cancel()
+        mixJob = null
+        if (!keepSession) settle()
     }
 
     private fun settle() {
-        session?.let { shown = it.inSlot }
+        val current = session
+        if (current != null) {
+            shown =
+                if (current.driver == ArtworkDriver.MIX) {
+                    mixGate.onMixEnd(nowMs)
+                    // Decided from the engine's last sample: the new song is current, or the mix was past halfway.
+                    if (mixCurrentIsIncoming || mixProgressLast > MIX_COMPLETED_PROGRESS) current.inSlot else current.outSlot
+                } else {
+                    current.inSlot
+                }
+        }
         session = null
         wall.floatValue = SKETCH_WAVE_DURATION_MS.toFloat()
     }
@@ -402,7 +458,16 @@ private fun SketchWaveArtwork(
     val currentReady = rememberUpdatedState(artworkReady)
     val currentUrl = rememberUpdatedState(artworkUrl)
     val currentCrossfade = rememberUpdatedState(crossfade)
-    val controller = remember { SketchWaveController(scope, artworkUrl) { currentReady.value } }
+    val controller =
+        remember {
+            SketchWaveController(
+                scope = scope,
+                initialUrl = artworkUrl,
+                artworkReady = { currentReady.value },
+                displayedUrl = { currentUrl.value },
+                crossfade = { currentCrossfade.value },
+            )
+        }
     val effect = rememberSketchWaveEffect()
     // Android only returns an effect on API 33+ with a shader that compiled; elsewhere the wipe is used.
     val renderer =
@@ -425,11 +490,7 @@ private fun SketchWaveArtwork(
         onArtworkUrl = controller::onArtworkUrl,
     )
     val mixActive = enabled && crossfade.nextArtworkUrl != null
-    LaunchedEffect(mixActive) {
-        if (mixActive) {
-            controller.runMix(currentCrossfade.value.nextArtworkUrl) { currentCrossfade.value.progressProvider() }
-        }
-    }
+    LaunchedEffect(mixActive) { if (mixActive) controller.startMix() else controller.stopMix() }
     LaunchedEffect(enabled) { if (!enabled) controller.finishNow() }
 
     Box(

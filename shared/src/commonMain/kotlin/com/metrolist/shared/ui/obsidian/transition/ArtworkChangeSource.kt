@@ -62,13 +62,20 @@ internal fun artworkChangeDirection(
     return if (wrapped) -sign else sign
 }
 
-/** A track change that ended near the end of the track is an automatic advance. */
+/**
+ * A swipe wins. Otherwise a skip that went through the player's next/previous ([manualMarked]) is MANUAL
+ * even in the last seconds of a track. Only an unmarked change that follows a position near the track end
+ * is an automatic advance; every other unmarked change (notification or headset skip, an error skip) is
+ * treated as manual.
+ */
 internal fun classifyArtworkChange(
     swipeMarked: Boolean,
+    manualMarked: Boolean,
     nearTrackEnd: Boolean,
 ): ArtworkChangeSource =
     when {
         swipeMarked -> ArtworkChangeSource.SWIPE
+        manualMarked -> ArtworkChangeSource.MANUAL
         nearTrackEnd -> ArtworkChangeSource.AUTO
         else -> ArtworkChangeSource.MANUAL
     }
@@ -100,12 +107,14 @@ internal sealed interface DriverStep {
 /**
  * Steps that take a session from [fromWallMs] to the end for a wall-clock [driver]. The manual-skip
  * driver follows [ManualSkipProfile]; the natural driver plays the same stages at 1 ms per ms. A step
- * that is already partly done keeps its speed for the remaining span. Returns an empty list for
- * [ArtworkDriver.MIX] and [ArtworkDriver.NONE].
+ * that is already partly done keeps its speed for the remaining span. The wait for the incoming art is
+ * part of the plan until [incomingVisible]; a fast-forward that stops at 1220 ms has not shown the incoming
+ * pane yet, so it still waits. Returns an empty list for [ArtworkDriver.MIX] and [ArtworkDriver.NONE].
  */
 internal fun planDriverSteps(
     driver: ArtworkDriver,
     fromWallMs: Int,
+    incomingVisible: Boolean = fromWallMs >= SKETCH_RETRACT_END_MS,
 ): List<DriverStep> {
     val stages =
         when (driver) {
@@ -125,7 +134,7 @@ internal fun planDriverSteps(
             }
 
             is ManualSkipStep.WaitForArt -> {
-                if (fromWallMs < SKETCH_RETRACT_END_MS) steps += DriverStep.WaitForArt(stage.maxDurationMs)
+                if (!incomingVisible) steps += DriverStep.WaitForArt(stage.maxDurationMs)
             }
         }
     }
@@ -142,8 +151,9 @@ internal fun planRetargetSteps(
 ): List<DriverStep> {
     val plan = retarget(elapsedMs)
     if (plan.restart) return planDriverSteps(driver, 0)
+    // The incoming pane has not been shown yet, so the reveal must still wait for the new art.
     return listOf<DriverStep>(DriverStep.Tween(plan.targetWallMs, plan.durationMs)) +
-        planDriverSteps(driver, plan.targetWallMs)
+        planDriverSteps(driver, plan.targetWallMs, incomingVisible = false)
 }
 
 private val naturalProfile: List<ManualSkipStep> =
@@ -154,8 +164,85 @@ private val naturalProfile: List<ManualSkipStep> =
     )
 
 private const val SWIPE_MARK_MAX_AGE_SECONDS = 5
-private const val NEAR_END_WINDOW_MS = 2_500L
-private const val NEAR_END_MARK_MAX_AGE_SECONDS = 3
+private const val MANUAL_MARK_MAX_AGE_SECONDS = 5
+private const val NEAR_END_WINDOW_MS = 2_000L
+private const val NEAR_END_MARK_MAX_AGE_SECONDS = 2
+
+/**
+ * Set by the player's next/previous. The song-change transition reads it to tell a skip from a track that
+ * ended on its own, because the playback engine does not expose the transition reason to shared code.
+ */
+internal object ManualSkipSignal {
+    private var mark: TimeMark? = null
+
+    fun mark() {
+        mark = TimeSource.Monotonic.markNow()
+    }
+
+    /** True once if a skip was marked recently. */
+    fun consume(): Boolean {
+        val marked = mark
+        mark = null
+        return marked != null && marked.elapsedNow() < MANUAL_MARK_MAX_AGE_SECONDS.seconds
+    }
+
+    fun clear() {
+        mark = null
+    }
+}
+
+/**
+ * Decides whether a track change belongs to a crossfade. A change while the crossfade is in progress does.
+ * The player's queue can also report the new track just after the crossfade ended, so the first change that
+ * follows a mix within [windowMs] counts too, but only if the mix itself did not already see its change. A
+ * skip after that gets its own transition.
+ */
+internal class MixChangeGate(
+    private val windowMs: Long = MIX_TAIL_WINDOW_MS,
+) {
+    private var pending = false
+    private var endedAtMs: Long? = null
+
+    fun onMixStart() {
+        pending = true
+        endedAtMs = null
+    }
+
+    fun onMixEnd(nowMs: Long) {
+        if (pending) endedAtMs = nowMs
+    }
+
+    fun routesToMix(
+        mixInProgress: Boolean,
+        nowMs: Long,
+    ): Boolean {
+        if (mixInProgress) {
+            pending = false
+            return true
+        }
+        val ended = endedAtMs ?: return false
+        if (!pending) return false
+        pending = false
+        return nowMs - ended <= windowMs
+    }
+}
+
+/**
+ * Wall time for the next mix tick. The crossfade engine's progress only grows, and [mixToWallMs] is
+ * monotonic, so the wall time never goes back. A progress that drops by more than [MIX_RESTART_DROP] is a new
+ * crossfade and starts over.
+ */
+internal fun nextMixWallMs(
+    previousWallMs: Int,
+    previousProgress: Float,
+    progress: Float,
+): Int {
+    val wall = mixToWallMs(progress)
+    return if (progress < previousProgress - MIX_RESTART_DROP) wall else maxOf(previousWallMs, wall)
+}
+
+private const val MIX_RESTART_DROP = 0.25f
+private const val MIX_TAIL_WINDOW_MS = 1_500L
 
 /**
  * Remembers how the next artwork change was caused. [markSwipe] is called when the artwork swipe
@@ -183,9 +270,10 @@ internal class ArtworkChangeTracker {
     fun consume(): ArtworkChangeSource {
         val swipe = swipeMark.isYoungerThan(SWIPE_MARK_MAX_AGE_SECONDS.seconds)
         val nearEnd = nearEndMark.isYoungerThan(NEAR_END_MARK_MAX_AGE_SECONDS.seconds)
+        val manual = ManualSkipSignal.consume()
         swipeMark = null
         nearEndMark = null
-        return classifyArtworkChange(swipe, nearEnd)
+        return classifyArtworkChange(swipe, manual, nearEnd)
     }
 
     private fun TimeMark?.isYoungerThan(limit: Duration): Boolean = this != null && elapsedNow() < limit

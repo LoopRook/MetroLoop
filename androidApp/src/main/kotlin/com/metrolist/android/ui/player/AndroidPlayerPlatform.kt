@@ -24,6 +24,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
@@ -144,6 +145,8 @@ class AndroidPlayerPlatform(
                 }
             }
         }
+        // MetroLoop: read the song id when called, so the flip signal stays fresh when the art URL does not change.
+        val displayedSongId = rememberUpdatedState(currentSongId)
         return remember(nextArtwork, crossfade) {
             PlayerArtworkCrossfade(
                 nextArtworkUrl = nextArtwork,
@@ -153,6 +156,8 @@ class AndroidPlayerPlatform(
                         if (it.nextSong.id == currentSongId) 1f - it.progress else it.progress
                     } ?: 0f
                 },
+                mixProgressProvider = { crossfade.value?.progress ?: 0f },
+                currentIsIncoming = { crossfade.value?.let { it.nextSong.id == displayedSongId.value } == true },
             )
         }
     }

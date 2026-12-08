@@ -4,6 +4,7 @@ package com.metrolist.shared.ui.obsidian.transition
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class ArtworkChangeSourceTest {
@@ -47,13 +48,19 @@ class ArtworkChangeSourceTest {
 
     @Test
     fun swipeMarkWinsOverNearEnd() {
-        assertEquals(ArtworkChangeSource.SWIPE, classifyArtworkChange(swipeMarked = true, nearTrackEnd = true))
-        assertEquals(ArtworkChangeSource.AUTO, classifyArtworkChange(swipeMarked = false, nearTrackEnd = true))
-        assertEquals(ArtworkChangeSource.MANUAL, classifyArtworkChange(swipeMarked = false, nearTrackEnd = false))
+        assertEquals(ArtworkChangeSource.SWIPE, classifyArtworkChange(swipeMarked = true, manualMarked = true, nearTrackEnd = true))
+        assertEquals(ArtworkChangeSource.AUTO, classifyArtworkChange(swipeMarked = false, manualMarked = false, nearTrackEnd = true))
+        assertEquals(ArtworkChangeSource.MANUAL, classifyArtworkChange(swipeMarked = false, manualMarked = false, nearTrackEnd = false))
+    }
+
+    @Test
+    fun aMarkedSkipIsManualEvenAtTheEndOfATrack() {
+        assertEquals(ArtworkChangeSource.MANUAL, classifyArtworkChange(swipeMarked = false, manualMarked = true, nearTrackEnd = true))
     }
 
     @Test
     fun trackerClassifiesAndClearsItsMarks() {
+        ManualSkipSignal.clear()
         val tracker = ArtworkChangeTracker()
         assertEquals(ArtworkChangeSource.MANUAL, tracker.consume())
         tracker.markSwipe()
@@ -153,7 +160,166 @@ class ArtworkDriverSelectionTest {
     }
 
     @Test
+    fun skipDuringTheRetractStillWaitsForTheNewArt() {
+        // Next at t = 0, then Next at 900 ms: the fast-forward ends at 1220 ms, where the incoming pane
+        // still holds the first skip's art. The reveal must wait for the new art before it starts.
+        val steps = planRetargetSteps(ArtworkDriver.MANUAL_SKIP, 900)
+        assertEquals(
+            listOf(
+                DriverStep.Tween(1220, retarget(900).durationMs),
+                DriverStep.WaitForArt(800),
+                DriverStep.Tween(2900, 1210),
+            ),
+            steps,
+        )
+        assertEquals(
+            listOf(
+                DriverStep.Tween(1220, retarget(900).durationMs),
+                DriverStep.WaitForArt(800),
+                DriverStep.Tween(2900, 1680),
+            ),
+            planRetargetSteps(ArtworkDriver.NATURAL, 900),
+        )
+    }
+
+    @Test
+    fun everyRetargetBelowTheRetractEndWaitsForArt() {
+        for (driver in listOf(ArtworkDriver.MANUAL_SKIP, ArtworkDriver.NATURAL)) {
+            for (elapsed in 0 until SKETCH_RETRACT_END_MS step 20) {
+                val steps = planRetargetSteps(driver, elapsed)
+                val wait = steps.indexOfFirst { it is DriverStep.WaitForArt }
+                val reveal = steps.indexOfLast { it is DriverStep.Tween }
+                assertTrue(wait in 0 until reveal, "no wait before the reveal at $elapsed ms for $driver")
+            }
+        }
+    }
+
+    @Test
+    fun aFreshPlanStillSkipsTheWaitOnceTheIncomingArtIsVisible() {
+        assertTrue(planDriverSteps(ArtworkDriver.MANUAL_SKIP, 1500).none { it is DriverStep.WaitForArt })
+        assertTrue(planDriverSteps(ArtworkDriver.MANUAL_SKIP, 1100).any { it is DriverStep.WaitForArt })
+    }
+
+    @Test
     fun skipAfterTheIncomingArtShowsRestartsFromZero() {
         assertEquals(planDriverSteps(ArtworkDriver.MANUAL_SKIP, 0), planRetargetSteps(ArtworkDriver.MANUAL_SKIP, 1500))
+    }
+}
+
+class ManualSkipSignalTest {
+    @Test
+    fun theMarkIsSpentByTheChangeItBelongsTo() {
+        ManualSkipSignal.clear()
+        assertFalse(ManualSkipSignal.consume())
+        ManualSkipSignal.mark()
+        assertTrue(ManualSkipSignal.consume())
+        assertFalse(ManualSkipSignal.consume())
+    }
+
+    @Test
+    fun skipInTheLastSecondsOfATrackStaysManual() {
+        ManualSkipSignal.clear()
+        val tracker = ArtworkChangeTracker()
+        tracker.onPosition(positionMs = 200_500, durationMs = 201_000)
+        ManualSkipSignal.mark()
+        assertEquals(ArtworkChangeSource.MANUAL, tracker.consume())
+    }
+
+    @Test
+    fun anUnmarkedChangeAfterTheTrackEndIsAutomatic() {
+        ManualSkipSignal.clear()
+        val tracker = ArtworkChangeTracker()
+        tracker.onPosition(positionMs = 200_500, durationMs = 201_000)
+        assertEquals(ArtworkChangeSource.AUTO, tracker.consume())
+    }
+
+    @Test
+    fun aSwipeStillWinsWhenThePlayerAlsoMarkedASkip() {
+        ManualSkipSignal.clear()
+        val tracker = ArtworkChangeTracker()
+        tracker.markSwipe()
+        ManualSkipSignal.mark()
+        assertEquals(ArtworkChangeSource.SWIPE, tracker.consume())
+        // Both marks were spent.
+        assertEquals(ArtworkChangeSource.MANUAL, tracker.consume())
+    }
+}
+
+class MixChangeGateTest {
+    @Test
+    fun aChangeDuringTheCrossfadeBelongsToTheMix() {
+        val gate = MixChangeGate()
+        gate.onMixStart()
+        assertTrue(gate.routesToMix(mixInProgress = true, nowMs = 100))
+    }
+
+    @Test
+    fun noMixMeansNoMixRouting() {
+        assertFalse(MixChangeGate().routesToMix(mixInProgress = false, nowMs = 100))
+    }
+
+    @Test
+    fun aSkipSoonAfterACrossfadeGetsItsOwnTransition() {
+        val gate = MixChangeGate()
+        gate.onMixStart()
+        // The crossfade's own track change arrived while it ran.
+        assertTrue(gate.routesToMix(mixInProgress = true, nowMs = 500))
+        gate.onMixEnd(nowMs = 4_000)
+        // The user taps Next one second later: normal transition, not MIX.
+        assertFalse(gate.routesToMix(mixInProgress = false, nowMs = 5_000))
+        assertFalse(gate.routesToMix(mixInProgress = false, nowMs = 5_100))
+    }
+
+    @Test
+    fun aLateTrackChangeOfTheMixIsClaimedOnceAndOnlyInsideTheWindow() {
+        val gate = MixChangeGate()
+        gate.onMixStart()
+        gate.onMixEnd(nowMs = 4_000)
+        assertTrue(gate.routesToMix(mixInProgress = false, nowMs = 4_800))
+        // Claimed: the next change is normal.
+        assertFalse(gate.routesToMix(mixInProgress = false, nowMs = 4_900))
+
+        val late = MixChangeGate()
+        late.onMixStart()
+        late.onMixEnd(nowMs = 4_000)
+        assertFalse(late.routesToMix(mixInProgress = false, nowMs = 6_000))
+    }
+
+    @Test
+    fun aNewCrossfadeArmsTheGateAgain() {
+        val gate = MixChangeGate()
+        gate.onMixStart()
+        assertTrue(gate.routesToMix(mixInProgress = true, nowMs = 100))
+        gate.onMixEnd(nowMs = 200)
+        gate.onMixStart()
+        gate.onMixEnd(nowMs = 9_000)
+        assertTrue(gate.routesToMix(mixInProgress = false, nowMs = 9_500))
+    }
+}
+
+class MixWallClockTest {
+    @Test
+    fun wallTimeNeverRunsBackwardsWithinOneCrossfade() {
+        var wall = 0
+        var progress = 0f
+        // A dipping progress sample (below the restart drop) must not move the wall back.
+        for (next in listOf(0.1f, 0.3f, 0.29f, 0.5f, 0.49f, 0.76f, 0.75f, 0.95f, 1f)) {
+            val updated = nextMixWallMs(wall, progress, next)
+            assertTrue(updated >= wall, "wall went back at progress $next: $wall -> $updated")
+            wall = updated
+            progress = next
+        }
+        assertEquals(SKETCH_WAVE_DURATION_MS, wall)
+    }
+
+    @Test
+    fun aReversedProgressReadingCannotPlayTheTimelineBackwards() {
+        // The engine's own progress is used, so a flip never turns 0.6 into 0.4. If it did, the wall holds.
+        assertEquals(mixToWallMs(0.6f), nextMixWallMs(mixToWallMs(0.6f), 0.6f, 0.4f))
+    }
+
+    @Test
+    fun aNewCrossfadeStartsOver() {
+        assertEquals(0, nextMixWallMs(SKETCH_WAVE_DURATION_MS, 0.99f, 0f))
     }
 }
