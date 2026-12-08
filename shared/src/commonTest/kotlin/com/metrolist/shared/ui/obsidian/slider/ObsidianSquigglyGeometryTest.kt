@@ -5,6 +5,7 @@
 
 package com.metrolist.shared.ui.obsidian.slider
 
+import kotlin.math.PI
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -65,32 +66,34 @@ class ObsidianSquigglyGeometryTest {
     }
 
     @Test
-    fun rtlMirrorsThePlayedPolyline() {
-        // Full width here, so every mirrored sample lands on another sample.
-        val playedLength = fullWidth
+    fun rtlMirrorsEndpointsAndSamples() {
+        val playedLength = 200f
         val count = obsidianSquigglySampleCount(playedLength)
-        val midY = 24f
-        val amplitudePx = 4f
-        val phase = 0.7f
-        for (index in 0 until count) {
-            val offset = obsidianSquigglySampleOffset(index, playedLength)
-            val ltrX = obsidianSquigglySampleX(offset, fullWidth, rtl = false)
-            val rtlX = obsidianSquigglySampleX(offset, fullWidth, rtl = true)
-            assertEquals(fullWidth - ltrX, rtlX, 1e-4f)
-            // The mirrored sample sits at the reversed sample's screen position, with the same wave height.
-            val mirroredX =
-                obsidianSquigglySampleX(
-                    obsidianSquigglySampleOffset(count - 1 - index, playedLength),
-                    fullWidth,
-                    rtl = false,
-                )
-            assertEquals(mirroredX, rtlX, 1e-4f)
-            assertEquals(
-                obsidianSquigglySampleY(mirroredX, midY, amplitudePx, phase),
-                obsidianSquigglySampleY(rtlX, midY, amplitudePx, phase),
-                0f,
-            )
-        }
+        val lastOffset = obsidianSquigglySampleOffset(count - 1, playedLength)
+        // Independent expectations: the played part spans 0..200 of a 320 wide track.
+        assertEquals(expected = 0f, actual = obsidianSquigglySampleX(0f, fullWidth, rtl = false), absoluteTolerance = 0f)
+        assertEquals(expected = 200f, actual = obsidianSquigglySampleX(lastOffset, fullWidth, rtl = false), absoluteTolerance = 0f)
+        assertEquals(expected = 320f, actual = obsidianSquigglySampleX(0f, fullWidth, rtl = true), absoluteTolerance = 0f)
+        assertEquals(expected = 120f, actual = obsidianSquigglySampleX(lastOffset, fullWidth, rtl = true), absoluteTolerance = 0f)
+        assertEquals(expected = 220f, actual = obsidianSquigglySampleX(100f, fullWidth, rtl = true), absoluteTolerance = 0f)
+        assertEquals(expected = 316f, actual = obsidianSquigglySampleX(4f, fullWidth, rtl = true), absoluteTolerance = 0f)
+    }
+
+    @Test
+    fun amplitudeTargetFlattensWhenPausedHiddenOrMotionOff() {
+        assertEquals(1f, obsidianSquigglyAmplitudeTarget(isPlaying = true, motionEnabled = true, visible = true))
+        assertEquals(0f, obsidianSquigglyAmplitudeTarget(isPlaying = false, motionEnabled = true, visible = true))
+        assertEquals(0f, obsidianSquigglyAmplitudeTarget(isPlaying = true, motionEnabled = false, visible = true))
+        assertEquals(0f, obsidianSquigglyAmplitudeTarget(isPlaying = true, motionEnabled = true, visible = false))
+    }
+
+    @Test
+    fun phaseFallsAtEightRadiansPerSecond() {
+        assertEquals(0f, obsidianSquigglyPhase(0f), 1e-6f)
+        assertEquals(-PI.toFloat() / 2f, obsidianSquigglyPhase(0.25f), 1e-6f)
+        assertTrue(obsidianSquigglyPhase(0.6f) < obsidianSquigglyPhase(0.5f))
+        val radiansPerSecond = 2f * PI.toFloat() * 1_000f / OBSIDIAN_SQUIGGLY_PHASE_CYCLE_MILLIS
+        assertEquals(8f, radiansPerSecond, 0.1f)
     }
 
     @Test

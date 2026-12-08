@@ -16,6 +16,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -28,26 +29,37 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.metrolist.shared.ui.components.LocalVisualWorkActive
 import com.metrolist.shared.ui.components.sliders.rememberWavePhase
 import kotlin.math.PI
 import kotlin.math.ceil
 import kotlin.math.min
 import kotlin.math.sin
 
-// Recorded SquigglySlider spec (UI_MAP §2.8): 48 dp tall, played part sampled
-// every 4 px as y = mid + sin(x / 25 + phase) * amp, 4 dp stroke with round caps
-// and joins, straight remaining line, 8 dp thumb, amplitude tween(600).
+// Recorded SquigglySlider spec (UI_MAP §2.8, confirmed against the decomp): 48 dp
+// tall, played part sampled every 4 px as y = mid + sin(x / 25 + phase) * amp,
+// 4 dp stroke with round caps and joins, straight remaining line, 8 dp radius
+// thumb, amplitude tween(600) between 0 and 12 raw px, phase falling 8 rad/s.
 private val ObsidianSquigglyTrackHeight = 48.dp
 internal val ObsidianSquigglyStrokeWidth = 4.dp
-private val ObsidianSquigglyMaxAmplitude = 4.dp
-private val ObsidianSquigglyThumbDiameter = 8.dp
+internal const val OBSIDIAN_SQUIGGLY_AMPLITUDE_PX = 12f
+private val ObsidianSquigglyThumbRadius = 8.dp
 internal const val OBSIDIAN_SQUIGGLY_SAMPLE_STEP_PX = 4f
 internal const val OBSIDIAN_SQUIGGLY_WAVELENGTH_PX = 25f
 
-// Metrolist's own squiggly wave advances one wavelength every 2.5 s
-// (WAVELENGTH_PER_STROKE / PHASE_SPEED_PER_STROKE); reuse that cadence.
-private const val OBSIDIAN_SQUIGGLY_PHASE_CYCLE_MILLIS = 2_500L
+// Obsidian decrements phase by 8 rad/s, so one 2π turn takes 785 ms.
+internal const val OBSIDIAN_SQUIGGLY_PHASE_CYCLE_MILLIS = 785L
 private const val OBSIDIAN_SQUIGGLY_AMPLITUDE_MILLIS = 600
+
+/** Phase for a 0..1 position in the wave cycle; Obsidian's phase falls, so crests move toward +x. */
+internal fun obsidianSquigglyPhase(cycleFraction: Float): Float = -cycleFraction * (2f * PI.toFloat())
+
+/** Amplitude target: full only while playing, visible and with motion enabled. */
+internal fun obsidianSquigglyAmplitudeTarget(
+    isPlaying: Boolean,
+    motionEnabled: Boolean,
+    visible: Boolean,
+): Float = if (isPlaying && motionEnabled && visible) 1f else 0f
 
 /** Number of polyline samples along [playedLengthPx], including both ends. */
 internal fun obsidianSquigglySampleCount(
@@ -114,18 +126,23 @@ internal fun ObsidianSquigglyTrack(
     animate: Boolean,
     showThumb: Boolean,
 ) {
+    val visible by LocalVisualWorkActive.current.collectAsState()
     val waveFraction by animateFloatAsState(
-        targetValue = if (isPlaying && animate) 1f else 0f,
+        targetValue =
+            obsidianSquigglyAmplitudeTarget(
+                isPlaying = isPlaying,
+                motionEnabled = animate,
+                visible = visible,
+            ),
         animationSpec = if (animate) tween(durationMillis = OBSIDIAN_SQUIGGLY_AMPLITUDE_MILLIS) else snap(),
         label = "ObsidianSquigglyAmplitude",
     )
-    val phaseFraction by rememberWavePhase(isPlaying && animate, cycleMillis = OBSIDIAN_SQUIGGLY_PHASE_CYCLE_MILLIS)
-    val phase = phaseFraction * (2f * PI.toFloat())
+    // Hold the State without reading it here: phase updates must only request a redraw.
+    val phaseFraction = rememberWavePhase(isPlaying && animate && visible, cycleMillis = OBSIDIAN_SQUIGGLY_PHASE_CYCLE_MILLIS)
 
     val density = LocalDensity.current
     val strokeWidthPx = with(density) { ObsidianSquigglyStrokeWidth.toPx() }
-    val maxAmplitudePx = with(density) { ObsidianSquigglyMaxAmplitude.toPx() }
-    val thumbRadiusPx = with(density) { ObsidianSquigglyThumbDiameter.toPx() / 2f }
+    val thumbRadiusPx = with(density) { ObsidianSquigglyThumbRadius.toPx() }
     val stroke =
         remember(strokeWidthPx) {
             Stroke(width = strokeWidthPx, cap = StrokeCap.Round, join = StrokeJoin.Round)
@@ -137,7 +154,8 @@ internal fun ObsidianSquigglyTrack(
         val fullWidth = size.width
         val midY = center.y
         val rtl = layoutDirection == LayoutDirection.Rtl
-        val playedLength = (progress().takeIf { it.isFinite() } ?: 0f).coerceIn(0f, 1f) * fullWidth
+        val rawProgress = progress()
+        val playedLength = (if (rawProgress.isFinite()) rawProgress else 0f).coerceIn(0f, 1f) * fullWidth
         val playedX = obsidianSquigglySampleX(playedLength, fullWidth, rtl)
         val remainingEnd = if (rtl) 0f else fullWidth
 
@@ -146,8 +164,8 @@ internal fun ObsidianSquigglyTrack(
             playedLengthPx = playedLength,
             fullWidthPx = fullWidth,
             midY = midY,
-            amplitudePx = maxAmplitudePx * waveFraction,
-            phase = phase,
+            amplitudePx = OBSIDIAN_SQUIGGLY_AMPLITUDE_PX * waveFraction,
+            phase = obsidianSquigglyPhase(phaseFraction.value),
             rtl = rtl,
         )
         if (playedLength > 0f) drawPath(wavePath, color, style = stroke)
