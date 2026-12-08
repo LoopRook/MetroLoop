@@ -76,11 +76,17 @@ internal fun ObsidianArtworkTransition(
     modifier: Modifier = Modifier.fillMaxSize(),
 ) {
     when (rememberObsidianStyle().transition) {
-        SongTransitionKind.METROLIST, SongTransitionKind.NONE -> metrolist()
-        SongTransitionKind.CLASSIC ->
+        SongTransitionKind.METROLIST, SongTransitionKind.NONE -> {
+            metrolist()
+        }
+
+        SongTransitionKind.CLASSIC -> {
             ClassicArtwork(tracker, enabled, uiState, artworkUrl, artworkReady, positionFlow, modifier, cover)
-        SongTransitionKind.SKETCH_WAVE ->
+        }
+
+        SongTransitionKind.SKETCH_WAVE -> {
             SketchWaveArtwork(tracker, enabled, uiState, artworkUrl, artworkReady, crossfade, positionFlow, modifier, cover)
+        }
     }
 }
 
@@ -102,8 +108,8 @@ private fun ArtworkChangeEffects(
 ) {
     val queueIndex = uiState.currentQueueIndex
     // Queue entry identity, as in ArtworkSwipeBox, so duplicate songs still count as a change.
-    val trackKey =
-        uiState.queueItems.getOrNull(queueIndex)?.id?.let { id -> "$id#${uiState.queueEntryKeys.getOrNull(queueIndex)}" }
+    val queueId = uiState.queueItems.getOrNull(queueIndex)?.id
+    val trackKey = queueId?.let { id -> "$id#${uiState.queueEntryKeys.getOrNull(queueIndex)}" }
     val queueSize by rememberUpdatedState(uiState.queueItems.size)
     val durationMs by rememberUpdatedState(uiState.duration)
     val currentEnabled by rememberUpdatedState(enabled)
@@ -256,10 +262,21 @@ private class SketchWaveController(
     ) {
         val mixActive = session?.driver == ArtworkDriver.MIX || mixRecent
         when (selectArtworkDriver(source, mixActive)) {
-            ArtworkDriver.NONE -> finishNow()
-            ArtworkDriver.MIX -> mixTrackChanged = true
-            ArtworkDriver.MANUAL_SKIP -> beginOrRetarget(direction, ArtworkDriver.MANUAL_SKIP, latestUrl)
-            ArtworkDriver.NATURAL -> beginOrRetarget(direction, ArtworkDriver.NATURAL, latestUrl)
+            ArtworkDriver.NONE -> {
+                finishNow()
+            }
+
+            ArtworkDriver.MIX -> {
+                mixTrackChanged = true
+            }
+
+            ArtworkDriver.MANUAL_SKIP -> {
+                beginOrRetarget(direction, ArtworkDriver.MANUAL_SKIP, latestUrl)
+            }
+
+            ArtworkDriver.NATURAL -> {
+                beginOrRetarget(direction, ArtworkDriver.NATURAL, latestUrl)
+            }
         }
     }
 
@@ -291,13 +308,17 @@ private class SketchWaveController(
             scope.launch {
                 for (step in steps) {
                     when (step) {
-                        is DriverStep.Tween ->
+                        is DriverStep.Tween -> {
                             animate(
                                 initialValue = wall.floatValue,
                                 targetValue = step.toWallMs.toFloat(),
                                 animationSpec = tween(step.durationMs, easing = LinearEasing),
                             ) { value, _ -> wall.floatValue = value }
-                        is DriverStep.WaitForArt -> awaitArtwork(artworkReady, step.maxMs)
+                        }
+
+                        is DriverStep.WaitForArt -> {
+                            awaitArtwork(artworkReady, step.maxMs)
+                        }
                     }
                 }
                 settle()
@@ -357,9 +378,7 @@ private class SketchWaveController(
         }
     }
 
-    fun compatReveal(
-        slot: Int,
-    ): Float {
+    fun compatReveal(slot: Int): Float {
         val current = session ?: return 1f
         val frame = frameAt(wall.floatValue.roundToInt(), current.direction)
         val state = sketchWaveCompatState(frame.mode, frame.progress)

@@ -123,7 +123,10 @@ internal fun planDriverSteps(
                 val duration = (stage.durationMs.toFloat() * left / span).roundToInt().coerceAtLeast(1)
                 steps += DriverStep.Tween(stage.toWallMs, duration)
             }
-            is ManualSkipStep.WaitForArt -> if (fromWallMs < SKETCH_RETRACT_END_MS) steps += DriverStep.WaitForArt(stage.maxDurationMs)
+
+            is ManualSkipStep.WaitForArt -> {
+                if (fromWallMs < SKETCH_RETRACT_END_MS) steps += DriverStep.WaitForArt(stage.maxDurationMs)
+            }
         }
     }
     return steps
