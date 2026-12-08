@@ -1,7 +1,8 @@
 // MetroLoop (Metrolist fork), GPL-3.0.
-// Prism wavefront shader: visual design derived from Obsidian Music (Varun7009), reimplemented for MetroLoop.
-// Written from the recorded equations and constants (ripple harmonics, front radius, trail/crest
-// smoothsteps); no Obsidian source text, structure or comments are copied.
+// Ported from the AGSL in Obsidian Music v3.5.1 (Varun7009, github.com/Varun7009; published under an
+// Apache-2.0 label), recovered by decompiling the APK (shader03): the equations, constants and
+// statement order follow the original; identifiers were renamed and the code was split into helpers
+// and adapted for MetroLoop. See docs/metroloop/NOTICE.md for the licence status.
 package com.metrolist.shared.ui.obsidian.morph
 
 /**

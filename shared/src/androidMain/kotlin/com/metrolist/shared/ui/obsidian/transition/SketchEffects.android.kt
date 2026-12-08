@@ -1,5 +1,6 @@
 // MetroLoop (Metrolist fork), GPL-3.0.
-// Visual design derived from Obsidian Music (Varun7009), reimplemented for MetroLoop.
+// Effect design after Obsidian Music v3.5.1 by Varun (github.com/Varun7009); platform plumbing for the
+// shaders ported in SketchWaveShaderSource.kt / PrismShaderSource.kt.
 package com.metrolist.shared.ui.obsidian.transition
 
 import android.graphics.RenderEffect

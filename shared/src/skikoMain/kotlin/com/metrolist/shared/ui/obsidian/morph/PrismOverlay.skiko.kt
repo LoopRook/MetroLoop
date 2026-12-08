@@ -1,4 +1,6 @@
 // MetroLoop (Metrolist fork), GPL-3.0.
+// Effect design after Obsidian Music v3.5.1 by Varun (github.com/Varun7009); platform plumbing for the
+// shaders ported in SketchWaveShaderSource.kt / PrismShaderSource.kt.
 package com.metrolist.shared.ui.obsidian.morph
 
 import androidx.compose.runtime.Composable
@@ -8,7 +10,7 @@ import androidx.compose.ui.graphics.Color
 
 // Desktop and iOS: no overlay yet (owner decision Q5).
 @Composable
-internal actual fun Modifier.obsidianPrismOverlay(
+actual fun Modifier.obsidianPrismOverlay(
     progress: () -> Float,
     origin: () -> Offset,
     primary: Color,
