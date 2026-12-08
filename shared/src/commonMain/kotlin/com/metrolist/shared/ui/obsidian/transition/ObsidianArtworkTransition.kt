@@ -122,12 +122,14 @@ private fun ArtworkChangeEffects(
     // The track change comes first, then the artwork, so a session knows its direction before the art arrives.
     LaunchedEffect(trackKey, queueIndex) {
         val changed = trackKey != last.key
-        val direction = artworkChangeDirection(last.index, queueIndex, queueSize)
+        val indexDirection = artworkChangeDirection(last.index, queueIndex, queueSize)
         last.key = trackKey
         last.index = queueIndex
         if (!changed) return@LaunchedEffect
-        val source = tracker.consume()
-        if (trackKey != null && currentEnabled) currentOnChange(direction, source)
+        val change = tracker.consumeChange()
+        // A swipe keeps the direction of the gesture: the index delta is wrong in RTL and on a 2-entry wrap.
+        val direction = resolveArtworkDirection(change.swipeDirection, indexDirection)
+        if (trackKey != null && currentEnabled) currentOnChange(direction, change.source)
     }
     LaunchedEffect(artworkUrl) { currentOnArtworkUrl(artworkUrl) }
 }

@@ -45,3 +45,22 @@ internal fun swipeArtworkMode(
 
 /** CLASSIC and SKETCH_WAVE play on every track change, swipes included. */
 internal fun SongTransitionKind.playsOnSwipe(): Boolean = this == SongTransitionKind.CLASSIC || this == SongTransitionKind.SKETCH_WAVE
+
+/**
+ * The branch of the player that composes [ObsidianArtworkTransition] (the compact thumbnail). The render
+ * branch and the swipe gate both call this, so they cannot disagree. The caller adds its own check that the
+ * song has artwork, because the branch smart-casts it.
+ */
+internal fun artworkTransitionSlotAvailable(
+    showVideoSurface: Boolean,
+    usesFullscreenThumbnail: Boolean,
+    usesCanvasThumbnail: Boolean,
+    artworkBesideTitle: Boolean,
+    videoCollapsed: Boolean,
+): Boolean = !showVideoSurface && !usesFullscreenThumbnail && !usesCanvasThumbnail && !artworkBesideTitle && !videoCollapsed
+
+/** The transition's own `enabled`: sessions are off while the player content is hidden or lyrics are showing. */
+internal fun artworkTransitionEnabled(
+    contentActive: Boolean,
+    lyricsVisible: Boolean,
+): Boolean = contentActive && !lyricsVisible

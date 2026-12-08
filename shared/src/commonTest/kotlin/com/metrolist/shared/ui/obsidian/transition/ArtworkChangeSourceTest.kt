@@ -52,8 +52,16 @@ class ArtworkChangeSourceTest {
     }
 
     @Test
-    fun aSwipeInsideACrossfadeFollowsTheMixLikeAnyOtherChange() {
+    fun aSwipeInsideACrossfadeGetsExactlyTheDriverOfAButtonSkip() {
+        // A button skip during a crossfade follows the mix, so a swipe does too.
+        assertEquals(ArtworkDriver.MIX, selectArtworkDriver(ArtworkChangeSource.MANUAL, mixActive = true))
         assertEquals(ArtworkDriver.MIX, selectArtworkDriver(ArtworkChangeSource.SWIPE, mixActive = true))
+        for (mix in listOf(false, true)) {
+            assertEquals(
+                selectArtworkDriver(ArtworkChangeSource.MANUAL, mix),
+                selectArtworkDriver(ArtworkChangeSource.SWIPE, mix),
+            )
+        }
     }
 
     @Test

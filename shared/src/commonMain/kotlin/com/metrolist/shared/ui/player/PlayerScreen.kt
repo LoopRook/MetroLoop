@@ -273,7 +273,10 @@ import com.metrolist.shared.ui.obsidian.rememberObsidianStyle // MetroLoop: Obsi
 import com.metrolist.shared.ui.obsidian.transition.ArtworkChangeTracker // MetroLoop: song-change transition
 import com.metrolist.shared.ui.obsidian.transition.ObsidianArtworkTransition // MetroLoop: song-change transition
 import com.metrolist.shared.ui.obsidian.transition.SwipeArtworkMode // MetroLoop: song-change transition
+import com.metrolist.shared.ui.obsidian.transition.artworkTransitionEnabled // MetroLoop: song-change transition
+import com.metrolist.shared.ui.obsidian.transition.artworkTransitionSlotAvailable // MetroLoop: song-change transition
 import com.metrolist.shared.ui.obsidian.transition.swipeArtworkMode // MetroLoop: song-change transition
+import com.metrolist.shared.ui.obsidian.transition.swipeVisualDirection // MetroLoop: song-change transition
 import com.metrolist.shared.ui.theme.ComponentShapes
 import com.metrolist.shared.ui.theme.LocalPlayerDarkThemeColorScheme
 import com.metrolist.shared.ui.utils.supportsNativeBlur
@@ -328,6 +331,8 @@ internal fun ArtworkSwipeBox(
     swipeEdgePadding: Dp = 0.dp,
     // MetroLoop: false in Classic / Sketch Wave: the swipe only changes the song, no slide and no neighbour panes.
     slideEnabled: Boolean = true,
+    // MetroLoop: called just before a swipe navigates, with the visual direction of the gesture (RTL-safe).
+    onSwipeNavigate: (visualDirection: Int) -> Unit = {},
     adjacentArtwork: @Composable BoxScope.(url: String) -> Unit,
     overlay: @Composable BoxScope.() -> Unit,
     content: @Composable BoxScope.() -> Unit,
@@ -337,6 +342,7 @@ internal fun ArtworkSwipeBox(
     val rightPaneUrl = if (isRtl) previousArtworkUrl else nextArtworkUrl
     val onSettleFromLeft by rememberUpdatedState(if (isRtl) onNext else onPrevious)
     val onSettleFromRight by rememberUpdatedState(if (isRtl) onPrevious else onNext)
+    val currentOnSwipeNavigate by rememberUpdatedState(onSwipeNavigate) // MetroLoop: swipe direction
     val currentTrackKey by rememberUpdatedState(trackKey)
     val currentTrackArtworkUrl by rememberUpdatedState(trackArtworkUrl)
     val currentPlaybackTrackKey by rememberUpdatedState(playbackTrackKey)
@@ -435,6 +441,7 @@ internal fun ArtworkSwipeBox(
                                     val handoffTrackKey = transition.first
                                     if (settleGeneration != generation) return null
                                     navigationRequested.value = false
+                                    if (!slideEnabled) return false // MetroLoop: no held panes, nothing to wait for
                                     if (handoffTrackKey == keyAtDragStart || currentTrackArtworkUrl != previewUrl) return false
                                     val artworkHandoff =
                                         withTimeoutOrNull(ARTWORK_TRACK_CHANGE_TIMEOUT_MS) {
@@ -453,17 +460,21 @@ internal fun ArtworkSwipeBox(
                                     }
                                     val isFromLeft = settleDirection > 0
                                     val previewUrl = if (isFromLeft) leftAtRelease else rightAtRelease
-                                    val navigate = if (isFromLeft) onSettleFromLeft else onSettleFromRight
+                                    val settleNavigate = if (isFromLeft) onSettleFromLeft else onSettleFromRight
+                                    val navigate = {
+                                        currentOnSwipeNavigate(swipeVisualDirection(settleDirection)) // MetroLoop: swipe direction
+                                        settleNavigate()
+                                    }
                                     if (previewUrl == null) {
                                         if (currentPlaybackTrackKey() == keyAtDragStart) navigate()
                                         offset.animateTo(0f, settleSpec)
                                         return@launch
                                     }
-                                    frozenLeftUrl = leftAtRelease
-                                    frozenRightUrl = rightAtRelease
-                                    freezePanes = true
-                                    // MetroLoop: without the slide the song changes at once and the transition plays.
+                                    // MetroLoop: without the slide there are no panes to freeze or hold: the song changes at once.
                                     if (slideEnabled) {
+                                        frozenLeftUrl = leftAtRelease
+                                        frozenRightUrl = rightAtRelease
+                                        freezePanes = true
                                         offset.animateTo(
                                             settleDirection * (paneWidth + paneSpacingPx),
                                             settleSpec,
@@ -478,7 +489,7 @@ internal fun ArtworkSwipeBox(
                                     if (currentPlaybackTrackKey() == keyAtDragStart) {
                                         val positionBeforeNavigation = currentPositionFlow.value
                                         navigate()
-                                        holdSide = -settleDirection
+                                        if (slideEnabled) holdSide = -settleDirection // MetroLoop: no held pane without the slide
                                         offset.snapTo(0f)
                                         if (awaitTrackHandoff(positionBeforeNavigation, previewUrl) == false &&
                                             settleGeneration == generation
@@ -2350,23 +2361,28 @@ fun PlayerScreen(
                                                 // MetroLoop: remembers whether a track change came from an artwork swipe.
                                                 val artworkChangeTracker = remember { ArtworkChangeTracker() }
                                                 // MetroLoop: Classic / Sketch Wave replace the pane slide, but only where they draw the artwork.
+                                                // The same slot predicate decides the render branch below, so the two cannot drift.
+                                                val artworkTransitionSlot =
+                                                    artworkTransitionSlotAvailable(
+                                                        showVideoSurface = showVideoSurface,
+                                                        usesFullscreenThumbnail = usesFullscreenThumbnail,
+                                                        usesCanvasThumbnail = usesCanvasThumbnail,
+                                                        artworkBesideTitle = artworkBesideTitle,
+                                                        videoCollapsed =
+                                                            isVideoModeActive &&
+                                                                videoPlaybackResource?.hasVideo == true &&
+                                                                bottomSheetState.isCollapsed,
+                                                    )
+                                                val artworkTransitionOn =
+                                                    artworkTransitionEnabled(LocalPlayerContentActive.current, uiState.isLyricsVisible)
                                                 val artworkSwipeMode =
                                                     swipeArtworkMode(
                                                         swipeEnabled = artworkSwipeEnabled,
                                                         transition = obsidianStyle.transition,
                                                         transitionHostsArtwork =
-                                                            !showVideoSurface &&
-                                                                !usesFullscreenThumbnail &&
-                                                                !usesCanvasThumbnail &&
-                                                                !artworkBesideTitle &&
+                                                            artworkTransitionSlot &&
                                                                 currentSong?.displayThumbnail != null &&
-                                                                !(
-                                                                    isVideoModeActive &&
-                                                                        videoPlaybackResource?.hasVideo == true &&
-                                                                        bottomSheetState.isCollapsed
-                                                                ) &&
-                                                                LocalPlayerContentActive.current &&
-                                                                !uiState.isLyricsVisible,
+                                                                artworkTransitionOn,
                                                     )
                                                 ArtworkSwipeBox(
                                                     enabled = artworkSwipeEnabled,
@@ -2385,15 +2401,10 @@ fun PlayerScreen(
                                                     replacementArtworkReady = replacementArtworkReady,
                                                     currentPositionFlow = viewModel.currentPosition,
                                                     playbackTrackKey = viewModel::currentTrackKey,
-                                                    // MetroLoop: mark the change source; Classic / Sketch Wave play their transition for a swipe.
-                                                    onPrevious = {
-                                                        artworkChangeTracker.markSwipe()
-                                                        viewModel.previous()
-                                                    },
-                                                    onNext = {
-                                                        artworkChangeTracker.markSwipe()
-                                                        viewModel.next()
-                                                    },
+                                                    onPrevious = { viewModel.previous() },
+                                                    onNext = { viewModel.next() },
+                                                    // MetroLoop: mark the change source and the gesture direction for the transition.
+                                                    onSwipeNavigate = { direction -> artworkChangeTracker.markSwipe(direction) },
                                                     modifier =
                                                         Modifier
                                                             .fillMaxWidth()
@@ -2476,17 +2487,7 @@ fun PlayerScreen(
                                                             modifier =
                                                                 Modifier.requiredWidthIn(max = windowWidth),
                                                         )
-                                                    } else if (
-                                                        !usesFullscreenThumbnail &&
-                                                        !usesCanvasThumbnail &&
-                                                        !artworkBesideTitle &&
-                                                        currentSong?.displayThumbnail != null &&
-                                                        !(
-                                                            isVideoModeActive &&
-                                                                videoPlaybackResource?.hasVideo == true &&
-                                                                bottomSheetState.isCollapsed
-                                                        )
-                                                    ) {
+                                                    } else if (currentSong?.displayThumbnail != null && artworkTransitionSlot) {
                                                         with(sharedTransitionScope) {
                                                             Box(
                                                                 modifier =
@@ -2507,7 +2508,7 @@ fun PlayerScreen(
                                                                 val albumArtDescription = stringResource(Res.string.album_art)
                                                                 ObsidianArtworkTransition(
                                                                     tracker = artworkChangeTracker,
-                                                                    enabled = LocalPlayerContentActive.current && !uiState.isLyricsVisible,
+                                                                    enabled = artworkTransitionOn, // MetroLoop: shared with the swipe gate
                                                                     uiState = uiState,
                                                                     artworkUrl = currentSong.displayThumbnail,
                                                                     artworkReady = displaysPlayingSong && replacementArtworkReady,
