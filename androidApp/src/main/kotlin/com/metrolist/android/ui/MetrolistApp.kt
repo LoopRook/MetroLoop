@@ -371,6 +371,7 @@ import com.metrolist.shared.ui.obsidian.morph.obsidianPrismOverlay // MetroLoop:
 import com.metrolist.shared.ui.obsidian.rememberObsidianStyle // MetroLoop: Obsidian morph
 import com.metrolist.shared.ui.playback.LocalPlaybackController
 import com.metrolist.shared.ui.player.LocalPlayerPlatform
+import com.metrolist.shared.ui.player.LocalPlayerPlatformOrNull // MetroLoop: T15
 import com.metrolist.shared.ui.player.PlayerScreen
 import com.metrolist.shared.ui.player.shouldShowMusicVideoSurface
 import com.metrolist.shared.ui.screens.SupportPrompt
@@ -997,6 +998,7 @@ fun MetrolistApp(
             LocalPlayerConnection provides playerConnection,
             LocalPlayerSession provides playerConnection,
             LocalPlayerPlatform provides playerPlatform,
+            LocalPlayerPlatformOrNull provides playerPlatform, // MetroLoop: T15 the mix marker reads this
             LocalListenTogetherManager provides listenTogetherManager,
             LocalIsTv provides isAndroidTv,
             LocalMenuState provides menuState,

@@ -47,6 +47,7 @@ import com.metrolist.shared.settings.MusicVideoQuality
 import com.metrolist.shared.settings.ResumeOnOpenMode
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.state.GlobalYouTubeRepository
+import com.metrolist.shared.ui.obsidian.layout.withPlayedAudioFormat // MetroLoop: T15
 import com.metrolist.shared.utils.normalizePlaybackTempo
 import com.metrolist.shared.youtube.playback.PlaybackResource
 import kotlinx.coroutines.CancellationException
@@ -276,6 +277,9 @@ class PlayerConnection(
 
     // Kept with the resource it describes, so a new track never shows the stored share of the previous one.
     private var storedSong: Pair<PlaybackResource, Float>? = null
+
+    // MetroLoop: T15 the player's own resource, which storedSong is keyed on. The published one carries the played format.
+    private var rawPlaybackResource: PlaybackResource? = null
 
     private val _duration = MutableStateFlow(0L)
     override val duration: StateFlow<Long> = _duration.asStateFlow()
@@ -725,8 +729,12 @@ class PlayerConnection(
             service.queueChips.collect { _queueChips.value = it }
         }
         scope.launch {
-            player.currentPlaybackResource.collect {
-                _currentPlaybackResource.value = it
+            // MetroLoop: T15 the badge and the details sheet describe what is actually decoded, not the stream's metadata.
+            combine(player.currentPlaybackResource, player.playedAudioFormat) { resource, played ->
+                resource to resource?.withPlayedAudioFormat(played)
+            }.collect { (raw, shown) ->
+                rawPlaybackResource = raw
+                _currentPlaybackResource.value = shown
                 updateProgress()
             }
         }
@@ -807,7 +815,7 @@ class PlayerConnection(
 
                     // In audio mode the buffered track shows how far the song plays without the network: the player's buffer,
                     // or all of it once the song is stored.
-                    else -> maxOf(buffered, storedSong?.takeIf { it.first === _currentPlaybackResource.value }?.second ?: 0f)
+                    else -> maxOf(buffered, storedSong?.takeIf { it.first === rawPlaybackResource }?.second ?: 0f)
                 }
         } else {
             _progress.value = 0f
