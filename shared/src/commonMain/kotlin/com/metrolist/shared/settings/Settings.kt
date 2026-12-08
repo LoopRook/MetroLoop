@@ -157,6 +157,13 @@ import com.metrolist.shared.constants.LyricsShareImageStyleKey
 import com.metrolist.shared.constants.LyricsShowOriginalLyricsKey
 import com.metrolist.shared.constants.LyricsYoutubeCaptionsEnabledKey
 import com.metrolist.shared.constants.MatugenThemeKey
+import com.metrolist.shared.constants.MetroLoopObsidianMasterKey
+import com.metrolist.shared.constants.MetroLoopPlayerLayoutKey
+import com.metrolist.shared.constants.MetroLoopPlayerMorphKey
+import com.metrolist.shared.constants.MetroLoopPressSquishKey
+import com.metrolist.shared.constants.MetroLoopProgressBarKey
+import com.metrolist.shared.constants.MetroLoopSongTransitionKey
+import com.metrolist.shared.constants.MetroLoopTextBlurInKey
 import com.metrolist.shared.constants.MinimumSongDurationSecondsKey
 import com.metrolist.shared.constants.MonochromePlayerControlsKey
 import com.metrolist.shared.constants.MultilineSongTitlesKey
@@ -1041,6 +1048,15 @@ class Settings(
     var desktopWindowPlacement by preference(DesktopWindowPlacementKey, "")
     var savedWidth by preference(1080)
     var savedHeight by preference(720)
+
+    // MetroLoop: Obsidian style (master off by default; AUTO follows the master)
+    var metroLoopObsidianMaster by preference(MetroLoopObsidianMasterKey, false)
+    var metroLoopPlayerLayout by preference(MetroLoopPlayerLayoutKey, ObsidianPlayerLayout.AUTO)
+    var metroLoopSongTransition by preference(MetroLoopSongTransitionKey, SongTransitionStyle.AUTO)
+    var metroLoopProgressBar by preference(MetroLoopProgressBarKey, ProgressBarStyle.AUTO)
+    var metroLoopPlayerMorph by preference(MetroLoopPlayerMorphKey, ObsidianToggle.AUTO)
+    var metroLoopPressSquish by preference(MetroLoopPressSquishKey, ObsidianToggle.AUTO)
+    var metroLoopTextBlurIn by preference(MetroLoopTextBlurInKey, ObsidianToggle.AUTO)
 
     // Read these non-reactive payloads on demand to avoid retaining a second copy in Compose state.
     private fun blobPreference(key: String): ReadWriteProperty<Settings, String> {
