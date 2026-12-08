@@ -73,6 +73,8 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.metrolist.shared.ui.navigation.NavigationBackHandler
+import com.metrolist.shared.ui.obsidian.morph.SheetReleasePolicy // MetroLoop: Obsidian morph
+import com.metrolist.shared.ui.obsidian.morph.SheetSettle // MetroLoop: Obsidian morph
 import com.metrolist.shared.ui.player.LocalPlayerArtworkHandoff
 import com.metrolist.shared.ui.player.PlayerArtworkHandoff
 import com.metrolist.shared.ui.theme.uiEnhanced
@@ -207,6 +209,7 @@ fun BottomSheet(
     morphCollapsedContainer: Boolean = false,
     backHandlerEnabled: Boolean = true,
     predictiveBack: Boolean = false,
+    sheetOverlay: Modifier = Modifier, // MetroLoop: drawn over the sheet surface only (Obsidian prism)
     content: @Composable BoxScope.() -> Unit,
 ) {
     val density = LocalDensity.current
@@ -366,7 +369,8 @@ fun BottomSheet(
                     if (style?.border != null && bounds != null && progress < 1f) {
                         drawOutline(outline, style.border.brush, alpha = 1f - progress, style = Stroke(style.border.width.toPx() * 2f))
                     }
-                }.then(if (state.isCollapsed && !isDraggableWhenCollapsed) Modifier else dragGestureModifier),
+                }.then(sheetOverlay) // MetroLoop: no-op unless the Obsidian morph passes an overlay
+                .then(if (state.isCollapsed && !isDraggableWhenCollapsed) Modifier else dragGestureModifier),
     ) {
         if (!predictiveBack) {
             NavigationBackHandler(enabled = backHandlerEnabled && handlesBack, onBack = state::collapseSoft)
@@ -466,6 +470,7 @@ class BottomSheetState(
     initialAnchor: Int = DISMISSED_ANCHOR,
     private val spatialSpec: AnimationSpec<Dp>,
     private val isDismissible: Boolean = true,
+    private val releasePolicy: SheetReleasePolicy? = null, // MetroLoop: null keeps the stock release rule
 ) : DraggableState by draggableState {
     var collapsedBound by mutableStateOf(initialCollapsedBound)
         private set
@@ -647,6 +652,12 @@ class BottomSheetState(
         velocity: Float,
         onDismiss: (() -> Unit)?,
     ) {
+        // MetroLoop: Obsidian release rule; null (no policy, or the dismiss zone) keeps the stock rule below.
+        when (obsidianReleaseSettle(releasePolicy, velocity, value, collapsedBound, progress, targetAnchor)) {
+            SheetSettle.OPEN -> return expand()
+            SheetSettle.CLOSE -> return collapse()
+            null -> Unit
+        }
         if (velocity > 250) {
             expand()
         } else if (velocity < -250) {
@@ -752,6 +763,22 @@ internal fun bottomSheetAcceptsInput(
     isDragging: Boolean,
 ): Boolean = targetAnchor == EXPANDED_ANCHOR && (isSettledExpanded || isDragging)
 
+// MetroLoop: Obsidian release decision. Null means "use the stock rule": no policy, or the sheet is below the collapsed anchor
+// (the dismiss zone), where swipe-away must keep reaching onDismiss.
+internal fun obsidianReleaseSettle(
+    policy: SheetReleasePolicy?,
+    velocity: Float,
+    value: Dp,
+    collapsedBound: Dp,
+    progress: Float,
+    targetAnchor: Int,
+): SheetSettle? =
+    if (policy != null && value >= collapsedBound) {
+        policy.settle(velocity, progress, startedExpanded = targetAnchor == EXPANDED_ANCHOR)
+    } else {
+        null
+    }
+
 const val EXPANDED_ANCHOR = 2
 const val COLLAPSED_ANCHOR = 1
 const val DISMISSED_ANCHOR = 0
@@ -763,6 +790,8 @@ fun rememberBottomSheetState(
     collapsedBound: Dp = dismissedBound,
     initialAnchor: Int = DISMISSED_ANCHOR,
     isDismissible: Boolean = true,
+    spatialSpec: AnimationSpec<Dp>? = null, // MetroLoop: null keeps the Material motion scheme spring
+    releasePolicy: SheetReleasePolicy? = null, // MetroLoop: null keeps the stock release rule
 ): BottomSheetState {
     val density = LocalDensity.current
     val coroutineScope = rememberCoroutineScope()
@@ -784,9 +813,10 @@ fun rememberBottomSheetState(
             }
         }
     val currentDensity by rememberUpdatedState(density)
-    val spatialSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Dp>()
+    val resolvedSpatialSpec = spatialSpec ?: MaterialTheme.motionScheme.defaultSpatialSpec<Dp>() // MetroLoop: Obsidian override
     val state =
-        remember(coroutineScope, spatialSpec, isDismissible) {
+        // MetroLoop: the Obsidian spec and release policy are state keys
+        remember(coroutineScope, resolvedSpatialSpec, releasePolicy, isDismissible) {
             BottomSheetState(
                 draggableState =
                     DraggableState { delta ->
@@ -799,8 +829,9 @@ fun rememberBottomSheetState(
                 animatable = animatable,
                 initialCollapsedBound = collapsedBound,
                 initialAnchor = previousAnchor,
-                spatialSpec = spatialSpec,
+                spatialSpec = resolvedSpatialSpec,
                 isDismissible = isDismissible,
+                releasePolicy = releasePolicy, // MetroLoop
             )
         }
     LaunchedEffect(state, dismissedBound, expandedBound, collapsedBound) {
