@@ -255,6 +255,21 @@ import com.metrolist.shared.ui.haptics.rememberMetrolistHaptics
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.navigation.NavigationBackHandler
 import com.metrolist.shared.ui.navigation.blockInput
+import com.metrolist.shared.ui.obsidian.layout.ObsidianActionRow // MetroLoop: Obsidian layout
+import com.metrolist.shared.ui.obsidian.layout.ObsidianCodecBadge // MetroLoop: Obsidian layout
+import com.metrolist.shared.ui.obsidian.layout.ObsidianPlayerControls // MetroLoop: Obsidian layout
+import com.metrolist.shared.ui.obsidian.layout.ObsidianTitleActions // MetroLoop: Obsidian layout
+import com.metrolist.shared.ui.obsidian.layout.ObsidianTopBar // MetroLoop: Obsidian layout
+import com.metrolist.shared.ui.obsidian.layout.isObsidianPhone // MetroLoop: Obsidian layout
+import com.metrolist.shared.ui.obsidian.layout.obsidianArtworkBottomFade // MetroLoop: Obsidian layout
+import com.metrolist.shared.ui.obsidian.layout.obsidianArtworkShape // MetroLoop: Obsidian layout
+import com.metrolist.shared.ui.obsidian.layout.obsidianCodecLabel // MetroLoop: Obsidian layout
+import com.metrolist.shared.ui.obsidian.layout.obsidianMenuActions // MetroLoop: Obsidian layout
+import com.metrolist.shared.ui.obsidian.layout.obsidianTitleTextStyle // MetroLoop: Obsidian layout
+import com.metrolist.shared.ui.obsidian.layout.planObsidianActions // MetroLoop: Obsidian layout
+import com.metrolist.shared.ui.obsidian.layout.planObsidianTitleActions // MetroLoop: Obsidian layout
+import com.metrolist.shared.ui.obsidian.layout.useObsidianPortraitLayout // MetroLoop: Obsidian layout
+import com.metrolist.shared.ui.obsidian.rememberObsidianStyle // MetroLoop: Obsidian layout
 import com.metrolist.shared.ui.obsidian.transition.ArtworkChangeTracker // MetroLoop: song-change transition
 import com.metrolist.shared.ui.obsidian.transition.ObsidianArtworkTransition // MetroLoop: song-change transition
 import com.metrolist.shared.ui.theme.ComponentShapes
@@ -1211,7 +1226,16 @@ fun PlayerScreen(
             }
         }
 
-    val albumArtShape = RoundedCornerShape(PlayerArtworkCornerRadius)
+    val obsidianStyle = rememberObsidianStyle() // MetroLoop: H6 Obsidian layout switch (portrait phone only, see obsidianPortrait)
+    val obsidianPhone =
+        isObsidianPhone(
+            obsidianStyle.obsidianLayout,
+            isTv,
+            with(LocalDensity.current) { minOf(windowSize.width, windowSize.height).toDp().value },
+        ) // MetroLoop: H6
+    val albumArtShape =
+        obsidianArtworkShape(obsidianPhone) // MetroLoop: H6
+            ?: RoundedCornerShape(PlayerArtworkCornerRadius)
     val smallAlbumArtShape = if (isTv) albumArtShape else ComponentShapes.SmallThumbnailShape
     val albumArtBoundsTransform =
         remember(allowArtworkExpansion) {
@@ -1254,6 +1278,11 @@ fun PlayerScreen(
                     playerLayoutMode(screenWidth, maxHeight) == PlayerLayoutMode.LANDSCAPE
                 }
             val useTabletLayout = isTv && useLandscapeLayout && minOf(screenWidth, maxHeight) >= 600.dp
+            // MetroLoop: Obsidian layout is portrait phone only; landscape and tablet keep Metrolist's layouts.
+            val obsidianPortrait = useObsidianPortraitLayout(obsidianPhone, useLandscapeLayout)
+            val obsidianCastAvailable =
+                !isTv && !isListenTogetherGuest && platform.supportsCasting && Settings.shared.isPlayerCastButtonVisible
+            val obsidianPlan = planObsidianActions(isListenTogetherGuest, obsidianCastAvailable, showVideoButton)
             val compactPortraitHeight = !useLandscapeLayout && maxHeight < 560.dp
             // Short split-screen windows shrink the centred artwork to a sliver; show it beside the title as lyrics do.
             val artworkBesideTitle = !useLandscapeLayout && !isTv && !usesFullscreenThumbnail && maxHeight < ArtworkBesideTitleMaxHeight
@@ -1846,8 +1875,23 @@ fun PlayerScreen(
                                             modifier = Modifier.fillMaxSize(),
                                             horizontalAlignment = Alignment.CenterHorizontally,
                                         ) {
+                                            // MetroLoop: H8 Obsidian top bar; cast and the audio/video switch move into the player menu.
                                             AnimatedVisibility(
-                                                visible = !canvasMinimalUi && !playerActionsAtBottom,
+                                                visible = obsidianPortrait && !canvasMinimalUi,
+                                                enter = canvasControlsEnter,
+                                                exit = canvasControlsExit,
+                                            ) {
+                                                ObsidianTopBar(
+                                                    isLiked = isLiked,
+                                                    onCollapse = onClose,
+                                                    onToggleLike = toggleDisplayedLike,
+                                                    contentColor = textBackgroundColor,
+                                                    squish = obsidianStyle.pressSquish,
+                                                    modifier = Modifier.padding(bottom = if (compactPortraitHeight) 0.dp else 12.dp),
+                                                )
+                                            }
+                                            AnimatedVisibility(
+                                                visible = !canvasMinimalUi && !playerActionsAtBottom && !obsidianPortrait, // MetroLoop: H8
                                                 enter = canvasControlsEnter,
                                                 exit = canvasControlsExit,
                                             ) {
@@ -2422,7 +2466,8 @@ fun PlayerScreen(
                                                                             boundsTransform = albumArtBoundsTransform,
                                                                             clipInOverlayDuringTransition = OverlayClip(albumArtShape),
                                                                         ).aspectRatio(1f)
-                                                                        .clip(albumArtShape),
+                                                                        .clip(albumArtShape)
+                                                                        .obsidianArtworkBottomFade(obsidianPortrait), // MetroLoop: H6
                                                             ) {
                                                                 // MetroLoop: Classic / Sketch Wave song-change transition; Metrolist's art is unchanged.
                                                                 val albumArtDescription = stringResource(Res.string.album_art)
@@ -2584,12 +2629,15 @@ fun PlayerScreen(
                                                     Text(
                                                         text = displayedSong?.title ?: stringResource(Res.string.unknown),
                                                         style =
-                                                            if (usesCanvasThumbnail) {
+                                                            if (obsidianPortrait) {
+                                                                obsidianTitleTextStyle() // MetroLoop: H8
+                                                            } else if (usesCanvasThumbnail) {
                                                                 MaterialTheme.typography.titleMedium
                                                             } else {
                                                                 MaterialTheme.typography.titleLarge
                                                             },
-                                                        fontWeight = FontWeight.Bold,
+                                                        // MetroLoop: H8
+                                                        fontWeight = if (obsidianPortrait) FontWeight.Normal else FontWeight.Bold,
                                                         color = metadataColor,
                                                         maxLines = 1,
                                                         softWrap = false,
@@ -2615,6 +2663,8 @@ fun PlayerScreen(
                                                         style =
                                                             if (usesCanvasThumbnail) {
                                                                 MaterialTheme.typography.bodyMedium
+                                                            } else if (obsidianPortrait) {
+                                                                MaterialTheme.typography.titleLarge // MetroLoop: H8
                                                             } else {
                                                                 MaterialTheme.typography.titleMedium
                                                             },
@@ -2664,7 +2714,17 @@ fun PlayerScreen(
                                             shrinkHorizontally(animationSpec = canvasSpatialSpec) +
                                                 fadeOut(animationSpec = canvasEffectsSpec),
                                     ) {
-                                        if (playerType == PlayerType.CLASSIC) {
+                                        if (obsidianPortrait) {
+                                            // MetroLoop: H8 title-row menu button; like moved to the top bar, share is in the menu.
+                                            ObsidianTitleActions(
+                                                actions = planObsidianTitleActions(uiState.isLyricsVisible),
+                                                isLyricsExpanded = uiState.isLyricsExpanded,
+                                                onToggleLyricsExpanded = { viewModel.setLyricsExpanded(!uiState.isLyricsExpanded) },
+                                                onShowLyricsMenu = { showLyricsMenu = true },
+                                                onShowPlayerMenu = { showPlayerMenu = true },
+                                                squish = obsidianStyle.pressSquish,
+                                            )
+                                        } else if (playerType == PlayerType.CLASSIC) {
                                             VintageClassicActionButtons(
                                                 isLyricsVisible = uiState.isLyricsVisible,
                                                 isLyricsExpanded = uiState.isLyricsExpanded,
@@ -2750,11 +2810,21 @@ fun PlayerScreen(
                                             // Vintage and Classic keep the Material You primary.
                                             progressColor =
                                                 metadataColor.takeIf {
-                                                    currentArtworkContrast != null &&
-                                                        playerType == PlayerType.MODERN
+                                                    obsidianPortrait || // MetroLoop: H8 light bar like Obsidian's
+                                                        (currentArtworkContrast != null && playerType == PlayerType.MODERN)
                                                 },
                                             isLive = uiState.isLive || playbackResource?.isLive == true,
                                         )
+                                        if (obsidianPortrait) {
+                                            // MetroLoop: H8 real codec and bitrate when the stream reports them, otherwise nothing.
+                                            ObsidianCodecBadge(
+                                                label =
+                                                    playbackResource?.let {
+                                                        obsidianCodecLabel(it.codecs, it.mimeType, it.bitrate)
+                                                    },
+                                                contentColor = metadataColor,
+                                            )
+                                        }
                                     }
                                 }
 
@@ -2766,7 +2836,27 @@ fun PlayerScreen(
                                     exit = canvasControlsExit,
                                 ) {
                                     Column {
-                                        if (!isListenTogetherGuest) {
+                                        if (!isListenTogetherGuest && obsidianPortrait) {
+                                            // MetroLoop: H7 Obsidian controls: previous, a white circular play/pause, next.
+                                            Spacer(modifier = Modifier.height(8.dp))
+                                            ObsidianPlayerControls(
+                                                isPlaying = isPlaying,
+                                                isLoading = isPlayerLoading && contentActive,
+                                                showLoadingIndicator = !hasVisibleVideoTransitionIndicator,
+                                                onSkipPrevious = viewModel::previous,
+                                                onTogglePlay = viewModel::togglePlayPause,
+                                                onSkipNext = viewModel::next,
+                                                isShuffleOn = isShuffleOn,
+                                                onToggleShuffle = viewModel::toggleShuffle,
+                                                repeatMode = repeatMode,
+                                                onToggleRepeat = viewModel::toggleRepeat,
+                                                contentColor = metadataColor,
+                                                squish = obsidianStyle.pressSquish,
+                                                playButtonSize = if (compactPortraitHeight) 64.dp else 80.dp,
+                                                playPauseFocusRequester = playPauseFocusRequester,
+                                            )
+                                        }
+                                        if (!isListenTogetherGuest && !obsidianPortrait) { // MetroLoop: H7
                                             Spacer(modifier = Modifier.height(8.dp))
 
                                             when (playerType) {
@@ -2977,7 +3067,25 @@ fun PlayerScreen(
                                 collapsedContent = {
                                     // The collapsed bar sits on the player backdrop, not the sheet surface.
                                     PlayerControlColors(darkBackdrop = playerColorScheme.surface.luminance() < 0.5f) {
-                                        if (playerType == PlayerType.CLASSIC) {
+                                        if (obsidianPortrait) {
+                                            // MetroLoop: H8 Obsidian action row in the queue peek; the whole sheet still drags open.
+                                            ObsidianActionRow(
+                                                plan = obsidianPlan,
+                                                isLyricsVisible = uiState.isLyricsVisible,
+                                                onLyricsClick = { viewModel.setLyricsVisible(!uiState.isLyricsVisible) },
+                                                sleepTimerState = sleepTimerState,
+                                                onSleepTimerClick = { showSleepTimerDialog = true },
+                                                onQueueClick = ::openQueueSheet,
+                                                isCasting = castState.isConnected,
+                                                onCastClick = openCastDialog,
+                                                onMenuClick = { showPlayerMenu = true },
+                                                squish = obsidianStyle.pressSquish,
+                                                modifier =
+                                                    Modifier
+                                                        .padding(top = 8.dp, bottom = navigationBarBottomPadding)
+                                                        .padding(horizontal = 16.dp),
+                                            )
+                                        } else if (playerType == PlayerType.CLASSIC) {
                                             VintageClassicBottomBar(
                                                 queueText = stringResource(Res.string.queue),
                                                 sleepTimerText = stringResource(Res.string.sleep_timer),
@@ -3217,7 +3325,16 @@ fun PlayerScreen(
                                         showPlayerMenu = false
                                         showSongDetails = true
                                     },
-                                    extraActions = landscapeMenuActions,
+                                    // MetroLoop: H8 the audio/video switch moves into the menu (shuffle and repeat sit by the controls).
+                                    extraActions =
+                                        if (obsidianPortrait) {
+                                            obsidianMenuActions(obsidianPlan, isVideoModeActive, isVideoModeResolving) {
+                                                showPlayerMenu = false
+                                                playerConnection?.setVideoMode(!isVideoModeActive)
+                                            }
+                                        } else {
+                                            landscapeMenuActions
+                                        },
                                 )
                             }
 
