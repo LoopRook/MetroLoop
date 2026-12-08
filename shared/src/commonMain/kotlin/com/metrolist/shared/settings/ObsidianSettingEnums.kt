@@ -13,6 +13,8 @@ enum class ObsidianPlayerLayout { AUTO, METROLIST, OBSIDIAN }
 enum class SongTransitionStyle { AUTO, METROLIST, CLASSIC, SKETCH_WAVE }
 
 // METROLIST means the existing sliderStyle setting applies.
-enum class ProgressBarStyle { AUTO, METROLIST, OBSIDIAN_SQUIGGLY }
+// OBSIDIAN_LINEAR is appended (ordinal 3) so stored ordinals keep their meaning. AUTO resolves to it
+// with the master on, but that is pending owner confirmation (spec Q8); OBSIDIAN_SQUIGGLY stays explicit.
+enum class ProgressBarStyle { AUTO, METROLIST, OBSIDIAN_SQUIGGLY, OBSIDIAN_LINEAR }
 
 enum class ObsidianToggle { AUTO, ON, OFF }

@@ -20,9 +20,10 @@ import org.jetbrains.compose.resources.stringResource
 /** The master "Obsidian style" switch plus six per-option choices. Auto follows the master. */
 @Composable
 internal fun SettingsPageRegistryBuilder.obsidianStyleGroup(settings: Settings) {
+    val styleName = stringResource(Res.string.metroloop_style_name)
     val auto = stringResource(Res.string.metroloop_option_auto)
     val metrolist = stringResource(Res.string.metroloop_option_metrolist)
-    val obsidian = stringResource(Res.string.metroloop_option_obsidian)
+    val obsidian = stringResource(Res.string.metroloop_option_obsidian, styleName)
     val on = stringResource(Res.string.metroloop_option_on)
     val off = stringResource(Res.string.metroloop_option_off)
     val layoutChoices =
@@ -43,6 +44,7 @@ internal fun SettingsPageRegistryBuilder.obsidianStyleGroup(settings: Settings) 
             SettingsChoice(ProgressBarStyle.AUTO.name, auto),
             SettingsChoice(ProgressBarStyle.METROLIST.name, metrolist),
             SettingsChoice(ProgressBarStyle.OBSIDIAN_SQUIGGLY.name, stringResource(Res.string.metroloop_option_obsidian_squiggly)),
+            SettingsChoice(ProgressBarStyle.OBSIDIAN_LINEAR.name, stringResource(Res.string.metroloop_option_obsidian_linear)),
         )
     val toggleChoices =
         listOf(
@@ -50,10 +52,10 @@ internal fun SettingsPageRegistryBuilder.obsidianStyleGroup(settings: Settings) 
             SettingsChoice(ObsidianToggle.ON.name, on),
             SettingsChoice(ObsidianToggle.OFF.name, off),
         )
-    group("metroloopObsidian", stringResource(Res.string.metroloop_obsidian_style)) {
+    group("metroloopObsidian", stringResource(Res.string.metroloop_obsidian_style, styleName)) {
         switch(
             id = "metroloopObsidianMaster",
-            title = stringResource(Res.string.metroloop_obsidian_style),
+            title = stringResource(Res.string.metroloop_obsidian_style, styleName),
             description = stringResource(Res.string.metroloop_obsidian_style_desc),
             checked = settings.metroLoopObsidianMaster,
         ) { settings.metroLoopObsidianMaster = it }
@@ -99,5 +101,19 @@ internal fun SettingsPageRegistryBuilder.obsidianStyleGroup(settings: Settings) 
             choices = toggleChoices,
             selectedChoiceId = settings.metroLoopTextBlurIn.name,
         ) { settings.metroLoopTextBlurIn = ObsidianToggle.valueOf(it) }
+        choice(
+            id = "metroloopLiveBackground",
+            title = stringResource(Res.string.metroloop_live_background),
+            valueLabel = toggleChoices.first { it.id == settings.metroLoopLiveBackground.name }.label,
+            choices = toggleChoices,
+            selectedChoiceId = settings.metroLoopLiveBackground.name,
+        ) { settings.metroLoopLiveBackground = ObsidianToggle.valueOf(it) }
+        choice(
+            id = "metroloopImmersiveArtwork",
+            title = stringResource(Res.string.metroloop_immersive_artwork),
+            valueLabel = toggleChoices.first { it.id == settings.metroLoopImmersiveArtwork.name }.label,
+            choices = toggleChoices,
+            selectedChoiceId = settings.metroLoopImmersiveArtwork.name,
+        ) { settings.metroLoopImmersiveArtwork = ObsidianToggle.valueOf(it) }
     }
 }
