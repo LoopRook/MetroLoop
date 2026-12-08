@@ -1,0 +1,58 @@
+# MetroLoop notices and provenance
+
+MetroLoop is a fork of [Metrolist](https://github.com/MetrolistGroup/Metrolist). MetroLoop is licensed under **GPL-3.0**, the same licence as Metrolist. The full text is in [LICENSE](../../LICENSE).
+
+## Obsidian Music
+
+The player look and motion in MetroLoop are modelled on **Obsidian Music v3.5.1 by Varun** (github.com/Varun7009).
+
+**Licence status.** The Obsidian Music repository labels itself Apache-2.0, but the release is a closed-source APK, and that APK bundles code under GPL and AGPL licences (its lyrics renderer is AGPL-3.0). The Apache-2.0 label therefore cannot be relied on for the released build, and no source under that label is available to check. A source request is open as [Varun7009/Obsidian-Music#62](https://github.com/Varun7009/Obsidian-Music/issues/62). MetroLoop ships no Obsidian file: the components below were rebuilt in Kotlin from recorded parameters, except the two shaders, which are ports of the AGSL recovered from the released APK. If Obsidian's source is released under a licence compatible with GPL-3.0, this notice will be updated with the exact terms and attribution.
+
+## Components
+
+`S/` is `shared/src/commonMain/kotlin/com/metrolist/shared/`.
+
+| Component | Modelled on | What was reused |
+|---|---|---|
+| `S/ui/obsidian/ObsidianStyle.kt` | Obsidian's player style settings | Re-implemented from recorded parameters; no source copied. |
+| `S/ui/obsidian/ObsidianMotionTokens.kt` | Obsidian `theme/AnimationTokens.kt`, `theme/Motion.kt` and the player screen | Spring and tween constants (damping, stiffness, durations, curves) recovered from those files; no source copied. |
+| `S/ui/obsidian/title/ObsidianTitleTransition.kt` | title and artist entrance | Re-implemented; recovered durations and slide distances. |
+| `S/ui/obsidian/transition/ArtworkChangeSource.kt` | song-change driver selection | Re-implemented; no source copied. |
+| `S/ui/obsidian/transition/ArtworkSwipePolicy.kt` | song-change and swipe policy | Re-implemented; no source copied. |
+| `S/ui/obsidian/transition/ClassicTransition.kt` | the Classic song-change transition | Re-implemented; no source copied. |
+| `S/ui/obsidian/transition/ObsidianArtworkTransition.kt` | song-change artwork transition | Re-implemented; no source copied. |
+| `S/ui/obsidian/transition/SketchWaveTimeline.kt` | Sketch Wave stage timeline | Re-implemented; stage boundaries and curves reused. |
+| `S/ui/obsidian/transition/SketchWaveShaderSource.kt` | Obsidian's AGSL `shader04`, recovered by decompiling the APK | Ported: the equations, constants and statement order follow the original; identifiers were renamed and the code split into helpers and adapted for MetroLoop. |
+| `S/ui/obsidian/transition/SketchEffects.kt` (+ `.android.kt`, `.skiko.kt`) | platform plumbing for the ported shaders | expect/actual only; the AGSL comes from the file above. |
+| `S/ui/obsidian/transition/SketchWaveCompat.kt` | Sketch Wave fallback wipe below API 33 | Re-implemented from recorded parameters; no source copied. |
+| `S/ui/obsidian/motion/BlurIn.kt` | text blur-in | Re-implemented; no source copied. |
+| `S/ui/obsidian/motion/PressSquish.kt` | press squish | Re-implemented; no source copied. |
+| `S/ui/obsidian/morph/ObsidianSheetMotion.kt` | mini to full player morph | Re-implemented; spring constants (0.86 / 295) and the release thresholds reused. |
+| `S/ui/obsidian/morph/PrismShaderSource.kt` | Obsidian's AGSL `shader03`, recovered by decompiling the APK | Ported: the equations, constants and statement order follow the original; identifiers renamed and code split into helpers. |
+| `S/ui/obsidian/morph/PrismOverlay.kt` (+ `.android.kt`, `.skiko.kt`) | platform plumbing for the ported shaders | expect/actual only; the AGSL comes from the file above. |
+| `S/ui/obsidian/slider/ObsidianLinearTrack.kt` | linear glowing progress bar and mix marker | Re-implemented; geometry and glow parameters reused. The mix marker span comes from `PlannedMixWindow`. |
+| `S/ui/obsidian/slider/ObsidianSquigglyTrack.kt` | squiggly progress bar | Re-implemented; sine parameters reused. |
+| `S/ui/obsidian/slider/GlowLine.kt` (+ `.android.kt`, `.skiko.kt`) | blurred glow strokes of the linear bar | Re-implemented; radii and alphas reused. |
+| `S/ui/obsidian/layout/ObsidianLayoutPlan.kt` | player layout | Re-implemented; no source copied. |
+| `S/ui/obsidian/layout/ObsidianPlayerChrome.kt` | player layout (top bar, controls, action row, codec badge) | Re-implemented over Metrolist's player; the visual design was the reference. |
+| `S/ui/obsidian/background/ObsidianMeshBackground.kt` | Live Background | Re-implemented; no source copied. |
+| `S/ui/obsidian/background/ObsidianMeshShaderSource.kt` | Obsidian's `FLUID_SHADER` (shader01) | Math after Obsidian: the three sinusoidal warp lines reproduce Obsidian's expressions with the same constants (amplitudes 0.4 / 0.4 / 0.2, time speeds 0.3 / 0.4 / 0.2, spatial frequencies 2.0 / 2.5 / 1.5, the third warp x-only and a cosine). The rest of the AGSL is written for MetroLoop. |
+| `S/ui/obsidian/background/ObsidianMeshEffect.kt` (+ `.android.kt`, `.skiko.kt`) | platform plumbing for the mesh shader | expect/actual only; the AGSL comes from the file above. |
+| `S/ui/obsidian/background/ObsidianMeshPalette.kt` | four-colour mesh palette container | Re-implemented; no source copied. |
+| `S/ui/obsidian/background/MeshColorSelection.kt` | Obsidian's palette selection thresholds (androidx Palette, 32 colours, no filters) | Thresholds reused from the recorded parameters; no source copied. MetroLoop feeds it from `MeshQuantizer` so the choice is identical on every platform. |
+| `S/ui/obsidian/background/MeshQuantizer.kt` | median-cut colour quantiser, the published technique androidx Palette uses (Apache-2.0) | Written from the technique, not copied. |
+| `S/ui/obsidian/background/MeshArtworkPalette.kt` | artwork to palette cache | Re-implemented; no source copied. |
+| `S/ui/obsidian/background/MeshAnimationGate.kt` | mesh run gate and frame clock | Re-implemented; no source copied. |
+| `S/ui/obsidian/background/MeshFallbackGeometry.kt` | fallback circles where no shader runs | Re-implemented; no source copied. |
+| `S/ui/obsidian/immersive/ObsidianImmersive.kt` | Immersive Player Mode behaviour | Re-implemented; no source copied. |
+| `S/ui/obsidian/immersive/ObsidianImmersiveArtwork.kt` | Immersive Player Mode artwork | Re-implemented; no source copied. |
+| `S/ui/obsidian/immersive/ObsidianImmersiveGeometry.kt` | Immersive artwork geometry | Numbers reused (fade stops, 36 dp overlap, 32 dp card radius, `H - nav - 296 dp`); no source copied. |
+| `S/ui/obsidian/immersive/ObsidianImmersiveState.kt` | expand/collapse state machine | Re-implemented; debounce and idle delays reused. |
+| `S/ui/obsidian/immersive/FullBleedTransitionGate.kt` | song-change transition on the full-bleed cover | Re-implemented; no source copied. |
+| `S/ui/obsidian/immersive/ObsidianFullBleedArtworkTransition.kt` | the same transition on the expanded artwork | Re-implemented; no source copied. |
+| `S/constants/MetroLoopPreferenceKeys.kt` | MetroLoop only (fork preference keys) | Nothing from Obsidian. |
+| `S/settings/ObsidianSettingEnums.kt` | Obsidian style settings model | Re-implemented; no source copied. |
+| `S/ui/settings/ObsidianSettingsRegistration.kt` | Obsidian style settings UI | Re-implemented; no source copied. |
+| `S/playback/automix/PlannedMixWindow.kt` (T12) | the transition window Obsidian shows on the progress bar | Window semantics re-implemented from recorded behaviour; no source copied. |
+
+No Haze, Kawarp, Spicy Lyrics, compose-cupertino or SF Pro code or assets are bundled. Blur goes through Compose and Metrolist's `BlurCompat`, icons come from Material Symbols, and fonts follow the app setting.
