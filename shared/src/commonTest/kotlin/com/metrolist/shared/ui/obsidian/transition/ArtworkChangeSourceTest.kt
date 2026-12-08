@@ -103,6 +103,33 @@ class ArtworkChangeSourceTest {
         tracker.onPosition(positionMs = 5_000, durationMs = 0)
         assertEquals(ArtworkChangeSource.MANUAL, tracker.consume())
     }
+
+    @Test
+    fun twoTransitionsWatchingOneChangeGetTheSameAnswer() {
+        // Immersive mode composes the card's transition and the expanded art's transition together.
+        ManualSkipSignal.clear()
+        val tracker = ArtworkChangeTracker()
+        tracker.markSwipe(direction = -1)
+        val first = tracker.consumeChangeFor("a#1")
+        val second = tracker.consumeChangeFor("a#1")
+        assertEquals(ArtworkChangeSource.SWIPE, first.source)
+        assertEquals(-1, first.swipeDirection)
+        assertEquals(first, second)
+        // The next track change is its own change: the swipe mark was spent by the first one.
+        val next = tracker.consumeChangeFor("b#2")
+        assertEquals(ArtworkChangeSource.MANUAL, next.source)
+        assertEquals(null, next.swipeDirection)
+        assertEquals(next, tracker.consumeChangeFor("b#2"))
+    }
+
+    @Test
+    fun aChangeWithoutAKeyIsNeverShared() {
+        ManualSkipSignal.clear()
+        val tracker = ArtworkChangeTracker()
+        tracker.markSwipe()
+        assertEquals(ArtworkChangeSource.SWIPE, tracker.consumeChangeFor(null).source)
+        assertEquals(ArtworkChangeSource.MANUAL, tracker.consumeChangeFor(null).source)
+    }
 }
 
 class ArtworkDriverSelectionTest {

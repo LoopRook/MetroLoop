@@ -141,7 +141,7 @@ private fun ArtworkChangeEffects(
         last.key = trackKey
         last.index = queueIndex
         if (!changed) return@LaunchedEffect
-        val change = tracker.consumeChange()
+        val change = tracker.consumeChangeFor(trackKey) // MetroLoop: T14b two instances watch one change
         // A swipe keeps the direction of the gesture: the index delta is wrong in RTL and on a 2-entry wrap.
         val direction = resolveArtworkDirection(change.swipeDirection, indexDirection)
         if (trackKey != null && currentEnabled) currentOnChange(direction, change.source)

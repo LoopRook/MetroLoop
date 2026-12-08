@@ -256,11 +256,21 @@ import com.metrolist.shared.ui.haptics.rememberMetrolistHaptics
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.navigation.NavigationBackHandler
 import com.metrolist.shared.ui.navigation.blockInput
+import com.metrolist.shared.ui.obsidian.SongTransitionKind // MetroLoop: T14b motion gate for Immersive
 import com.metrolist.shared.ui.obsidian.background.ObsidianMeshBackground // MetroLoop: T13 Live Background
-import com.metrolist.shared.ui.obsidian.immersive.FullBleedTransitionSource // MetroLoop: T14a full-bleed transition
-import com.metrolist.shared.ui.obsidian.immersive.artworkTransitionHostsArtwork // MetroLoop: T14a full-bleed transition
-import com.metrolist.shared.ui.obsidian.immersive.fullBleedTransitionRuns // MetroLoop: T14a full-bleed transition
-import com.metrolist.shared.ui.obsidian.immersive.fullBleedTransitionSlotAvailable // MetroLoop: T14a full-bleed transition
+import com.metrolist.shared.ui.obsidian.immersive.FullBleedTransitionSource // MetroLoop: T14 Immersive Player Mode
+import com.metrolist.shared.ui.obsidian.immersive.IMMERSIVE_ART_OVERLAP_DP // MetroLoop: T14 Immersive Player Mode
+import com.metrolist.shared.ui.obsidian.immersive.IMMERSIVE_CARD_RADIUS_DP // MetroLoop: T14 Immersive Player Mode
+import com.metrolist.shared.ui.obsidian.immersive.ImmersiveCardBounds // MetroLoop: T14 Immersive Player Mode
+import com.metrolist.shared.ui.obsidian.immersive.ObsidianImmersiveArtworkLayer // MetroLoop: T14 Immersive Player Mode
+import com.metrolist.shared.ui.obsidian.immersive.artworkTransitionHostsArtwork // MetroLoop: T14 Immersive Player Mode
+import com.metrolist.shared.ui.obsidian.immersive.expandedArtHeightPx // MetroLoop: T14 Immersive Player Mode
+import com.metrolist.shared.ui.obsidian.immersive.fullBleedTransitionRuns // MetroLoop: T14 Immersive Player Mode
+import com.metrolist.shared.ui.obsidian.immersive.fullBleedTransitionSlotAvailable // MetroLoop: T14 Immersive Player Mode
+import com.metrolist.shared.ui.obsidian.immersive.immersiveCardBounds // MetroLoop: T14 Immersive Player Mode
+import com.metrolist.shared.ui.obsidian.immersive.immersiveInteractions // MetroLoop: T14 Immersive Player Mode
+import com.metrolist.shared.ui.obsidian.immersive.rememberObsidianImmersive // MetroLoop: T14 Immersive Player Mode
+import com.metrolist.shared.ui.obsidian.immersive.shouldHideStatusBar // MetroLoop: T14 Immersive Player Mode
 import com.metrolist.shared.ui.obsidian.layout.ObsidianActionRow // MetroLoop: Obsidian layout
 import com.metrolist.shared.ui.obsidian.layout.ObsidianCodecBadge // MetroLoop: Obsidian layout
 import com.metrolist.shared.ui.obsidian.layout.ObsidianPlayerControls // MetroLoop: Obsidian layout
@@ -1036,17 +1046,22 @@ fun PlayerScreen(
             isTv = isTv,
             touchExplorationEnabled = platform.isTouchExplorationEnabled(),
         ) && !isListenTogetherGuest
-    val shouldHideSystemBars =
-        !isInPipMode &&
-            (
-                (isFullscreen && isPlayerContentVisible) ||
-                    (bottomSheetState.isExpanded && (isImmersive || uiState.isLyricsExpanded))
-            )
+    // MetroLoop: T14b the style and the phone check moved up (unchanged) so Immersive can set FULLSCREEN aside just below.
+    val obsidianStyle = rememberObsidianStyle() // MetroLoop: H6 Obsidian layout switch (portrait phone only); moved up for T13
+    val obsidianPhone =
+        isObsidianPhone(
+            obsidianStyle.obsidianLayout,
+            isTv,
+            with(LocalDensity.current) { minOf(windowSize.width, windowSize.height).toDp().value },
+        ) // MetroLoop: H6
+    // MetroLoop: T14b Immersive Player Mode takes over the artwork area on portrait phones, so Metrolist's FULLSCREEN style is set
+    // aside there. It stays selectable on its own with Immersive off, and it keeps landscape, tablets and short windows.
+    val immersiveCapable = obsidianStyle.immersiveArtwork && obsidianPhone && !isLandscape
 
     val playerType = Settings.shared.playerType
     // Opt-in layout that moves the top bar actions into the bottom controls.
     val playerActionsAtBottom = Settings.shared.playerActionsAtBottom && playerType != PlayerType.CLASSIC
-    val usesFullscreenThumbnail = playerThumbnailStyle == PlayerThumbnailStyle.FULLSCREEN
+    val usesFullscreenThumbnail = playerThumbnailStyle == PlayerThumbnailStyle.FULLSCREEN && !immersiveCapable // MetroLoop: T14b
     val prefersTallCover = usesFullscreenThumbnail && !isLandscape
     val playbackNetwork by PlaybackNetworkStateStore.state.collectAsState()
     val artworkAllowedOnNetwork = Settings.shared.isAnimatedArtworkAllowedOnNetwork(playbackNetwork)
@@ -1097,6 +1112,39 @@ fun PlayerScreen(
         }
     val animatedCoverReady = renderAnimatedCover && (currentCanvasLayer?.key in canvasLayers.ready || canvasLayers.isVisible)
     val usesCanvasThumbnail = canRenderCanvasThumbnail && (animatedCoverReady || canvasLayers.hasPresented(currentCanvasLayer))
+    // MetroLoop: T14b Immersive Player Mode: the expand state, and the status bar rule that follows it.
+    val immersive =
+        rememberObsidianImmersive(
+            immersive = immersiveCapable,
+            playerVisible = playerContentState.isActive,
+            playing = uiState.isPlaying,
+            buffering = isPlaybackLoading,
+            canvasMode = usesCanvasThumbnail,
+            lyricsOpen = uiState.isLyricsVisible,
+            overlayOpen = showPlayerMenu || showSleepTimerDialog || showLyricsMenu || showSongDetails || showDeviceConnectSheet,
+            crossfading = false,
+            songId = uiState.currentSong?.id,
+            queueIndex = uiState.currentQueueIndex,
+            motionEnabled = obsidianStyle.transition != SongTransitionKind.NONE,
+        )
+    val immersiveCard = remember { ImmersiveCardBounds() }
+    val immersiveLayerVisible by remember(immersive) { derivedStateOf { immersive.progress.value > 0.001f } }
+    val immersiveHidesTopBar = immersiveCapable && immersive.expanded && !usesCanvasThumbnail
+    val immersiveHidesStatusBar =
+        shouldHideStatusBar(
+            canvasMode = usesCanvasThumbnail,
+            controlsHidden = false,
+            derivedExpanded = false,
+            artworkExpanded = immersive.expanded,
+            lyricsOpen = uiState.isLyricsVisible,
+            immersivePref = immersiveCapable,
+        )
+    val shouldHideSystemBars =
+        !isInPipMode &&
+            (
+                (isFullscreen && isPlayerContentVisible) ||
+                    (bottomSheetState.isExpanded && (isImmersive || uiState.isLyricsExpanded || immersiveHidesStatusBar))
+            )
     LaunchedEffect(currentSong?.id, uiState.nextCanvasSongId, uiState.previousCanvasSongId) {
         canvasLayers.failed =
             canvasLayers.failed
@@ -1111,16 +1159,17 @@ fun PlayerScreen(
     LaunchedEffect(currentSong?.appleMusicAnimatedCoverUrl) {
         canvasLayers.failed = canvasLayers.failed.filterNot { it.first == CanvasContentSource.APPLE_MUSIC.name }.toSet()
     }
-    val obsidianStyle = rememberObsidianStyle() // MetroLoop: H6 Obsidian layout switch (portrait phone only); moved up for T13
     // MetroLoop: T13 Live Background overrides the chosen background style, but only where the mesh can be seen. Static or animated
     // fullscreen artwork (Metrolist's FULLSCREEN and CANVAS thumbnail styles) is drawn over the whole screen, so there the stock
-    // background is left alone until T14 opens the area below the seam. Lyrics are not covered, so the mesh shows behind them.
+    // background is left alone. Immersive (T14b) sets FULLSCREEN aside and fades its art into transparent, so the mesh shows under it.
+    // Lyrics are not covered, so the mesh shows behind them.
     val meshCoveredByArtwork =
         !uiState.isLyricsVisible && ((usesFullscreenThumbnail && currentSong?.displayThumbnail != null) || usesCanvasThumbnail)
     val liveBackgroundVisible = obsidianStyle.liveBackground && !meshCoveredByArtwork
     // BLURRED_ARTWORK is the stand-in while the mesh shows: it already means light text, the dark palette and no gradient overlay.
+    // MetroLoop: T14b Immersive without the mesh fades its art into the static blurred artwork, which also keeps the text light.
     val playerBackground =
-        if (liveBackgroundVisible) PlayerBackgroundStyle.BLURRED_ARTWORK else Settings.shared.playerBackgroundStyle
+        if (liveBackgroundVisible || immersiveCapable) PlayerBackgroundStyle.BLURRED_ARTWORK else Settings.shared.playerBackgroundStyle
     val playerAppColorScheme = MaterialTheme.colorScheme
     val usesDarkBackdropPalette =
         !Settings.shared.getCurrentThemeIsDark() &&
@@ -1276,12 +1325,6 @@ fun PlayerScreen(
             rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f,
             rememberReducedMotion(),
         )
-    val obsidianPhone =
-        isObsidianPhone(
-            obsidianStyle.obsidianLayout,
-            isTv,
-            with(LocalDensity.current) { minOf(windowSize.width, windowSize.height).toDp().value },
-        ) // MetroLoop: H6
     val albumArtShape =
         obsidianArtworkShape(obsidianPhone) // MetroLoop: H6
             ?: RoundedCornerShape(PlayerArtworkCornerRadius)
@@ -1567,7 +1610,8 @@ fun PlayerScreen(
                         Modifier
                             .fillMaxSize()
                             .onPlaced { playerRootCoordinates = it }
-                            .onSizeChanged { playerRootHeightPx = it.height.toFloat() },
+                            .onSizeChanged { playerRootHeightPx = it.height.toFloat() }
+                            .immersiveInteractions(immersiveCapable, immersive), // MetroLoop: T14b
                 ) {
                     Box(
                         modifier =
@@ -1638,6 +1682,36 @@ fun PlayerScreen(
                                         foregroundColor = textBackgroundColor,
                                     )
                                 }
+                            }
+                            // MetroLoop: T14b the expanded artwork of Immersive Player Mode, above the background and behind the controls.
+                            if (immersiveCapable && immersiveLayerVisible && currentSong?.displayThumbnail != null && !showVideoSurface &&
+                                !usesCanvasThumbnail
+                            ) {
+                                val density = LocalDensity.current
+                                ObsidianImmersiveArtworkLayer(
+                                    immersive = immersive,
+                                    source =
+                                        FullBleedTransitionSource(
+                                            tracker = artworkChangeTracker,
+                                            enabled = artworkTransitionOn,
+                                            uiState = uiState,
+                                            artworkReady = displaysPlayingSong && replacementArtworkReady,
+                                            positionFlow = viewModel.currentPosition,
+                                        ),
+                                    thumbnailUrl = currentSong.displayThumbnail!!,
+                                    crossfade = artworkCrossfade,
+                                    card = immersiveCard,
+                                    artHeightPx =
+                                        expandedArtHeightPx(
+                                            titleTopPx = songTitleTopPx,
+                                            overlapPx = with(density) { IMMERSIVE_ART_OVERLAP_DP.dp.toPx() },
+                                            fallbackPx =
+                                                playerRootHeightPx -
+                                                    with(density) { (navigationBarBottomPadding + 296.dp).toPx() },
+                                            maxPx = playerRootHeightPx,
+                                        ),
+                                    cornerRadiusPx = with(density) { IMMERSIVE_CARD_RADIUS_DP.dp.toPx() },
+                                )
                             }
                             if (!uiState.isLyricsVisible) {
                                 if (showFullscreenThumbnailBackground && currentSong?.displayThumbnail != null && !showVideoSurface) {
@@ -1965,7 +2039,7 @@ fun PlayerScreen(
                                         ) {
                                             // MetroLoop: H8 Obsidian top bar; cast and the audio/video switch move into the player menu.
                                             AnimatedVisibility(
-                                                visible = obsidianPortrait && !canvasMinimalUi,
+                                                visible = obsidianPortrait && !canvasMinimalUi && !immersiveHidesTopBar, // MetroLoop: T14b
                                                 enter = canvasControlsEnter,
                                                 exit = canvasControlsExit,
                                             ) {
@@ -2423,6 +2497,8 @@ fun PlayerScreen(
 
                                                 // MetroLoop: Classic / Sketch Wave replace the pane slide, but only where they draw the artwork.
                                                 // The same slot predicate decides the render branch below, so the two cannot drift.
+                                                // MetroLoop: T14b
+                                                val immersiveTapEnabled = immersiveCapable && obsidianPortrait && !usesCanvasThumbnail
                                                 val artworkTransitionSlot =
                                                     artworkTransitionSlotAvailable(
                                                         showVideoSurface = showVideoSurface,
@@ -2498,6 +2574,8 @@ fun PlayerScreen(
                                                                 onTap =
                                                                     if (isCanvasBackdropVisible && allowArtworkExpansion) {
                                                                         { canvasMinimalUi = !canvasMinimalUi }
+                                                                    } else if (immersiveTapEnabled) {
+                                                                        { immersive.onTap(uiState.isLyricsVisible) } // MetroLoop: T14b
                                                                     } else {
                                                                         null
                                                                     },
@@ -2505,6 +2583,14 @@ fun PlayerScreen(
                                                                     if (isCanvasBackdropVisible && allowArtworkExpansion) {
                                                                         stringResource(
                                                                             if (canvasMinimalUi) Res.string.expand else Res.string.collapse,
+                                                                        )
+                                                                    } else if (immersiveTapEnabled) {
+                                                                        stringResource(
+                                                                            if (immersive.expanded) {
+                                                                                Res.string.collapse
+                                                                            } else {
+                                                                                Res.string.expand
+                                                                            },
                                                                         )
                                                                     } else {
                                                                         null
@@ -2565,7 +2651,12 @@ fun PlayerScreen(
                                                                             clipInOverlayDuringTransition = OverlayClip(albumArtShape),
                                                                         ).aspectRatio(1f)
                                                                         .clip(albumArtShape)
-                                                                        .obsidianArtworkBottomFade(obsidianPortrait), // MetroLoop: H6
+                                                                        .obsidianArtworkBottomFade(obsidianPortrait) // MetroLoop: H6
+                                                                        .immersiveCardBounds(
+                                                                            immersiveCapable && obsidianPortrait,
+                                                                            immersive,
+                                                                            immersiveCard,
+                                                                        ) { playerRootCoordinates }, // MetroLoop: T14b
                                                             ) {
                                                                 // MetroLoop: Classic / Sketch Wave song-change transition; Metrolist's art is unchanged.
                                                                 val albumArtDescription = stringResource(Res.string.album_art)
@@ -2714,7 +2805,7 @@ fun PlayerScreen(
                                                 contentAlignment = Alignment.CenterStart,
                                                 label = "titleAnimation",
                                                 modifier =
-                                                    if (usesFullscreenThumbnail) {
+                                                    if (usesFullscreenThumbnail || immersiveCapable) { // MetroLoop: T14b
                                                         Modifier.onGloballyPositioned { coordinates ->
                                                             playerRootCoordinates?.let { root ->
                                                                 // Exclude the sheet translation from the artwork crop bounds.
