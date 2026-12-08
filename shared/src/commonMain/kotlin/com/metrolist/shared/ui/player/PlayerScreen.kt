@@ -270,11 +270,13 @@ import com.metrolist.shared.ui.obsidian.immersive.fullBleedLayerPresent // Metro
 import com.metrolist.shared.ui.obsidian.immersive.fullBleedTransitionRuns // MetroLoop: T14 Immersive Player Mode
 import com.metrolist.shared.ui.obsidian.immersive.fullBleedTransitionSlotAvailable // MetroLoop: T14 Immersive Player Mode
 import com.metrolist.shared.ui.obsidian.immersive.immersiveCardBounds // MetroLoop: T14 Immersive Player Mode
+import com.metrolist.shared.ui.obsidian.immersive.immersiveCardTransitionActive // MetroLoop: T14 Immersive Player Mode
 import com.metrolist.shared.ui.obsidian.immersive.immersiveInteractions // MetroLoop: T14 Immersive Player Mode
 import com.metrolist.shared.ui.obsidian.immersive.movingCoverShown // MetroLoop: T14 Immersive Player Mode
 import com.metrolist.shared.ui.obsidian.immersive.rememberObsidianImmersive // MetroLoop: T14 Immersive Player Mode
 import com.metrolist.shared.ui.obsidian.immersive.rememberVideoCoverChange // MetroLoop: T14 Immersive Player Mode
 import com.metrolist.shared.ui.obsidian.immersive.shouldHideStatusBar // MetroLoop: T14 Immersive Player Mode
+import com.metrolist.shared.ui.obsidian.immersive.swipeCompactSlot // MetroLoop: T14 Immersive Player Mode
 import com.metrolist.shared.ui.obsidian.layout.ObsidianActionRow // MetroLoop: Obsidian layout
 import com.metrolist.shared.ui.obsidian.layout.ObsidianCodecBadge // MetroLoop: Obsidian layout
 import com.metrolist.shared.ui.obsidian.layout.ObsidianPlayerControls // MetroLoop: Obsidian layout
@@ -2575,7 +2577,11 @@ fun PlayerScreen(
                                                             isVideoModeActive &&
                                                                 videoPlaybackResource?.hasVideo == true &&
                                                                 bottomSheetState.isCollapsed,
-                                                    ) && !(immersiveCapable && movingCover) // MetroLoop: T14b no sketch on a moving cover
+                                                    )
+                                                // MetroLoop: T14b the card is still drawn for a moving cover, but no transition runs in it,
+                                                // so the swipe must not count it as hosting one.
+                                                val compactSwipeSlot =
+                                                    swipeCompactSlot(artworkTransitionSlot, immersiveCapable, movingCover)
                                                 val immersiveFillsSlot = immersiveCapable && immersiveLayerVisible && !showActiveLyrics
                                                 val artworkBoxFillsSlot =
                                                     usesCanvasThumbnail || usesFullscreenThumbnail || immersiveFillsSlot
@@ -2586,7 +2592,7 @@ fun PlayerScreen(
                                                         // MetroLoop: T14a the full-bleed layer counts as a transition slot too.
                                                         transitionHostsArtwork =
                                                             artworkTransitionHostsArtwork(
-                                                                compactSlot = artworkTransitionSlot,
+                                                                compactSlot = compactSwipeSlot,
                                                                 fullBleedSlot = fullBleedTransitionSlot,
                                                                 hasArtwork = currentSong?.displayThumbnail != null,
                                                                 transitionEnabled = artworkTransitionOn,
@@ -2736,7 +2742,12 @@ fun PlayerScreen(
                                                                     tracker = artworkChangeTracker,
                                                                     enabled = artworkTransitionOn, // MetroLoop: shared with the swipe gate
                                                                     // MetroLoop: T14b the expanded layer runs the one transition while the art is out.
-                                                                    active = !(immersiveCapable && immersiveLayerVisible),
+                                                                    active =
+                                                                        immersiveCardTransitionActive(
+                                                                            immersiveCapable,
+                                                                            immersiveLayerVisible,
+                                                                            movingCover,
+                                                                        ),
                                                                     uiState = uiState,
                                                                     artworkUrl = currentSong.displayThumbnail,
                                                                     artworkReady = displaysPlayingSong && replacementArtworkReady,

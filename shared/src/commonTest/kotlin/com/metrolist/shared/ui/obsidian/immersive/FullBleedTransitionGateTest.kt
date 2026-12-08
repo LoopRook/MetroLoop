@@ -488,32 +488,103 @@ class FullBleedTransitionGateTest {
     }
 
     @Test
-    fun immersiveAndTheSwipeGateAgreeAcrossTheFourChangesAndEveryEnabledInput() {
+    fun immersiveAndTheSwipeGateAgreeOnTheRealInputsAcrossTheFourChanges() {
         val a = settled("a", video = false)
         val v = settled("a", video = true)
-        val changes =
+        // Each change with the song it plays into, as plain facts, so the expectation is not derived from the code under test.
+        val cases =
             listOf(
-                step(a, "b", video = false),
-                step(a, "b", video = true),
-                step(v, "b", video = false),
-                step(v, "b", video = true),
+                Triple(step(a, "b", video = false), false, "still to still"),
+                Triple(step(a, "b", video = true), true, "still to video"),
+                Triple(step(v, "b", video = false), false, "video to still"),
+                Triple(step(v, "b", video = true), true, "video to video"),
             )
-        for (change in changes) {
+        for ((change, incomingVideo, name) in cases) {
+            val outgoingVideo = name.startsWith("video")
             for (displayedMoving in listOf(true, false)) {
                 for (enabled in listOf(true, false)) {
-                    val runs = immersiveRuns(change, displayedMoving, enabled = enabled)
-                    val hosts =
-                        artworkTransitionHostsArtwork(
-                            compactSlot = false,
-                            fullBleedSlot = runs && enabled,
-                            hasArtwork = true,
-                            transitionEnabled = enabled,
-                        )
-                    // The layer only runs when the slide is also turned off, never the other way round.
-                    if (runs) assertTrue(hosts)
+                    for (kind in SongTransitionKind.entries) {
+                        // The truth, from the rules of spec 5.2: no video on either side, nothing moving on screen, enabled,
+                        // and a style that plays on a swipe.
+                        val expected =
+                            !incomingVideo && !outgoingVideo && !displayedMoving && enabled &&
+                                (kind == SongTransitionKind.CLASSIC || kind == SongTransitionKind.SKETCH_WAVE)
+                        val moving =
+                            movingCoverShown(
+                                canvasThumbnailShown = false,
+                                animatedCoverRendered = false,
+                                displayedSongHasMovingCover = displayedMoving,
+                                playingSongHasMovingCover = incomingVideo,
+                                changeInvolvesMovingCover = change.involvesVideo,
+                            )
+                        val open =
+                            slot(
+                                usesFullBleedArtwork = fullBleedLayerPresent(false, true),
+                                animatedCoverPresent = moving,
+                                changeInvolvesVideoCover = change.involvesVideo,
+                            )
+                        // The layer runs the transition, and the swipe gate turns the slide off, for exactly that case.
+                        val label = "$name $displayedMoving $enabled $kind"
+                        assertEquals(expected, fullBleedTransitionRuns(kind, open, enabled), "layer $label")
+                        val swipe = swipeArtworkMode(true, kind, artworkTransitionHostsArtwork(false, open, true, enabled))
+                        assertEquals(expected, swipe == SwipeArtworkMode.TRANSITION, "swipe $label")
+                    }
                 }
             }
         }
+    }
+
+    @Test
+    fun theCardKeepsItsSlotForAMovingCoverAndOnlyGivesUpTheTransition() {
+        // The card's render slot does not look at the cover kind at all: it is the pre-T14 slot.
+        val slot = artworkTransitionSlotAvailable(false, false, false, false, false)
+        assertTrue(slot)
+        for (immersive in listOf(true, false)) {
+            for (layerVisible in listOf(true, false)) {
+                for (moving in listOf(true, false)) {
+                    val active = immersiveCardTransitionActive(immersive, layerVisible, moving)
+                    // Immersive off: always as before. Immersive on: only while nothing else owns the artwork.
+                    assertEquals(!immersive || (!layerVisible && !moving), active, "$immersive $layerVisible $moving")
+                    // A card without a transition must not turn the swipe slide off.
+                    assertEquals(slot && (!immersive || !moving), swipeCompactSlot(slot, immersive, moving), "swipe $immersive $moving")
+                }
+            }
+        }
+    }
+
+    @Test
+    fun someArtworkHostIsAlwaysRenderedInEveryMovingAndStillState() {
+        // The hosts the Immersive player can draw artwork with: the card (its slot, which does not look at the cover kind),
+        // the canvas backdrop (a canvas thumbnail on screen) and the expanded layer (a still song on screen, art out).
+        for (canvasThumbnail in listOf(true, false)) {
+            for (displayedMoving in listOf(true, false)) {
+                for (layerVisible in listOf(true, false)) {
+                    val cardSlot =
+                        artworkTransitionSlotAvailable(
+                            showVideoSurface = false,
+                            usesFullscreenThumbnail = false,
+                            usesCanvasThumbnail = canvasThumbnail,
+                            artworkBesideTitle = false,
+                            videoCollapsed = false,
+                        )
+                    val layerMounted = layerVisible && !displayedMoving && !canvasThumbnail
+                    assertTrue(cardSlot || canvasThumbnail || layerMounted, "$canvasThumbnail $displayedMoving $layerVisible")
+                }
+            }
+        }
+        // An Apple animated cover is not a canvas thumbnail: only the card can play it, and its slot is open.
+        val apple =
+            artworkTransitionSlotAvailable(
+                showVideoSurface = false,
+                usesFullscreenThumbnail = false,
+                usesCanvasThumbnail = false,
+                artworkBesideTitle = false,
+                videoCollapsed = false,
+            )
+        assertTrue(apple)
+        // While it plays, the card gives up its transition and the swipe does not count it as hosting one.
+        assertFalse(immersiveCardTransitionActive(immersiveCapable = true, layerVisible = false, movingCover = true))
+        assertFalse(swipeCompactSlot(apple, immersiveCapable = true, movingCover = true))
     }
 
     // endregion

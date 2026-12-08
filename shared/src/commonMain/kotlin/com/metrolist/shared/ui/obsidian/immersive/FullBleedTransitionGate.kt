@@ -161,6 +161,24 @@ internal fun videoCoverHoldDelayMs(
     }
 
 /**
+ * Whether the T8 card's own `ObsidianArtworkTransition` runs a session. The card is always composed where its slot is
+ * open (it also plays an animated cover); with Immersive it only gives the transition up, never the artwork: while the
+ * expanded layer is visible that layer runs the one transition, and a moving cover has none to run.
+ */
+internal fun immersiveCardTransitionActive(
+    immersiveCapable: Boolean,
+    layerVisible: Boolean,
+    movingCover: Boolean,
+): Boolean = !(immersiveCapable && (layerVisible || movingCover))
+
+/** The compact slot as the swipe gate counts it: a card that runs no transition does not turn the slide off. */
+internal fun swipeCompactSlot(
+    artworkTransitionSlot: Boolean,
+    immersiveCapable: Boolean,
+    movingCover: Boolean,
+): Boolean = artworkTransitionSlot && !(immersiveCapable && movingCover)
+
+/**
  * Whether the full-bleed layer (Metrolist's FULLSCREEN style, or Immersive's expanded art) is the artwork layer at all.
  * Both run the same song-change rules, so the slot and the video/still rules are decided once for either.
  */
