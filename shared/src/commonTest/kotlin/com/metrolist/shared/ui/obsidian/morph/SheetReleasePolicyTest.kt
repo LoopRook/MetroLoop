@@ -18,6 +18,12 @@ class SheetReleasePolicyTest {
     }
 
     @Test
+    fun flingExactlyAtTheThresholdDoesNotDecide() {
+        assertEquals(SheetSettle.CLOSE, policy.settle(420f, 0.21f, startedExpanded = false))
+        assertEquals(SheetSettle.OPEN, policy.settle(-420f, 0.23f, startedExpanded = false))
+    }
+
+    @Test
     fun fastDownwardFlingClosesEvenFromHighProgress() {
         assertEquals(SheetSettle.CLOSE, policy.settle(-421f, 0.99f, startedExpanded = false))
         assertEquals(SheetSettle.CLOSE, policy.settle(-421f, 0.99f, startedExpanded = true))

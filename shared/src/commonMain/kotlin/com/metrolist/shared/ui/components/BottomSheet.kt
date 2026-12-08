@@ -652,13 +652,11 @@ class BottomSheetState(
         velocity: Float,
         onDismiss: (() -> Unit)?,
     ) {
-        // MetroLoop: Obsidian release rule, only between the collapsed and expanded anchors.
-        if (releasePolicy != null && value >= collapsedBound) {
-            when (releasePolicy.settle(velocity, progress, startedExpanded = targetAnchor == EXPANDED_ANCHOR)) {
-                SheetSettle.OPEN -> expand()
-                SheetSettle.CLOSE -> collapse()
-            }
-            return
+        // MetroLoop: Obsidian release rule; null (no policy, or the dismiss zone) keeps the stock rule below.
+        when (obsidianReleaseSettle(releasePolicy, velocity, value, collapsedBound, progress, targetAnchor)) {
+            SheetSettle.OPEN -> return expand()
+            SheetSettle.CLOSE -> return collapse()
+            null -> Unit
         }
         if (velocity > 250) {
             expand()
@@ -764,6 +762,22 @@ internal fun bottomSheetAcceptsInput(
     isSettledExpanded: Boolean,
     isDragging: Boolean,
 ): Boolean = targetAnchor == EXPANDED_ANCHOR && (isSettledExpanded || isDragging)
+
+// MetroLoop: Obsidian release decision. Null means "use the stock rule": no policy, or the sheet is below the collapsed anchor
+// (the dismiss zone), where swipe-away must keep reaching onDismiss.
+internal fun obsidianReleaseSettle(
+    policy: SheetReleasePolicy?,
+    velocity: Float,
+    value: Dp,
+    collapsedBound: Dp,
+    progress: Float,
+    targetAnchor: Int,
+): SheetSettle? =
+    if (policy != null && value >= collapsedBound) {
+        policy.settle(velocity, progress, startedExpanded = targetAnchor == EXPANDED_ANCHOR)
+    } else {
+        null
+    }
 
 const val EXPANDED_ANCHOR = 2
 const val COLLAPSED_ANCHOR = 1
