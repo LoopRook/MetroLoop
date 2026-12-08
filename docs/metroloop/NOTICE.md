@@ -55,4 +55,13 @@ The player look and motion in MetroLoop are modelled on **Obsidian Music v3.5.1 
 | `S/ui/settings/ObsidianSettingsRegistration.kt` | Obsidian style settings UI | Re-implemented; no source copied. |
 | `S/playback/automix/PlannedMixWindow.kt` (T12) | the transition window Obsidian shows on the progress bar | Window semantics re-implemented from recorded behaviour; no source copied. |
 
+## Automix analysis
+
+Obsidian's "analysis" is synthesised from a hash of the track id; there is no audio analysis in the APK to learn from. MetroLoop's analysis core is therefore built from published algorithms: the librosa documentation (ISC licence, https://librosa.org), the papers cited in each file header, and Krumhansl's published key profiles. No librosa, qm-dsp, Mixxx, aubio or Obsidian source is copied. qm-dsp (GPL-2.0-or-later, compatible with GPL-3.0) stays the documented fallback reference if the beat tracker proves weak on real music; if its code is ever ported, this table must say so. Everything here is pure Kotlin in `commonMain` (the java.io folder in `jvmSharedMain`).
+
+| Component | Based on | What was reused |
+|---|---|---|
+| `S/playback/automix/TrackAnalysis.kt` | the field set recorded from Obsidian's `TrackAnalysis` | Field names and the mix candidate vocabulary (`outro_start`, `energy_cliff`, `content_end`, `intro_drop`, `main_drop`, `pickup`, `phrase`); no source copied. |
+| `S/playback/automix/AnalysisStore.kt`, `Sha1.kt`, `jvmSharedMain/.../FileAnalysisDirectory.kt` | Obsidian's analysis cache behaviour | One JSON file per track, atomic writes, small memory LRU, pruning by age, 5 s duration check; re-implemented, no source copied. SHA-1 is written from FIPS 180-4. |
+
 No Haze, Kawarp, Spicy Lyrics, compose-cupertino or SF Pro code or assets are bundled. Blur goes through Compose and Metrolist's `BlurCompat`, icons come from Material Symbols, and fonts follow the app setting.
