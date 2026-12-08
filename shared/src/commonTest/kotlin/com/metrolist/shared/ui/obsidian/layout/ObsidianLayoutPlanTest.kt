@@ -14,10 +14,20 @@ import kotlin.test.assertTrue
 class ObsidianLayoutPlanTest {
     @Test
     fun obsidianLayoutAppliesOnlyToPortraitPhones() {
-        assertTrue(useObsidianPortraitLayout(obsidianLayout = true, isTv = false, useLandscapeLayout = false))
-        assertFalse(useObsidianPortraitLayout(obsidianLayout = false, isTv = false, useLandscapeLayout = false))
-        assertFalse(useObsidianPortraitLayout(obsidianLayout = true, isTv = false, useLandscapeLayout = true))
-        assertFalse(useObsidianPortraitLayout(obsidianLayout = true, isTv = true, useLandscapeLayout = false))
+        val phone = isObsidianPhone(obsidianLayout = true, isTv = false, smallestWidthDp = 411f)
+        assertTrue(useObsidianPortraitLayout(phone, useLandscapeLayout = false))
+        assertFalse(useObsidianPortraitLayout(phone, useLandscapeLayout = true))
+        assertFalse(isObsidianPhone(obsidianLayout = false, isTv = false, smallestWidthDp = 411f))
+        assertFalse(isObsidianPhone(obsidianLayout = true, isTv = true, smallestWidthDp = 411f))
+    }
+
+    @Test
+    fun tabletsAndUnfoldedFoldablesKeepMetrolist() {
+        assertTrue(isObsidianPhone(obsidianLayout = true, isTv = false, smallestWidthDp = 599.9f))
+        assertFalse(isObsidianPhone(obsidianLayout = true, isTv = false, smallestWidthDp = 600f))
+        // Pixel Tablet (about 800 dp) and an unfolded foldable (about 673 dp) in portrait.
+        assertFalse(isObsidianPhone(obsidianLayout = true, isTv = false, smallestWidthDp = 800f))
+        assertFalse(isObsidianPhone(obsidianLayout = true, isTv = false, smallestWidthDp = 673f))
     }
 
     @Test
@@ -27,7 +37,7 @@ class ObsidianLayoutPlanTest {
             listOf(ObsidianRowAction.LYRICS, ObsidianRowAction.SLEEP_TIMER, ObsidianRowAction.QUEUE, ObsidianRowAction.CAST),
             plan.row,
         )
-        assertEquals(listOf(ObsidianMenuAction.SHUFFLE, ObsidianMenuAction.REPEAT), plan.menu)
+        assertTrue(plan.menu.isEmpty())
     }
 
     @Test
@@ -50,12 +60,9 @@ class ObsidianLayoutPlanTest {
     }
 
     @Test
-    fun videoSwitchMovesIntoTheMenuAheadOfShuffleAndRepeat() {
+    fun videoSwitchMovesIntoTheMenu() {
         val plan = planObsidianActions(isListenTogetherGuest = false, castAvailable = true, videoSwitchAvailable = true)
-        assertEquals(
-            listOf(ObsidianMenuAction.VIDEO_SWITCH, ObsidianMenuAction.SHUFFLE, ObsidianMenuAction.REPEAT),
-            plan.menu,
-        )
+        assertEquals(listOf(ObsidianMenuAction.VIDEO_SWITCH), plan.menu)
     }
 
     @Test
@@ -95,6 +102,28 @@ class ObsidianLayoutPlanTest {
     fun codecLabelFallsBackToTheMimeTypeCodecs() {
         assertEquals(ObsidianCodecLabel("Opus", 96), obsidianCodecLabel(null, "audio/webm; codecs=\"opus\"", 96_000))
         assertEquals(ObsidianCodecLabel("Opus", null), obsidianCodecLabel("  ", "audio/webm; codecs=opus", null))
+    }
+
+    @Test
+    fun muxedProgressiveStreamShowsTheAudioCodecWithoutTheCombinedBitrate() {
+        val muxed = obsidianCodecLabel("avc1.42001E, mp4a.40.2", "video/mp4", 1_536_000)
+        assertEquals(ObsidianCodecLabel("AAC", null), muxed)
+        // Order in the list does not matter, and a missing video mime does not bring the bitrate back.
+        assertEquals(ObsidianCodecLabel("AAC", null), obsidianCodecLabel("mp4a.40.2,avc1.64001F", null, 1_536_000))
+        assertEquals(ObsidianCodecLabel("Opus", null), obsidianCodecLabel("vp9, opus", "video/webm", 900_000))
+    }
+
+    @Test
+    fun videoOnlyCodecsShowNothing() {
+        assertNull(obsidianCodecLabel("avc1.42001E", "video/mp4", 1_500_000))
+        assertNull(obsidianCodecLabel("av01.0.05M.08, vp09.00.10.08", null, 1_500_000))
+        assertNull(obsidianCodecLabel("somethingnew", "video/mp4", 1_500_000))
+    }
+
+    @Test
+    fun audioOnlyStreamKeepsItsOwnBitrateAndUnknownCodecsStillShow() {
+        assertEquals(ObsidianCodecLabel("Opus", 160), obsidianCodecLabel("opus, vorbis", "audio/webm", 160_000))
+        assertEquals(ObsidianCodecLabel("DTS", 768), obsidianCodecLabel("dts", "audio/mp4", 768_000))
     }
 
     @Test

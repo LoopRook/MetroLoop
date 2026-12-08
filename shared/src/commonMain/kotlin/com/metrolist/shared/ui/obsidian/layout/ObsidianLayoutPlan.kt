@@ -9,12 +9,21 @@
 
 package com.metrolist.shared.ui.obsidian.layout
 
-/** The Obsidian layout is portrait phone only for now; landscape and tablet keep Metrolist's layouts. */
-fun useObsidianPortraitLayout(
+/** Portrait phones only: tablets and unfolded foldables (smallest width 600 dp and up) keep Metrolist's layouts. */
+const val OBSIDIAN_PHONE_MAX_SMALLEST_WIDTH_DP = 600
+
+/** Whether the Obsidian layout may be used on this device at all: a phone, not a TV, with the layout resolved on. */
+fun isObsidianPhone(
     obsidianLayout: Boolean,
     isTv: Boolean,
+    smallestWidthDp: Float,
+): Boolean = obsidianLayout && !isTv && smallestWidthDp < OBSIDIAN_PHONE_MAX_SMALLEST_WIDTH_DP
+
+/** The Obsidian layout is portrait phone only for now; landscape keeps Metrolist's layouts. */
+fun useObsidianPortraitLayout(
+    obsidianPhone: Boolean,
     useLandscapeLayout: Boolean,
-): Boolean = obsidianLayout && !isTv && !useLandscapeLayout
+): Boolean = obsidianPhone && !useLandscapeLayout
 
 /** What one button of the bottom action row does. */
 enum class ObsidianRowAction {
@@ -29,8 +38,6 @@ enum class ObsidianRowAction {
 /** Metrolist actions the Obsidian row has no room for; they move into the player menu. */
 enum class ObsidianMenuAction {
     VIDEO_SWITCH,
-    SHUFFLE,
-    REPEAT,
 }
 
 data class ObsidianActionPlan(
@@ -42,8 +49,8 @@ data class ObsidianActionPlan(
  * Splits Metrolist's player actions between the four-button row and the player menu, so nothing becomes unreachable.
  *
  * Slots: lyrics, a sleep timer (a Listen Together guest cannot use one, so it gets mute), the queue, and either
- * cast or the player menu. Shuffle and repeat are not part of the Obsidian row; they, and the audio/video switch,
- * live in the player menu.
+ * cast or the player menu. Shuffle and repeat sit beside the transport controls, where their state stays visible;
+ * the audio/video switch lives in the player menu.
  */
 fun planObsidianActions(
     isListenTogetherGuest: Boolean,
@@ -57,14 +64,7 @@ fun planObsidianActions(
             ObsidianRowAction.QUEUE,
             if (castAvailable && !isListenTogetherGuest) ObsidianRowAction.CAST else ObsidianRowAction.MENU,
         )
-    val menu =
-        buildList {
-            if (videoSwitchAvailable) add(ObsidianMenuAction.VIDEO_SWITCH)
-            if (!isListenTogetherGuest) {
-                add(ObsidianMenuAction.SHUFFLE)
-                add(ObsidianMenuAction.REPEAT)
-            }
-        }
+    val menu = if (videoSwitchAvailable) listOf(ObsidianMenuAction.VIDEO_SWITCH) else emptyList()
     return ObsidianActionPlan(row = row, menu = menu)
 }
 
@@ -89,7 +89,10 @@ data class ObsidianCodecLabel(
 )
 
 /**
- * The real codec and bitrate of the playing stream, or null when the stream does not report them.
+ * The real AUDIO codec of the playing stream, with its bitrate only when that bitrate is the audio's own.
+ *
+ * A muxed progressive stream lists both codecs ("avc1.42001E, mp4a.40.2") and reports one combined bitrate,
+ * so there the audio codec is shown without a bitrate. Nothing is shown when no audio codec is reported.
  * There is no fixed "Lossless" label: only what the stream says is shown.
  */
 fun obsidianCodecLabel(
@@ -101,26 +104,36 @@ fun obsidianCodecLabel(
         codecs?.takeIf { it.isNotBlank() }
             ?: mimeType?.let(::codecsFromMimeType)
             ?: return null
-    val first =
+    val entries =
         raw
-            .substringBefore(',')
-            .trim()
-            .trim('"')
-            .lowercase()
-    if (first.isEmpty()) return null
+            .split(',')
+            .map { it.trim().trim('"').lowercase() }
+            .filter { it.isNotEmpty() }
+    if (entries.isEmpty()) return null
+    val hasVideoCodec = entries.any { entry -> VideoCodecPrefixes.any(entry::startsWith) }
+    val videoMime = mimeType?.trim()?.lowercase()?.startsWith("video/") == true
+    val audioOnly = !hasVideoCodec && !videoMime
     val name =
-        when {
-            first.startsWith("opus") -> "Opus"
-            first.startsWith("mp4a.40.34") || first == "mp3" -> "MP3"
-            first.startsWith("mp4a") || first == "aac" -> "AAC"
-            first.startsWith("flac") -> "FLAC"
-            first.startsWith("alac") -> "ALAC"
-            first.startsWith("vorbis") -> "Vorbis"
-            first.startsWith("ec-3") || first.startsWith("ac-3") -> "Dolby"
-            else -> first.uppercase()
-        }
-    return ObsidianCodecLabel(codec = name, bitrateKbps = bitrateBps?.takeIf { it >= 1_000 }?.div(1_000))
+        entries.firstNotNullOfOrNull(::audioCodecName)
+            // An unrecognised codec is only trusted when nothing marks the stream as carrying video.
+            ?: entries.first().takeIf { audioOnly }?.uppercase()
+            ?: return null
+    return ObsidianCodecLabel(codec = name, bitrateKbps = bitrateBps?.takeIf { audioOnly && it >= 1_000 }?.div(1_000))
 }
+
+private val VideoCodecPrefixes = listOf("avc", "av01", "vp8", "vp9", "vp09", "hvc", "hev", "dvh", "theora", "mp4v")
+
+private fun audioCodecName(entry: String): String? =
+    when {
+        entry.startsWith("opus") -> "Opus"
+        entry.startsWith("mp4a.40.34") || entry == "mp3" -> "MP3"
+        entry.startsWith("mp4a") || entry == "aac" -> "AAC"
+        entry.startsWith("flac") -> "FLAC"
+        entry.startsWith("alac") -> "ALAC"
+        entry.startsWith("vorbis") -> "Vorbis"
+        entry.startsWith("ec-3") || entry.startsWith("ac-3") -> "Dolby"
+        else -> null
+    }
 
 private fun codecsFromMimeType(mimeType: String): String? {
     val value = mimeType.substringAfter("codecs=", "").trim().trim('"')

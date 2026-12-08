@@ -260,6 +260,7 @@ import com.metrolist.shared.ui.obsidian.layout.ObsidianCodecBadge // MetroLoop: 
 import com.metrolist.shared.ui.obsidian.layout.ObsidianPlayerControls // MetroLoop: Obsidian layout
 import com.metrolist.shared.ui.obsidian.layout.ObsidianTitleActions // MetroLoop: Obsidian layout
 import com.metrolist.shared.ui.obsidian.layout.ObsidianTopBar // MetroLoop: Obsidian layout
+import com.metrolist.shared.ui.obsidian.layout.isObsidianPhone // MetroLoop: Obsidian layout
 import com.metrolist.shared.ui.obsidian.layout.obsidianArtworkBottomFade // MetroLoop: Obsidian layout
 import com.metrolist.shared.ui.obsidian.layout.obsidianArtworkShape // MetroLoop: Obsidian layout
 import com.metrolist.shared.ui.obsidian.layout.obsidianCodecLabel // MetroLoop: Obsidian layout
@@ -1226,8 +1227,14 @@ fun PlayerScreen(
         }
 
     val obsidianStyle = rememberObsidianStyle() // MetroLoop: H6 Obsidian layout switch (portrait phone only, see obsidianPortrait)
+    val obsidianPhone =
+        isObsidianPhone(
+            obsidianStyle.obsidianLayout,
+            isTv,
+            with(LocalDensity.current) { minOf(windowSize.width, windowSize.height).toDp().value },
+        ) // MetroLoop: H6
     val albumArtShape =
-        obsidianArtworkShape(obsidianStyle.obsidianLayout && !isTv) // MetroLoop: H6
+        obsidianArtworkShape(obsidianPhone) // MetroLoop: H6
             ?: RoundedCornerShape(PlayerArtworkCornerRadius)
     val smallAlbumArtShape = if (isTv) albumArtShape else ComponentShapes.SmallThumbnailShape
     val albumArtBoundsTransform =
@@ -1272,7 +1279,7 @@ fun PlayerScreen(
                 }
             val useTabletLayout = isTv && useLandscapeLayout && minOf(screenWidth, maxHeight) >= 600.dp
             // MetroLoop: Obsidian layout is portrait phone only; landscape and tablet keep Metrolist's layouts.
-            val obsidianPortrait = useObsidianPortraitLayout(obsidianStyle.obsidianLayout, isTv, useLandscapeLayout)
+            val obsidianPortrait = useObsidianPortraitLayout(obsidianPhone, useLandscapeLayout)
             val obsidianCastAvailable =
                 !isTv && !isListenTogetherGuest && platform.supportsCasting && Settings.shared.isPlayerCastButtonVisible
             val obsidianPlan = planObsidianActions(isListenTogetherGuest, obsidianCastAvailable, showVideoButton)
@@ -2839,6 +2846,10 @@ fun PlayerScreen(
                                                 onSkipPrevious = viewModel::previous,
                                                 onTogglePlay = viewModel::togglePlayPause,
                                                 onSkipNext = viewModel::next,
+                                                isShuffleOn = isShuffleOn,
+                                                onToggleShuffle = viewModel::toggleShuffle,
+                                                repeatMode = repeatMode,
+                                                onToggleRepeat = viewModel::toggleRepeat,
                                                 contentColor = metadataColor,
                                                 squish = obsidianStyle.pressSquish,
                                                 playButtonSize = if (compactPortraitHeight) 64.dp else 80.dp,
@@ -3314,28 +3325,13 @@ fun PlayerScreen(
                                         showPlayerMenu = false
                                         showSongDetails = true
                                     },
-                                    // MetroLoop: H8 the Obsidian row has no room for shuffle, repeat and the audio/video switch.
+                                    // MetroLoop: H8 the audio/video switch moves into the menu (shuffle and repeat sit by the controls).
                                     extraActions =
                                         if (obsidianPortrait) {
-                                            obsidianMenuActions(
-                                                plan = obsidianPlan,
-                                                isVideoModeActive = isVideoModeActive,
-                                                isVideoModeResolving = isVideoModeResolving,
-                                                onToggleVideoMode = {
-                                                    showPlayerMenu = false
-                                                    playerConnection?.setVideoMode(!isVideoModeActive)
-                                                },
-                                                isShuffleOn = isShuffleOn,
-                                                onToggleShuffle = {
-                                                    showPlayerMenu = false
-                                                    viewModel.toggleShuffle()
-                                                },
-                                                repeatMode = repeatMode,
-                                                onToggleRepeat = {
-                                                    showPlayerMenu = false
-                                                    viewModel.toggleRepeat()
-                                                },
-                                            )
+                                            obsidianMenuActions(obsidianPlan, isVideoModeActive, isVideoModeResolving) {
+                                                showPlayerMenu = false
+                                                playerConnection?.setVideoMode(!isVideoModeActive)
+                                            }
                                         } else {
                                             landscapeMenuActions
                                         },

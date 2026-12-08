@@ -76,17 +76,18 @@ import com.metrolist.shared.generated.resources.pause
 import com.metrolist.shared.generated.resources.play
 import com.metrolist.shared.generated.resources.previous
 import com.metrolist.shared.generated.resources.queue
-import com.metrolist.shared.generated.resources.repeat
 import com.metrolist.shared.generated.resources.shuffle
 import com.metrolist.shared.generated.resources.switch_to_audio
 import com.metrolist.shared.generated.resources.switch_to_video
 import com.metrolist.shared.generated.resources.unlike
 import com.metrolist.shared.generated.resources.unmute
+import com.metrolist.shared.model.RepeatMode
 import com.metrolist.shared.playback.LocalPlayerSession
 import com.metrolist.shared.playback.SleepTimerState
 import com.metrolist.shared.ui.components.PlayerMenuAction
 import com.metrolist.shared.ui.components.playerControlBlend
 import com.metrolist.shared.ui.components.playerInactiveControlContainerColor
+import com.metrolist.shared.ui.components.repeatContentDescription
 import com.metrolist.shared.ui.haptics.HapticEvent
 import com.metrolist.shared.ui.haptics.rememberMetrolistHaptics
 import com.metrolist.shared.ui.icons.MetrolistIcons
@@ -98,7 +99,7 @@ import org.jetbrains.compose.resources.stringResource
 /** Touch target of the round top-bar, title-row and action-row buttons. */
 private val ObsidianRoundButtonSize = 52.dp
 private val ObsidianSideControlSize = 56.dp
-private val ObsidianArtworkCornerRadius = 28.dp
+private val ObsidianArtworkCornerRadius = 32.dp
 
 /** The artwork card's large corner radius, or null so the caller keeps Metrolist's own shape. */
 fun obsidianArtworkShape(enabled: Boolean): Shape? = if (enabled) RoundedCornerShape(ObsidianArtworkCornerRadius) else null
@@ -128,7 +129,8 @@ private fun ObsidianRoundButton(
     contentDescription: String,
     squish: Boolean,
     modifier: Modifier = Modifier,
-    active: Boolean = false,
+    // null for a plain action button; a toggle passes its state, which TalkBack then announces.
+    active: Boolean? = null,
     size: Dp = ObsidianRoundButtonSize,
     iconSize: Dp = 24.dp,
 ) {
@@ -137,16 +139,16 @@ private fun ObsidianRoundButton(
         shape = CircleShape,
         colors =
             IconButtonDefaults.filledTonalIconButtonColors(
-                containerColor = if (active) MaterialTheme.colorScheme.primary else playerInactiveControlContainerColor(),
+                containerColor = if (active == true) MaterialTheme.colorScheme.primary else playerInactiveControlContainerColor(),
                 contentColor =
-                    if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSecondaryContainer,
+                    if (active == true) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSecondaryContainer,
             ),
         modifier =
             modifier
                 .size(size)
                 .pressSquish(squish)
                 .playerControlBlend()
-                .semantics { selected = active },
+                .then(if (active != null) Modifier.semantics { selected = active } else Modifier),
     ) {
         Icon(icon, contentDescription = contentDescription, modifier = Modifier.size(iconSize))
     }
@@ -201,7 +203,37 @@ fun ObsidianTopBar(
     }
 }
 
-/** Previous, a white circular play/pause, and next. */
+private fun Int.toRepeatMode(): RepeatMode =
+    when (this) {
+        1 -> RepeatMode.ONE
+        2 -> RepeatMode.ALL
+        else -> RepeatMode.OFF
+    }
+
+/** A bare toggle beside the transport controls: tinted with the accent while on, so its state is visible at a glance. */
+@Composable
+private fun ObsidianModeButton(
+    onClick: () -> Unit,
+    icon: ImageVector,
+    contentDescription: String,
+    active: Boolean,
+    contentColor: Color,
+    squish: Boolean,
+) {
+    IconButton(
+        onClick = onClick,
+        modifier = Modifier.size(ObsidianRoundButtonSize).pressSquish(squish).semantics { selected = active },
+    ) {
+        Icon(
+            icon,
+            contentDescription = contentDescription,
+            tint = if (active) MaterialTheme.colorScheme.primary else contentColor.copy(alpha = 0.7f),
+            modifier = Modifier.size(24.dp),
+        )
+    }
+}
+
+/** Shuffle, previous, a white circular play/pause, next, and repeat. Shuffle and repeat show their state. */
 @Composable
 fun ObsidianPlayerControls(
     isPlaying: Boolean,
@@ -210,6 +242,10 @@ fun ObsidianPlayerControls(
     onSkipPrevious: () -> Unit,
     onTogglePlay: () -> Unit,
     onSkipNext: () -> Unit,
+    isShuffleOn: Boolean,
+    onToggleShuffle: () -> Unit,
+    repeatMode: Int,
+    onToggleRepeat: () -> Unit,
     contentColor: Color,
     squish: Boolean,
     playButtonSize: Dp,
@@ -227,6 +263,17 @@ fun ObsidianPlayerControls(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceEvenly,
     ) {
+        ObsidianModeButton(
+            onClick = {
+                haptics.toggle(!isShuffleOn)
+                onToggleShuffle()
+            },
+            icon = MetrolistIcons.Rounded.Shuffle,
+            contentDescription = stringResource(Res.string.shuffle),
+            active = isShuffleOn,
+            contentColor = contentColor,
+            squish = squish,
+        )
         IconButton(
             onClick = {
                 haptics.perform(HapticEvent.PRESS)
@@ -281,6 +328,17 @@ fun ObsidianPlayerControls(
                 modifier = Modifier.size(40.dp),
             )
         }
+        ObsidianModeButton(
+            onClick = {
+                haptics.toggle(repeatMode == 0)
+                onToggleRepeat()
+            },
+            icon = if (repeatMode == 1) MetrolistIcons.Rounded.RepeatOne else MetrolistIcons.Rounded.Repeat,
+            contentDescription = repeatContentDescription(repeatMode.toRepeatMode()),
+            active = repeatMode != 0,
+            contentColor = contentColor,
+            squish = squish,
+        )
     }
 }
 
@@ -472,10 +530,6 @@ fun obsidianMenuActions(
     isVideoModeActive: Boolean,
     isVideoModeResolving: Boolean,
     onToggleVideoMode: () -> Unit,
-    isShuffleOn: Boolean,
-    onToggleShuffle: () -> Unit,
-    repeatMode: Int,
-    onToggleRepeat: () -> Unit,
 ): List<PlayerMenuAction> =
     plan.menu.map { action ->
         when (action) {
@@ -485,24 +539,6 @@ fun obsidianMenuActions(
                     title = stringResource(if (isVideoModeActive) Res.string.switch_to_audio else Res.string.switch_to_video),
                     isLoading = isVideoModeResolving,
                     onClick = onToggleVideoMode,
-                )
-            }
-
-            ObsidianMenuAction.SHUFFLE -> {
-                PlayerMenuAction(
-                    icon = MetrolistIcons.Rounded.Shuffle,
-                    title = stringResource(Res.string.shuffle),
-                    selected = isShuffleOn,
-                    onClick = onToggleShuffle,
-                )
-            }
-
-            ObsidianMenuAction.REPEAT -> {
-                PlayerMenuAction(
-                    icon = if (repeatMode == 1) MetrolistIcons.Rounded.RepeatOne else MetrolistIcons.Rounded.Repeat,
-                    title = stringResource(Res.string.repeat),
-                    selected = repeatMode != 0,
-                    onClick = onToggleRepeat,
                 )
             }
         }
