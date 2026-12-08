@@ -38,6 +38,7 @@ import com.metrolist.shared.generated.resources.live
 import com.metrolist.shared.generated.resources.playback_position_time
 import com.metrolist.shared.playback.PendingSeekPosition
 import com.metrolist.shared.playback.interpolatePlaybackPosition
+import com.metrolist.shared.settings.ProgressBarStyle // MetroLoop: H10 Obsidian progress style
 import com.metrolist.shared.ui.components.LiveBadge
 import com.metrolist.shared.ui.components.sliders.PlaybackProgressSlider
 import com.metrolist.shared.ui.components.sliders.collectPlaybackDisplayState
@@ -45,6 +46,7 @@ import com.metrolist.shared.ui.components.sliders.progressAtPixel
 import com.metrolist.shared.ui.components.sliders.rememberPendingSeekPosition
 import com.metrolist.shared.ui.haptics.HapticEvent
 import com.metrolist.shared.ui.haptics.rememberMetrolistHaptics
+import com.metrolist.shared.ui.obsidian.rememberObsidianStyle // MetroLoop: H10
 import com.metrolist.shared.utils.Logger
 import com.metrolist.shared.utils.formatDuration
 import com.metrolist.shared.viewmodels.PlayerViewModel
@@ -151,6 +153,8 @@ internal fun PlayerProgressSlider(
         }
 
     key(songId, isLive) {
+        // MetroLoop: H10 forward the opt-in Obsidian bar; Metrolist styles and the stock path stay unchanged.
+        val obsidianSquiggly = rememberObsidianStyle().progress == ProgressBarStyle.OBSIDIAN_SQUIGGLY
         PlaybackProgressSlider(
             modifier =
                 Modifier
@@ -195,6 +199,7 @@ internal fun PlayerProgressSlider(
             isPlaying = isPlaying && !isPlaybackLoading,
             bufferedFraction = if (isLive) 1f else bufferedProgress,
             animate = active,
+            obsidianSquiggly = obsidianSquiggly, // MetroLoop: H10
             colors =
                 if (isLive) {
                     val activeColor = progressColor ?: MaterialTheme.colorScheme.primary

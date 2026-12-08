@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.settings.SliderStyle
 import com.metrolist.shared.ui.LocalIsTv
+import com.metrolist.shared.ui.obsidian.slider.ObsidianSquigglyTrack
 import com.metrolist.shared.ui.playback.retainPlaybackKeyFocus
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -72,6 +73,7 @@ fun PlaybackProgressSlider(
     animate: Boolean = true,
     trackThicknessDp: Float = Settings.shared.sliderTrackThicknessDp,
     valueProvider: () -> Float = { value },
+    obsidianSquiggly: Boolean = false, // MetroLoop: H9 opt-in Obsidian squiggly track
 ) {
     val interactionSource = remember { MutableInteractionSource() }
 
@@ -96,6 +98,37 @@ fun PlaybackProgressSlider(
     val focused by interactionSource.collectIsFocusedAsState()
     val isTv = LocalIsTv.current
     val focusColor = MaterialTheme.colorScheme.primary
+    // MetroLoop: H9 draw the Opt-in Obsidian track while M3 Slider keeps seek, drag and semantics.
+    if (obsidianSquiggly) {
+        val motionScale = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
+        val activeColor = if (enabled) colors.activeTrackColor else colors.disabledActiveTrackColor
+        Slider(
+            state = sliderState,
+            modifier =
+                modifier
+                    .retainPlaybackKeyFocus()
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .then(if (isTv && focused) Modifier.border(3.dp, focusColor, RoundedCornerShape(8.dp)) else Modifier),
+            enabled = enabled,
+            onValueChange = onValueChange,
+            onValueChangeFinished = onValueChangeFinished,
+            colors = colors,
+            interactionSource = interactionSource,
+            thumb = { Spacer(Modifier.size(0.dp)) },
+            track = { state ->
+                ObsidianSquigglyTrack(
+                    progress = { state.value },
+                    color = activeColor,
+                    thumbColor = if (enabled) colors.thumbColor else colors.disabledThumbColor,
+                    isPlaying = isPlaying,
+                    animate = animate && motionScale > 0f,
+                    showThumb = showThumb,
+                )
+            },
+        )
+        return
+    }
     if (style == SliderStyle.DEFAULT_BUFFERED) {
         // The Default slider stays stock, so the buffered part only shows on this separate style.
         val bufferedTrack: @Composable (SliderState) -> Unit = { BufferedStockTrack(it, bufferedFraction, colors, enabled) }
