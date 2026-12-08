@@ -1,6 +1,7 @@
 // MetroLoop (Metrolist fork), GPL-3.0. Live Background fallback circles and shader points; pure maths.
 package com.metrolist.shared.ui.obsidian.background
 
+import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -55,26 +56,57 @@ class MeshFallbackGeometryTest {
     }
 
     @Test
-    fun shaderPointsStartOnTheirOrbits() {
+    fun shaderPointsAtTimeZero() {
         val out = FloatArray(8)
         meshShaderPoints(0f, out)
-        // Point 1: corner (-0.8, -0.8) plus 0.3 * (cos 0, sin 0).
-        assertEquals(-0.5f, out[0], 1e-5f)
-        assertEquals(-0.8f, out[1], 1e-5f)
+        // x = corner + 0.3 * sin or cos of its own speed; y likewise with the other function, so t = 0 puts sin terms
+        // on the corner and cos terms 0.3 away.
+        assertEquals(listOf(-0.8f, -0.5f, 1.1f, -0.8f, -0.5f, 0.8f, 0.8f, 1.1f), out.toList())
     }
 
     @Test
-    fun shaderPointsStayOnAnOrbitAroundTheirCorner() {
+    fun shaderPointsAtTimeOne() {
+        val out = FloatArray(8)
+        meshShaderPoints(1f, out)
+        // Hand evaluated with each point's own x and y speeds: sin(.5)=.47943 cos(.4)=.92106 cos(.6)=.82534
+        // cos(.7)=.76484 sin(.6)=.56464 sin(.4)=.38942.
+        val expected =
+            floatArrayOf(
+                -0.8f + 0.3f * 0.47943f,
+                -0.8f + 0.3f * 0.92106f,
+                0.8f + 0.3f * 0.82534f,
+                -0.8f + 0.3f * 0.47943f,
+                -0.8f + 0.3f * 0.76484f,
+                0.8f + 0.3f * 0.56464f,
+                0.8f + 0.3f * 0.38942f,
+                0.8f + 0.3f * 0.76484f,
+            )
+        for (i in expected.indices) assertEquals(expected[i], out[i], 1e-4f, "component $i")
+    }
+
+    @Test
+    fun shaderPointsStayWithinTheirOrbitBox() {
         val corners = floatArrayOf(-0.8f, -0.8f, 0.8f, -0.8f, -0.8f, 0.8f, 0.8f, 0.8f)
         val out = FloatArray(8)
         var t = 0f
         while (t < 120f) {
             meshShaderPoints(t, out)
-            for (i in 0 until 4) {
-                val r = hypot(out[i * 2] - corners[i * 2], out[i * 2 + 1] - corners[i * 2 + 1])
-                assertEquals(0.3f, r, 1e-4f, "point $i at t=$t")
-            }
+            for (i in 0 until 8) assertTrue(abs(out[i] - corners[i]) <= 0.3f + 1e-5f, "component $i at t=$t")
             t += 1.3f
         }
+    }
+
+    @Test
+    fun pointsDoNotMoveOnACircle() {
+        // x and y of a point run at different speeds, so the distance from the corner is not constant.
+        val out = FloatArray(8)
+        val distances = HashSet<Int>()
+        var t = 0f
+        while (t < 30f) {
+            meshShaderPoints(t, out)
+            distances.add(((hypot(out[0] + 0.8f, out[1] + 0.8f)) * 1000).toInt())
+            t += 0.5f
+        }
+        assertTrue(distances.size > 10)
     }
 }

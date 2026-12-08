@@ -27,10 +27,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.translate
+import coil3.compose.LocalPlatformContext
 import com.metrolist.shared.ui.obsidian.motionEnabled
 import com.metrolist.shared.ui.theme.rememberReducedMotion
 import kotlinx.coroutines.flow.collectLatest
@@ -43,10 +46,14 @@ private val MeshColorEasing = CubicBezierEasing(0.35f, 0f, 0.25f, 1f)
  * The Live Background: a full-size, opaque, slowly drifting blend of four colours taken from the artwork.
  *
  * Nothing here recomposes per frame. The mesh clock and the colour blend are read in the draw lambda only,
- * and the draw lambda reuses preallocated arrays.
+ * and the draw lambda reuses preallocated arrays. The colours come from [extractMeshPalette], off the main
+ * thread and cached per URL.
  *
- * @param gradientColors the artwork colours (`PlayerArtworkColors.gradient`). A new list starts a 1400 ms
- * colour tween from whatever is on screen; the first list is shown at once.
+ * @param artworkUrl the current song's artwork. A new palette starts a 1400 ms colour tween from whatever is on
+ * screen; the first one is shown at once when it is already cached, otherwise it tweens in from grey.
+ * @param nextArtworkUrl the incoming song's artwork during a crossfade, else null.
+ * @param crossfadeProgress crossfade progress 0..1, read outside composition. The mesh keeps the outgoing
+ * colours until it passes [MESH_CROSSFADE_SWITCH].
  * @param playing true while music plays. The clock runs only while playing or while the sheet is moving.
  * @param visible false freezes the clock (player hidden or covered by the queue).
  * @param occluded true while an opaque video cover hides the background; freezes the clock.
@@ -57,7 +64,9 @@ private val MeshColorEasing = CubicBezierEasing(0.35f, 0f, 0.25f, 1f)
  */
 @Composable
 internal fun ObsidianMeshBackground(
-    gradientColors: List<Color>,
+    artworkUrl: String?,
+    nextArtworkUrl: String?,
+    crossfadeProgress: () -> Float,
     playing: Boolean,
     visible: Boolean,
     occluded: Boolean,
@@ -67,19 +76,33 @@ internal fun ObsidianMeshBackground(
     val shader = rememberObsidianMeshShader()
     val scaleFactor = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
     val motionOn = motionEnabled(scaleFactor, rememberReducedMotion())
-    val target = remember(gradientColors) { meshPaletteFromGradient(gradientColors) }
-    val state = remember { MeshState(target) }
+    val state = remember { MeshState(MeshPaletteCache[artworkUrl] ?: MonoMeshPalette) }
+    val context = LocalPlatformContext.current
 
     val currentMotionOn by rememberUpdatedState(motionOn)
-    LaunchedEffect(target) {
-        if (state.targetApplied == target) return@LaunchedEffect
-        state.retarget(target)
-        if (currentMotionOn) {
-            state.blend.snapTo(0f)
-            state.blend.animateTo(1f, tween(MESH_COLOR_TWEEN_MS, easing = MeshColorEasing))
-        } else {
-            state.blend.snapTo(1f)
-        }
+    val currentArtworkUrl by rememberUpdatedState(artworkUrl)
+    val currentNextUrl by rememberUpdatedState(nextArtworkUrl)
+    val currentCrossfade by rememberUpdatedState(crossfadeProgress)
+    LaunchedEffect(Unit) {
+        snapshotFlow { resolveMeshArtworkUrl(currentArtworkUrl, currentNextUrl, currentCrossfade()) }
+            .distinctUntilChanged()
+            .collectLatest { url ->
+                val palette =
+                    if (url == null) {
+                        MonoMeshPalette
+                    } else {
+                        MeshPaletteCache[url] ?: extractMeshPalette(context, url)?.also { MeshPaletteCache[url] = it }
+                    }
+                // A failed extraction keeps the colours on screen.
+                if (palette == null || state.targetApplied == palette) return@collectLatest
+                state.retarget(palette)
+                if (currentMotionOn) {
+                    state.blend.snapTo(0f)
+                    state.blend.animateTo(1f, tween(MESH_COLOR_TWEEN_MS, easing = MeshColorEasing))
+                } else {
+                    state.blend.snapTo(1f)
+                }
+            }
     }
 
     val currentVisible by rememberUpdatedState(visible)
@@ -110,7 +133,7 @@ internal fun ObsidianMeshBackground(
     }
 
     Canvas(modifier.fillMaxSize()) {
-        blendMeshComponents(state.from, state.to, state.blend.value, state.current)
+        blendMeshComponents(state.from, state.to, state.blend.value, state.current, 1f - MESH_SCRIM_ALPHA)
         val t = state.time.floatValue
         if (shader != null) {
             meshShaderPoints(t, state.points)
@@ -135,7 +158,8 @@ private class MeshState(
         private set
 
     private val fallbackKey = FloatArray(MESH_SLOT_COUNT * 3)
-    private val fallbackBrushes = arrayOfNulls<Brush>(MESH_FALLBACK_CIRCLES)
+    private val fallbackTints = arrayOfNulls<ColorFilter>(MESH_FALLBACK_CIRCLES)
+    private var fallbackBrush: Brush? = null
     private var fallbackRadius = -1f
 
     init {
@@ -144,7 +168,7 @@ private class MeshState(
         initial.writeTo(current)
     }
 
-    /** Starts the next blend from the colours on screen right now. */
+    /** Starts the next blend from the colours on screen right now (before the scrim, which is applied at draw). */
     fun retarget(next: MeshPalette) {
         blendMeshComponents(from, to, blend.value, current)
         current.copyInto(from)
@@ -152,32 +176,42 @@ private class MeshState(
         targetApplied = next
     }
 
-    /** Compose-only look for API < 33 and desktop: the fourth colour with three drifting soft circles. */
+    /**
+     * Compose-only look for API < 33 and desktop: the fourth colour with three drifting soft circles. One white
+     * gradient is built per radius and tinted per colour, so a colour tween only swaps three small filters.
+     */
     fun drawFallback(
         scope: DrawScope,
         t: Float,
     ) = with(scope) {
         val radius = meshFallbackRadius(size.width, size.height)
-        if (radius != fallbackRadius || !current.contentEquals(fallbackKey)) {
+        if (radius != fallbackRadius) {
+            fallbackBrush =
+                Brush.radialGradient(
+                    colors = listOf(Color.White.copy(alpha = MESH_FALLBACK_CENTER_ALPHA), Color.White.copy(alpha = 0f)),
+                    center = Offset.Zero,
+                    radius = radius,
+                )
+            fallbackRadius = radius
+            fallbackKey.fill(Float.NaN)
+        }
+        if (!current.contentEquals(fallbackKey)) {
             for (i in 0 until MESH_FALLBACK_CIRCLES) {
-                val c = Color(current[i * 3], current[i * 3 + 1], current[i * 3 + 2])
-                fallbackBrushes[i] =
-                    Brush.radialGradient(
-                        colors = listOf(c.copy(alpha = MESH_FALLBACK_CENTER_ALPHA), c.copy(alpha = 0f)),
-                        center = Offset.Zero,
-                        radius = radius,
-                    )
+                fallbackTints[i] = ColorFilter.tint(Color(current[i * 3], current[i * 3 + 1], current[i * 3 + 2]), BlendMode.SrcIn)
             }
             current.copyInto(fallbackKey)
-            fallbackRadius = radius
         }
         drawRect(Color(current[9], current[10], current[11]))
+        val brush = fallbackBrush ?: return@with
         for (i in 0 until MESH_FALLBACK_CIRCLES) {
             val center = meshFallbackCenter(i, t, size.width, size.height)
-            fallbackBrushes[i]?.let { brush ->
-                translate(center.x, center.y) {
-                    drawRect(brush, topLeft = Offset(-radius, -radius), size = Size(radius * 2f, radius * 2f))
-                }
+            translate(center.x, center.y) {
+                drawRect(
+                    brush,
+                    topLeft = Offset(-radius, -radius),
+                    size = Size(radius * 2f, radius * 2f),
+                    colorFilter = fallbackTints[i],
+                )
             }
         }
     }

@@ -1108,10 +1108,15 @@ fun PlayerScreen(
         canvasLayers.failed = canvasLayers.failed.filterNot { it.first == CanvasContentSource.APPLE_MUSIC.name }.toSet()
     }
     val obsidianStyle = rememberObsidianStyle() // MetroLoop: H6 Obsidian layout switch (portrait phone only); moved up for T13
-    // MetroLoop: T13 Live Background overrides the chosen background style. BLURRED_ARTWORK is the stand-in because it already means
-    // light text, the dark palette and no gradient overlay; the mesh itself is drawn at the background Box below.
+    // MetroLoop: T13 Live Background overrides the chosen background style, but only where the mesh can be seen. Static or animated
+    // fullscreen artwork (Metrolist's FULLSCREEN and CANVAS thumbnail styles) is drawn over the whole screen, so there the stock
+    // background is left alone until T14 opens the area below the seam. Lyrics are not covered, so the mesh shows behind them.
+    val meshCoveredByArtwork =
+        !uiState.isLyricsVisible && ((usesFullscreenThumbnail && currentSong?.displayThumbnail != null) || usesCanvasThumbnail)
+    val liveBackgroundVisible = obsidianStyle.liveBackground && !meshCoveredByArtwork
+    // BLURRED_ARTWORK is the stand-in while the mesh shows: it already means light text, the dark palette and no gradient overlay.
     val playerBackground =
-        if (obsidianStyle.liveBackground) PlayerBackgroundStyle.BLURRED_ARTWORK else Settings.shared.playerBackgroundStyle
+        if (liveBackgroundVisible) PlayerBackgroundStyle.BLURRED_ARTWORK else Settings.shared.playerBackgroundStyle
     val playerAppColorScheme = MaterialTheme.colorScheme
     val usesDarkBackdropPalette =
         !Settings.shared.getCurrentThemeIsDark() &&
@@ -1553,9 +1558,11 @@ fun PlayerScreen(
 
                     if (isPlayerContentVisible && !isInPipMode && !isFullscreen) {
                         Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (queueCoversPlayer) 0f else 1f }) {
-                            if (obsidianStyle.liveBackground) { // MetroLoop: T13 Live Background replaces the background style chain
+                            if (liveBackgroundVisible) { // MetroLoop: T13 Live Background replaces the background style chain
                                 ObsidianMeshBackground(
-                                    gradientColors = gradientColors,
+                                    artworkUrl = currentSong?.displayThumbnail,
+                                    nextArtworkUrl = crossfadeNextArtworkUrl,
+                                    crossfadeProgress = artworkCrossfadeProgress,
                                     playing = isPlaying,
                                     visible = isScreenVisible && !queueCoversPlayer,
                                     occluded = showVideoSurface,

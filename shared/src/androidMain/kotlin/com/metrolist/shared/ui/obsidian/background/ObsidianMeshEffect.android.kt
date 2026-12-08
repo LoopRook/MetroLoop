@@ -23,7 +23,21 @@ private const val TAG = "ObsidianMesh"
 @Composable
 internal actual fun rememberObsidianMeshShader(): ObsidianMeshShader? {
     if (Build.VERSION.SDK_INT < MESH_SHADER_MIN_SDK) return null
-    return remember { createMeshShader() }
+    return remember { sharedMeshShader() }
+}
+
+private var meshShaderResolved = false
+private var meshShader: ObsidianMeshShader? = null
+
+// One compiled shader for the process (UI thread only): it has no inputs, so every player open reuses it instead of
+// compiling again, and a compile failure is logged once.
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+private fun sharedMeshShader(): ObsidianMeshShader? {
+    if (!meshShaderResolved) {
+        meshShader = createMeshShader()
+        meshShaderResolved = true
+    }
+    return meshShader
 }
 
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
@@ -38,6 +52,8 @@ private class AndroidMeshShader(
     private val shader: RuntimeShader,
 ) : ObsidianMeshShader {
     private val brush = ShaderBrush(shader)
+    private var lastWidth = -1f
+    private var lastHeight = -1f
 
     override fun draw(
         scope: DrawScope,
@@ -45,14 +61,29 @@ private class AndroidMeshShader(
         points: FloatArray,
         colors: FloatArray,
     ) {
-        shader.setFloatUniform("uResolution", scope.size.width, scope.size.height)
+        if (scope.size.width != lastWidth || scope.size.height != lastHeight) {
+            lastWidth = scope.size.width
+            lastHeight = scope.size.height
+            shader.setFloatUniform("uResolution", lastWidth, lastHeight)
+        }
         shader.setFloatUniform("uTime", timeSeconds)
         shader.setFloatUniform("uPointsA", points[0], points[1], points[2], points[3])
         shader.setFloatUniform("uPointsB", points[4], points[5], points[6], points[7])
-        shader.setFloatUniform("uColor1", colors[0], colors[1], colors[2])
-        shader.setFloatUniform("uColor2", colors[3], colors[4], colors[5])
-        shader.setFloatUniform("uColor3", colors[6], colors[7], colors[8])
-        shader.setFloatUniform("uColor4", colors[9], colors[10], colors[11])
+        shader.setColorUniform("uColor1", argb(colors, 0))
+        shader.setColorUniform("uColor2", argb(colors, 3))
+        shader.setColorUniform("uColor3", argb(colors, 6))
+        shader.setColorUniform("uColor4", argb(colors, 9))
         scope.drawRect(brush)
     }
+
+    private fun argb(
+        colors: FloatArray,
+        offset: Int,
+    ): Int =
+        (0xFF shl 24) or
+            (channel(colors[offset]) shl 16) or
+            (channel(colors[offset + 1]) shl 8) or
+            channel(colors[offset + 2])
+
+    private fun channel(value: Float): Int = (value * 255f + 0.5f).toInt().coerceIn(0, 255)
 }

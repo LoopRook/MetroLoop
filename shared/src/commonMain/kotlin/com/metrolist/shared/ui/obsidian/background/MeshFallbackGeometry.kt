@@ -44,19 +44,23 @@ internal fun meshFallbackCenter(
         else -> Offset(width * (0.5f - sin(0.4f * t) * 0.5f), height * (0.5f - cos(0.6f * t) * 0.5f))
     }
 
-/** The four shader points in clip space (-1..1), as `x1 y1 x2 y2 x3 y3 x4 y4`, for mesh time [t]. */
+/**
+ * The four shader points in clip space (-1..1), as `x1 y1 x2 y2 x3 y3 x4 y4`, for mesh time [t]. Each point drifts
+ * around a corner at +-0.8 on a 0.3 radius path whose x and y use different speeds, so the paths are ellipses
+ * that precess, not circles.
+ */
 internal fun meshShaderPoints(
     t: Float,
     out: FloatArray,
 ) {
-    for (i in 0 until 4) {
-        val phase = t * MESH_POINT_SPEEDS[i] + MESH_POINT_PHASES[i]
-        out[i * 2] = MESH_POINT_CORNERS[i * 2] + MESH_POINT_ORBIT * cos(phase)
-        out[i * 2 + 1] = MESH_POINT_CORNERS[i * 2 + 1] + MESH_POINT_ORBIT * sin(phase)
-    }
+    out[0] = -0.8f + MESH_POINT_ORBIT * sin(0.5f * t)
+    out[1] = -0.8f + MESH_POINT_ORBIT * cos(0.4f * t)
+    out[2] = 0.8f + MESH_POINT_ORBIT * cos(0.6f * t)
+    out[3] = -0.8f + MESH_POINT_ORBIT * sin(0.5f * t)
+    out[4] = -0.8f + MESH_POINT_ORBIT * cos(0.7f * t)
+    out[5] = 0.8f + MESH_POINT_ORBIT * sin(0.6f * t)
+    out[6] = 0.8f + MESH_POINT_ORBIT * sin(0.4f * t)
+    out[7] = 0.8f + MESH_POINT_ORBIT * cos(0.7f * t)
 }
 
 internal const val MESH_POINT_ORBIT = 0.3f
-private val MESH_POINT_CORNERS = floatArrayOf(-0.8f, -0.8f, 0.8f, -0.8f, -0.8f, 0.8f, 0.8f, 0.8f)
-private val MESH_POINT_SPEEDS = floatArrayOf(0.4f, 0.5f, 0.6f, 0.7f)
-private val MESH_POINT_PHASES = floatArrayOf(0f, 1.7f, 3.1f, 4.6f)
