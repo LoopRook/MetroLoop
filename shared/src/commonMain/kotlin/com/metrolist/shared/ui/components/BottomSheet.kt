@@ -801,7 +801,8 @@ fun rememberBottomSheetState(
     val currentDensity by rememberUpdatedState(density)
     val resolvedSpatialSpec = spatialSpec ?: MaterialTheme.motionScheme.defaultSpatialSpec<Dp>() // MetroLoop: Obsidian override
     val state =
-        remember(coroutineScope, resolvedSpatialSpec, releasePolicy, isDismissible) { // MetroLoop: releasePolicy key
+        // MetroLoop: the Obsidian spec and release policy are state keys
+        remember(coroutineScope, resolvedSpatialSpec, releasePolicy, isDismissible) {
             BottomSheetState(
                 draggableState =
                     DraggableState { delta ->
