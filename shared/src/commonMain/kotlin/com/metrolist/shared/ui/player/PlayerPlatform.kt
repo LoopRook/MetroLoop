@@ -17,6 +17,10 @@ import com.metrolist.shared.youtube.playback.PlaybackResource
 data class PlayerArtworkCrossfade(
     val nextArtworkUrl: String? = null,
     val progressProvider: () -> Float = { 0f },
+    // MetroLoop: the crossfade engine's own signals, for the Sketch Wave transition. The default progress is
+    // not reversed after the song flips, and currentIsIncoming says whether the player already shows the new song.
+    val mixProgressProvider: () -> Float = progressProvider,
+    val currentIsIncoming: () -> Boolean = { false },
 ) {
     val progress: Float get() = progressProvider()
 }

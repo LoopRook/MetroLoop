@@ -255,6 +255,8 @@ import com.metrolist.shared.ui.haptics.rememberMetrolistHaptics
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.navigation.NavigationBackHandler
 import com.metrolist.shared.ui.navigation.blockInput
+import com.metrolist.shared.ui.obsidian.transition.ArtworkChangeTracker // MetroLoop: song-change transition
+import com.metrolist.shared.ui.obsidian.transition.ObsidianArtworkTransition // MetroLoop: song-change transition
 import com.metrolist.shared.ui.theme.ComponentShapes
 import com.metrolist.shared.ui.theme.LocalPlayerDarkThemeColorScheme
 import com.metrolist.shared.ui.utils.supportsNativeBlur
@@ -2287,6 +2289,8 @@ fun PlayerScreen(
 
                                                 if (activeLyricsAboveArtwork) placeActiveLyrics()
 
+                                                // MetroLoop: remembers whether a track change came from an artwork swipe.
+                                                val artworkChangeTracker = remember { ArtworkChangeTracker() }
                                                 ArtworkSwipeBox(
                                                     enabled = artworkSwipeEnabled,
                                                     sensitivity = Settings.shared.swipeSensitivity,
@@ -2303,8 +2307,15 @@ fun PlayerScreen(
                                                     replacementArtworkReady = replacementArtworkReady,
                                                     currentPositionFlow = viewModel.currentPosition,
                                                     playbackTrackKey = viewModel::currentTrackKey,
-                                                    onPrevious = viewModel::previous,
-                                                    onNext = viewModel::next,
+                                                    // MetroLoop: a swipe keeps Metrolist's pane slide, so mark it as the change source.
+                                                    onPrevious = {
+                                                        artworkChangeTracker.markSwipe()
+                                                        viewModel.previous()
+                                                    },
+                                                    onNext = {
+                                                        artworkChangeTracker.markSwipe()
+                                                        viewModel.next()
+                                                    },
                                                     modifier =
                                                         Modifier
                                                             .fillMaxWidth()
@@ -2413,14 +2424,38 @@ fun PlayerScreen(
                                                                         ).aspectRatio(1f)
                                                                         .clip(albumArtShape),
                                                             ) {
-                                                                CrossfadeArtwork(
-                                                                    animate = LocalPlayerContentActive.current,
-                                                                    currentUrl = currentSong.displayThumbnail,
-                                                                    nextUrl = crossfadeNextArtworkUrl,
-                                                                    progress = artworkCrossfadeProgress,
-                                                                    contentDescription = stringResource(Res.string.album_art),
-                                                                    modifier = Modifier.fillMaxSize(),
-                                                                    contentScale = ContentScale.Crop,
+                                                                // MetroLoop: Classic / Sketch Wave song-change transition; Metrolist's art is unchanged.
+                                                                val albumArtDescription = stringResource(Res.string.album_art)
+                                                                ObsidianArtworkTransition(
+                                                                    tracker = artworkChangeTracker,
+                                                                    enabled = LocalPlayerContentActive.current && !uiState.isLyricsVisible,
+                                                                    uiState = uiState,
+                                                                    artworkUrl = currentSong.displayThumbnail,
+                                                                    artworkReady = displaysPlayingSong && replacementArtworkReady,
+                                                                    crossfade = artworkCrossfade,
+                                                                    positionFlow = viewModel.currentPosition,
+                                                                    cover = { url, coverModifier ->
+                                                                        CrossfadeArtwork(
+                                                                            animate = LocalPlayerContentActive.current,
+                                                                            currentUrl = url,
+                                                                            nextUrl = null,
+                                                                            progress = { 0f },
+                                                                            contentDescription = albumArtDescription,
+                                                                            modifier = coverModifier,
+                                                                            contentScale = ContentScale.Crop,
+                                                                        )
+                                                                    },
+                                                                    metrolist = {
+                                                                        CrossfadeArtwork(
+                                                                            animate = LocalPlayerContentActive.current,
+                                                                            currentUrl = currentSong.displayThumbnail,
+                                                                            nextUrl = crossfadeNextArtworkUrl,
+                                                                            progress = artworkCrossfadeProgress,
+                                                                            contentDescription = albumArtDescription,
+                                                                            modifier = Modifier.fillMaxSize(),
+                                                                            contentScale = ContentScale.Crop,
+                                                                        )
+                                                                    },
                                                                 )
                                                                 if (!uiState.isLyricsVisible) artworkOverlay(Modifier.fillMaxSize())
                                                             }
