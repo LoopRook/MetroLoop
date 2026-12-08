@@ -11,6 +11,7 @@ import com.metrolist.shared.playback.PlaybackSeekSource
 import com.metrolist.shared.playback.QueuePlaybackRequest
 import com.metrolist.shared.playback.QueueRemoval
 import com.metrolist.shared.playback.SeekableMediaSource
+import com.metrolist.shared.ui.obsidian.layout.PlayedAudioFormat // MetroLoop: T15
 import com.metrolist.shared.youtube.playback.PlaybackResource
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -36,6 +37,9 @@ interface AndroidPlaybackPlayer {
     val bufferedPosition: StateFlow<Long>
     val duration: StateFlow<Long>
     val currentPlaybackResource: StateFlow<PlaybackResource?>
+
+    /** MetroLoop: T15 the audio format the player selected for the current song, from its track list. */
+    val playedAudioFormat: StateFlow<PlayedAudioFormat?>
     val playbackStateFlow: StateFlow<Int>
     val playbackTransitionPending: StateFlow<Boolean>
     val songQueue: StateFlow<List<SongItem>>

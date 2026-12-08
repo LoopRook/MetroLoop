@@ -21,11 +21,13 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.Format // MetroLoop: T15
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionParameters.AudioOffloadPreferences
+import androidx.media3.common.Tracks // MetroLoop: T15
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.StuckPlayerException
 import androidx.media3.common.util.Util
@@ -85,6 +87,7 @@ import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.state.GlobalYouTube
 import com.metrolist.shared.state.GlobalYouTubeRepository
 import com.metrolist.shared.state.SongMetadataState
+import com.metrolist.shared.ui.obsidian.layout.PlayedAudioFormat // MetroLoop: T15
 import com.metrolist.shared.utils.normalizePlaybackTempo
 import com.metrolist.shared.youtube.benchmark.PlaybackBenchmarkPlayer
 import com.metrolist.shared.youtube.logging.MetrolistInnerTubeLogger
@@ -664,6 +667,7 @@ class ExoPlaybackPlayer(
     private val _bufferedPosition = MutableStateFlow(0L)
     private val _duration = MutableStateFlow(0L)
     private val _currentPlaybackResource = MutableStateFlow<PlaybackResource?>(null)
+    private val _playedAudioFormat = MutableStateFlow<PlayedAudioFormat?>(null) // MetroLoop: T15
     private val playbackTransitions = PlaybackTransitionState()
     private val _loadError = MutableStateFlow<String?>(null)
     private val queuePlaybackRequestsState = queuePlaybackRequestFlow()
@@ -691,6 +695,7 @@ class ExoPlaybackPlayer(
     override val bufferedPosition: StateFlow<Long> = _bufferedPosition.asStateFlow()
     override val duration: StateFlow<Long> = _duration.asStateFlow()
     override val currentPlaybackResource: StateFlow<PlaybackResource?> = _currentPlaybackResource.asStateFlow()
+    override val playedAudioFormat: StateFlow<PlayedAudioFormat?> = _playedAudioFormat.asStateFlow() // MetroLoop: T15
     override val playbackStateFlow: StateFlow<Int> = _playbackState.asStateFlow()
     override val playbackTransitionPending: StateFlow<Boolean> = playbackTransitions.pending
     override val songQueue: StateFlow<List<SongItem>> = queue.songs
@@ -751,6 +756,12 @@ class ExoPlaybackPlayer(
                     isPlaying,
                     exo.currentPosition.coerceAtLeast(0L),
                 )
+            }
+
+            // MetroLoop: T15 the badge reads the audio format the player selected, for streams and saved files alike.
+            override fun onTracksChanged(tracks: Tracks) {
+                if (source !== exo) return
+                publishPlayedAudioFormat(tracks)
             }
 
             override fun onEvents(
@@ -1147,6 +1158,7 @@ class ExoPlaybackPlayer(
         _bufferedPosition.value = 0L
         _duration.value = 0L
         _currentPlaybackResource.value = null
+        _playedAudioFormat.value = null // MetroLoop: T15
         _loadError.value = null
         if (stoppedInstance > 0L) playbackReporter.onPlaybackStopped(stoppedInstance, stoppedPosition)
     }
@@ -1624,6 +1636,23 @@ class ExoPlaybackPlayer(
     override fun removePlayerListener(listener: Player.Listener) {
         forwardedPlayerListeners -= listener
         exo.removeListener(listener)
+    }
+
+    // MetroLoop: T15 the selected audio track of the main player, tied to the song it was read for.
+    private fun publishPlayedAudioFormat(tracks: Tracks = exo.currentTracks) {
+        val format =
+            tracks.groups
+                .firstOrNull { it.type == C.TRACK_TYPE_AUDIO && it.isSelected }
+                ?.let { group -> (0 until group.length).firstOrNull(group::isTrackSelected)?.let(group::getTrackFormat) }
+        _playedAudioFormat.value =
+            format?.let {
+                PlayedAudioFormat(
+                    videoId = currentResource?.videoId,
+                    sampleMimeType = it.sampleMimeType,
+                    codecs = it.codecs,
+                    bitrateBps = listOf(it.averageBitrate, it.peakBitrate).firstOrNull { rate -> rate != Format.NO_VALUE && rate > 0 },
+                )
+            }
     }
 
     private fun attachPlayerListeners(player: ExoPlayer) {
@@ -2392,6 +2421,7 @@ class ExoPlaybackPlayer(
         nextPlaybackReporter = null
         currentResource = resource
         _currentPlaybackResource.value = resource
+        publishPlayedAudioFormat() // MetroLoop: T15
         currentInstance = token.playerInstanceId
         playbackReporter = incomingReporter
         eofInstance = currentInstance
@@ -3083,6 +3113,7 @@ class ExoPlaybackPlayer(
                 currentSongValue = committedSong
                 _currentSong.value = committedSong
                 _currentPlaybackResource.value = preparedResource
+                publishPlayedAudioFormat() // MetroLoop: T15
                 _loadError.value = null
                 currentInstance = instanceCounter.incrementAndGet()
                 liveSessionStartElapsedRealtimeMs =
