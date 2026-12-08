@@ -8,7 +8,10 @@ package com.metrolist.shared.ui.player
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -32,6 +35,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -132,6 +136,12 @@ internal data class FullscreenArtworkContrast(
  * most of the player, continuing below into a stretched copy of its bottom rows under a progressive blur, so no sharp
  * layer ghosts over the blur. Above it a mirrored copy of its top rows blurs out under the status bar and top buttons.
  * The bleed is built at the zoomed width and centered, which crops the cover's sides.
+ *
+ * With [sharpLayer] set (MetroLoop, song-change transition) the sharp cover is drawn by its own canvas, sized to the
+ * cover, with that modifier applied, between the opaque tone below and the blurred continuation and top band above.
+ * The Sketch Wave effect and zoom therefore move the cover only, as spec 5.2 asks, and the blur never ripples. Without
+ * it the three parts are drawn by one canvas, exactly as before. [measureContrast] false skips the contrast read for a
+ * pane that is not on screen and is not the one about to be.
  */
 @Composable
 internal fun FullscreenArtworkBleed(
@@ -142,6 +152,8 @@ internal fun FullscreenArtworkBleed(
     textBounds: Rect?,
     favoriteBounds: Rect?,
     onContrastChanged: (String, FullscreenArtworkContrast?) -> Unit,
+    sharpLayer: Modifier? = null,
+    measureContrast: Boolean = true,
 ) {
     val onContrast by rememberUpdatedState(onContrastChanged)
     if (artwork == null) {
@@ -197,7 +209,8 @@ internal fun FullscreenArtworkBleed(
     val preview = bleed?.preview
     val tone = bleed?.tone
     // The blurred continuation can be bright even when the artwork palette excludes its white border.
-    LaunchedEffect(url, artwork, preview, textBounds, favoriteBounds, displayScale, coverTop) {
+    LaunchedEffect(url, artwork, preview, textBounds, favoriteBounds, displayScale, coverTop, measureContrast) {
+        if (!measureContrast) return@LaunchedEffect
         if (preview == null || tone == null || textBounds == null || textBounds.isEmpty) {
             onContrast(url, null)
             return@LaunchedEffect
@@ -284,11 +297,17 @@ internal fun FullscreenArtworkBleed(
     val previewAlpha by animateFloatAsState(if (bleed?.preview != null) 1f else 0f, tween(CANVAS_CROSSFADE_DURATION_MS))
     val bleedAlpha by animateFloatAsState(if (bleed?.detail != null) 1f else 0f, tween(CANVAS_CROSSFADE_DURATION_MS))
 
-    Canvas(Modifier.fillMaxSize()) {
-        bleed?.let { drawRect(it.tone) }
+    fun DrawScope.drawSharp() {
         translate(left = (size.width - displayWidth) / 2f) {
             translate(top = coverTop) {
                 drawImage(artwork, dstSize = IntSize(displayWidth, displayArtHeight), filterQuality = FilterQuality.High)
+            }
+        }
+    }
+
+    fun DrawScope.drawContinuation() {
+        translate(left = (size.width - displayWidth) / 2f) {
+            translate(top = coverTop) {
                 scale(displayScale, displayScale, pivot = Offset.Zero) {
                     drawBleed(container.width, detailTop, softTop, bleed, previewAlpha, bleedAlpha)
                 }
@@ -306,6 +325,23 @@ internal fun FullscreenArtworkBleed(
                 bleed?.top?.let { drawImage(it, alpha = bleedAlpha) }
             }
         }
+    }
+
+    if (sharpLayer == null) {
+        // One canvas keeps the cover and the continuation in the order they were always drawn in.
+        Canvas(Modifier.fillMaxSize()) {
+            bleed?.let { drawRect(it.tone) }
+            drawSharp()
+            drawContinuation()
+        }
+        return
+    }
+    // The sharp canvas only spans the cover, so the effect layer is as small as the picture it moves.
+    val sharpHeight = with(LocalDensity.current) { min(viewport.height.toFloat(), coverTop + displayArtHeight).toDp() }
+    Box(Modifier.fillMaxSize()) {
+        Canvas(Modifier.fillMaxSize()) { bleed?.let { drawRect(it.tone) } }
+        Canvas(Modifier.fillMaxWidth().height(sharpHeight).then(sharpLayer)) { drawSharp() }
+        Canvas(Modifier.fillMaxSize()) { drawContinuation() }
     }
 }
 

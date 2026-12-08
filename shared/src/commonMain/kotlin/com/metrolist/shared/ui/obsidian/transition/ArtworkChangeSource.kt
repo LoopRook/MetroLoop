@@ -304,6 +304,23 @@ internal class ArtworkChangeTracker {
 
     fun consume(): ArtworkChangeSource = consumeChange().source
 
+    private var lastKey: String? = null
+    private var lastChange: ArtworkChange? = null
+
+    /**
+     * [consumeChange] for a change of [trackKey], answered once. Immersive mode composes two transitions at the same
+     * time (the card and the expanded art); the second one asking about the same track change gets the first one's
+     * answer instead of an already cleared mark, so both agree on the source and the direction of a swipe.
+     */
+    fun consumeChangeFor(trackKey: String?): ArtworkChange {
+        val cached = lastChange
+        if (trackKey != null && trackKey == lastKey && cached != null) return cached
+        return consumeChange().also {
+            lastKey = trackKey
+            lastChange = it
+        }
+    }
+
     fun consumeChange(): ArtworkChange {
         val swipe = swipeMark.isYoungerThan(SWIPE_MARK_MAX_AGE_SECONDS.seconds)
         val nearEnd = nearEndMark.isYoungerThan(NEAR_END_MARK_MAX_AGE_SECONDS.seconds)

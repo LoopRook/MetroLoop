@@ -108,6 +108,7 @@ internal class MobilePlayerPlatform(
         hideSystemBars: Boolean,
         lockLandscape: Boolean,
         lightStatusBars: Boolean?,
+        hideStatusBars: Boolean,
     ) = Unit
 
     override fun enterPictureInPicture(

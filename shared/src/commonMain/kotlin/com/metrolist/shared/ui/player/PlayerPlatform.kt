@@ -63,6 +63,8 @@ interface PlayerPlatform {
         hideSystemBars: Boolean,
         lockLandscape: Boolean,
         lightStatusBars: Boolean?,
+        // MetroLoop: T14b hides the status bar alone (Immersive); [hideSystemBars] hides both bars and wins.
+        hideStatusBars: Boolean,
     )
 
     fun enterPictureInPicture(

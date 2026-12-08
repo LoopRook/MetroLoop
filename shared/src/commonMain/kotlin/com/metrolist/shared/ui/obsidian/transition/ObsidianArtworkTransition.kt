@@ -16,6 +16,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -30,7 +31,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.zIndex
 import com.metrolist.shared.ui.obsidian.SongTransitionKind
@@ -41,6 +44,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -60,6 +64,13 @@ import kotlin.time.TimeSource
  * @param artworkReady true once that artwork belongs to the playing track and has loaded.
  * @param cover draws one artwork pane for a URL.
  * @param metrolist Metrolist's own artwork.
+ * @param onVisibleArtworkUrl the URL of the pane that is on screen now: it changes when the incoming art is
+ * revealed, not when the session starts. The full-bleed layer uses it to keep the title colours on the visible art.
+ * @param active false draws [metrolist] whatever the style is (a caller whose artwork is covered by another transition
+ * instance, so only one of them runs per change). Switching it recreates the session state, which is empty at rest.
+ * @param effectOnCover false: the Sketch Wave zoom and effect wrap both panes. true: the panes are not wrapped and each
+ * [cover] reads [LocalSketchCoverLayer] to put the zoom and effect on the one layer it wants moved (the full-bleed layer
+ * keeps its blurred continuation and top band still, spec 5.2).
  */
 @Composable
 internal fun ObsidianArtworkTransition(
@@ -73,21 +84,43 @@ internal fun ObsidianArtworkTransition(
     cover: @Composable (url: String?, modifier: Modifier) -> Unit,
     metrolist: @Composable () -> Unit,
     modifier: Modifier = Modifier.fillMaxSize(),
+    onVisibleArtworkUrl: (String?) -> Unit = {},
+    effectOnCover: Boolean = false,
+    active: Boolean = true,
 ) {
-    when (rememberObsidianStyle().transition) {
+    val style = rememberObsidianStyle().transition
+    when (if (active) style else SongTransitionKind.METROLIST) {
         SongTransitionKind.METROLIST, SongTransitionKind.NONE -> {
             metrolist()
         }
 
         SongTransitionKind.CLASSIC -> {
-            ClassicArtwork(tracker, enabled, uiState, artworkUrl, artworkReady, positionFlow, modifier, cover)
+            ClassicArtwork(tracker, enabled, uiState, artworkUrl, artworkReady, positionFlow, modifier, cover, onVisibleArtworkUrl)
         }
 
         SongTransitionKind.SKETCH_WAVE -> {
-            SketchWaveArtwork(tracker, enabled, uiState, artworkUrl, artworkReady, crossfade, positionFlow, modifier, cover)
+            SketchWaveArtwork(
+                tracker = tracker,
+                enabled = enabled,
+                uiState = uiState,
+                artworkUrl = artworkUrl,
+                artworkReady = artworkReady,
+                crossfade = crossfade,
+                positionFlow = positionFlow,
+                modifier = modifier,
+                cover = cover,
+                onVisibleArtworkUrl = onVisibleArtworkUrl,
+                effectOnCover = effectOnCover,
+            )
         }
     }
 }
+
+/**
+ * The modifier a [ObsidianArtworkTransition] cover applies to the layer the Sketch Wave moves, when the transition was
+ * asked for `effectOnCover`. Plain [Modifier] otherwise, and while no session runs, so an idle cover has no extra layer.
+ */
+internal val LocalSketchCoverLayer = staticCompositionLocalOf<Modifier> { Modifier }
 
 private class LastTrack(
     var key: String?,
@@ -126,7 +159,7 @@ private fun ArtworkChangeEffects(
         last.key = trackKey
         last.index = queueIndex
         if (!changed) return@LaunchedEffect
-        val change = tracker.consumeChange()
+        val change = tracker.consumeChangeFor(trackKey) // MetroLoop: T14b two instances watch one change
         // A swipe keeps the direction of the gesture: the index delta is wrong in RTL and on a 2-entry wrap.
         val direction = resolveArtworkDirection(change.swipeDirection, indexDirection)
         if (trackKey != null && currentEnabled) currentOnChange(direction, change.source)
@@ -163,6 +196,7 @@ private fun ClassicArtwork(
     positionFlow: StateFlow<Long>,
     modifier: Modifier,
     cover: @Composable (url: String?, modifier: Modifier) -> Unit,
+    onVisibleArtworkUrl: (String?) -> Unit,
 ) {
     var frame by remember { mutableStateOf(ClassicFrame(0, artworkUrl)) }
     var direction by remember { mutableIntStateOf(1) }
@@ -197,6 +231,8 @@ private fun ClassicArtwork(
         },
         onArtworkUrl = { url -> if (pending.job == null) frame = frame.copy(url = url) },
     )
+    val currentOnVisible by rememberUpdatedState(onVisibleArtworkUrl)
+    LaunchedEffect(frame.url) { currentOnVisible(frame.url) }
     AnimatedContent(
         targetState = frame,
         modifier = modifier,
@@ -328,7 +364,7 @@ private class SketchWaveController(
         }
         // The art on screen becomes the outgoing pane of a fresh session.
         finishNow(keepSession = true)
-        val outSlot = current?.inSlot ?: shown
+        val outSlot = restartOutgoingSlot(current?.inSlot, current?.outSlot, shown, incomingPaneWasShown(elapsedMs, incomingReady()))
         val inSlot = 1 - outSlot
         setUrl(inSlot, latestUrl)
         session = SketchSession(outSlot, inSlot, direction, driver)
@@ -421,6 +457,12 @@ private class SketchWaveController(
         wall.floatValue = SKETCH_WAVE_DURATION_MS.toFloat()
     }
 
+    /** The URL of the pane on screen: the incoming one from the retract end on, as in [slotAlpha]. */
+    fun visibleUrl(): String? {
+        val current = session ?: return urls[shown]
+        return if (wall.floatValue >= SKETCH_RETRACT_END_MS) urls[current.inSlot] else urls[current.outSlot]
+    }
+
     fun slotAlpha(
         slot: Int,
         renderer: SketchRenderer,
@@ -455,6 +497,8 @@ private fun SketchWaveArtwork(
     positionFlow: StateFlow<Long>,
     modifier: Modifier,
     cover: @Composable (url: String?, modifier: Modifier) -> Unit,
+    onVisibleArtworkUrl: (String?) -> Unit,
+    effectOnCover: Boolean,
 ) {
     val scope = rememberCoroutineScope()
     val currentReady = rememberUpdatedState(artworkReady)
@@ -491,45 +535,34 @@ private fun SketchWaveArtwork(
         onChange = { direction, source -> controller.onChange(direction, source, currentUrl.value) },
         onArtworkUrl = controller::onArtworkUrl,
     )
+    val currentOnVisible by rememberUpdatedState(onVisibleArtworkUrl)
+    LaunchedEffect(controller) {
+        snapshotFlow { controller.visibleUrl() }.distinctUntilChanged().collect { currentOnVisible(it) }
+    }
     val mixActive = enabled && crossfade.nextArtworkUrl != null
     LaunchedEffect(mixActive) { if (mixActive) controller.startMix() else controller.stopMix() }
     LaunchedEffect(enabled) { if (!enabled) controller.finishNow() }
 
+    // One layer for both panes, only while a session runs; an idle cover has none. With effectOnCover the cover owns it.
+    val sessionRunning = controller.session != null
+    val coverLayers =
+        remember(controller, effect, renderer) {
+            Array(2) { slot -> Modifier.graphicsLayer { applySketchFrame(controller, effect, renderer, slot) } }
+        }
+    val paneLayer =
+        remember(controller, effect, renderer) {
+            Modifier.graphicsLayer { applySketchFrame(controller, effect, renderer, slot = null) }
+        }
     Box(
-        modifier =
-            modifier.graphicsLayer {
-                val current = controller.session
-                val ms = controller.wallMs.roundToInt()
-                if (current != null && ms < SKETCH_WAVE_DURATION_MS) {
-                    val frame = frameAt(ms, current.direction)
-                    scaleX = frame.artZoom
-                    scaleY = frame.artZoom
-                    translationX = frame.xShiftFrac * size.width
-                    if (renderer == SketchRenderer.SHADER && effect != null) {
-                        val params =
-                            SketchWaveParams(
-                                mode = frame.mode,
-                                progress = frame.progress,
-                                band = frame.band,
-                                glow = frame.glow,
-                                zoom = frame.artZoom,
-                                direction = if (frame.dir < 0f) -1 else 1,
-                            )
-                        renderEffect = effect.renderEffect(params, size.width, size.height)
-                    }
-                }
-            },
+        modifier = if (sessionRunning && !effectOnCover) modifier.then(paneLayer) else modifier,
     ) {
         for (slot in 0..1) {
             key(slot) {
                 val current = controller.session
                 if (slot == controller.shown || (current != null && (slot == current.inSlot || slot == current.outSlot))) {
                     val isOutgoing = current?.outSlot == slot
-                    var slotModifier =
-                        Modifier
-                            .fillMaxSize()
-                            .zIndex(if (isOutgoing) 1f else 0f)
-                            .graphicsLayer { alpha = controller.slotAlpha(slot, renderer) }
+                    var slotModifier = Modifier.fillMaxSize().zIndex(if (isOutgoing) 1f else 0f)
+                    if (current != null) slotModifier = slotModifier.graphicsLayer { alpha = controller.slotAlpha(slot, renderer) }
                     if (current != null && renderer == SketchRenderer.COMPAT) {
                         // The outgoing pane wipes away in the opposite direction of the session.
                         slotModifier =
@@ -538,11 +571,75 @@ private fun SketchWaveArtwork(
                                 direction = if (isOutgoing) -current.direction else current.direction,
                             )
                     }
-                    cover(controller.urls[slot], slotModifier)
+                    CompositionLocalProvider(
+                        LocalSketchCoverLayer provides if (effectOnCover && current != null) coverLayers[slot] else Modifier,
+                    ) {
+                        cover(controller.urls[slot], slotModifier)
+                    }
                 }
             }
         }
     }
 }
+
+/**
+ * The zoom, shift and effect of the current Sketch Wave frame. [slot] is the pane the layer belongs to, or null for the
+ * layer that wraps both panes. A pane that is hidden at this frame draws nothing, so it gets no effect.
+ */
+private fun GraphicsLayerScope.applySketchFrame(
+    controller: SketchWaveController,
+    effect: SketchWaveEffect?,
+    renderer: SketchRenderer,
+    slot: Int?,
+) {
+    val current = controller.session ?: return
+    val ms = controller.wallMs.roundToInt()
+    if (ms >= SKETCH_WAVE_DURATION_MS) return
+    if (slot != null && controller.slotAlpha(slot, renderer) == 0f) return
+    val frame = frameAt(ms, current.direction)
+    scaleX = frame.artZoom
+    scaleY = frame.artZoom
+    translationX = frame.xShiftFrac * size.width
+    // A layer that is only the cover must not draw outside its picture once the effect has displaced it.
+    clip = slot != null
+    if (renderer == SketchRenderer.SHADER && effect != null) {
+        val params =
+            SketchWaveParams(
+                mode = frame.mode,
+                progress = frame.progress,
+                band = frame.band,
+                glow = frame.glow,
+                zoom = frame.artZoom,
+                direction = if (frame.dir < 0f) -1 else 1,
+            )
+        renderEffect = effect.renderEffect(params, size.width, size.height)
+    }
+}
+
+/**
+ * The outgoing pane of a session that restarts on a skip. Normally the incoming pane of the session that was running,
+ * since that is what is on screen. Until the pane was actually shown ([incomingShown] false) the pane that was really on
+ * screen stays the outgoing one, so the sweep is not played over a blank or never seen cover.
+ */
+internal fun restartOutgoingSlot(
+    runningIncoming: Int?,
+    runningOutgoing: Int?,
+    shown: Int,
+    incomingShown: Boolean,
+): Int =
+    when {
+        runningIncoming == null || runningOutgoing == null -> shown
+        incomingShown -> runningIncoming
+        else -> runningOutgoing
+    }
+
+/**
+ * The incoming pane is on screen from the reveal at [SKETCH_RETRACT_END_MS] on and only if its art has arrived. A display
+ * that flips early (a cached cover) does not make the pane seen: the timeline decides, not the artwork.
+ */
+internal fun incomingPaneWasShown(
+    wallMs: Int,
+    incomingReady: Boolean,
+): Boolean = wallMs >= SKETCH_RETRACT_END_MS && incomingReady
 
 // endregion
