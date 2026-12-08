@@ -15,9 +15,6 @@ const val ARTWORK_PAUSE_COLLAPSE_DEBOUNCE_MS = 280L
 /** Idle time before a collapsed player expands again. */
 const val AUTO_EXPAND_DELAY_MS = 4000L
 
-/** The same timer while an animated cover plays ("canvas mode"). */
-const val AUTO_EXPAND_DELAY_CANVAS_MS = 5000L
-
 /**
  * What a change of playback state does to the expanded flag: true expands, false collapses, null leaves it.
  *
@@ -59,11 +56,15 @@ internal fun artworkExpansionOnTap(
     lyricsOpen: Boolean,
 ): Boolean? = if (lyricsOpen) null else !expanded
 
-internal fun autoExpandDelayMs(canvasMode: Boolean): Long = if (canvasMode) AUTO_EXPAND_DELAY_CANVAS_MS else AUTO_EXPAND_DELAY_MS
+internal fun autoExpandDelayMs(): Long = AUTO_EXPAND_DELAY_MS
 
 /**
  * Whether the idle timer is armed. It restarts on every interaction and song change, so only its conditions matter here.
  * As in the app it was measured from, it does not look at "playing": a paused, idle player expands again too.
+ *
+ * It never runs while a moving cover is shown ([movingCover], see [movingCoverShown]): the animation owns the artwork,
+ * so the idle timer must not expand a poster over it. (The original's 5 s canvas-mode timer is dropped with that rule.)
+ * [overlayOpen] covers every sheet and editor in front of the player, the queue included.
  */
 internal fun autoExpandTimerRuns(
     playerVisible: Boolean,
@@ -72,7 +73,38 @@ internal fun autoExpandTimerRuns(
     crossfading: Boolean,
     expanded: Boolean,
     immersive: Boolean,
-): Boolean = playerVisible && !lyricsOpen && !overlayOpen && !crossfading && !expanded && immersive
+    movingCover: Boolean,
+): Boolean = playerVisible && !lyricsOpen && !overlayOpen && !crossfading && !expanded && immersive && !movingCover
+
+/**
+ * Whether a pending expand or collapse (waiting out the pause debounce) still writes the flag. A tap while it waited
+ * wins: the user has already decided, so the late collapse must not undo it.
+ */
+internal fun shouldApplyPendingExpansion(
+    target: Boolean,
+    current: Boolean,
+    tapsWhenScheduled: Int,
+    tapsNow: Int,
+): Boolean = tapsWhenScheduled == tapsNow && current != target
+
+/**
+ * What the player treats as "an animated cover is showing" (the original's canvas mode): the song on screen draws a
+ * canvas or animated cover, the playing song has one (so the incoming one does not flash a poster), or the change
+ * involves one on either side and Metrolist's own cover fade is still running ([changeInvolvesMovingCover]).
+ * One predicate, used by the expand state machine, the idle timer, the transition slot, the top bar and the artwork layer.
+ */
+internal fun movingCoverShown(
+    canvasThumbnailShown: Boolean,
+    animatedCoverRendered: Boolean,
+    displayedSongHasMovingCover: Boolean,
+    playingSongHasMovingCover: Boolean,
+    changeInvolvesMovingCover: Boolean,
+): Boolean =
+    canvasThumbnailShown ||
+        animatedCoverRendered ||
+        displayedSongHasMovingCover ||
+        playingSongHasMovingCover ||
+        changeInvolvesMovingCover
 
 /**
  * Whether the status bar is hidden. Lyrics never hide it; canvas mode hides it with the controls; otherwise it hides

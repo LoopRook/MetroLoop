@@ -11,92 +11,26 @@ package com.metrolist.shared.ui.obsidian.immersive
 
 import kotlin.math.max
 
-/** Horizontal room kept on both sides of the card (28 dp each). */
-private const val CARD_SIDE_MARGIN_DP = 56f
-private const val CARD_SIDE_MIN_DP = 320f
-private const val CARD_SIDE_MAX_DP = 500f
-
-/** Chrome under the art: the title block, progress, controls and the action row. */
-private const val EXPANDED_CHROME_DP = 332f
-
 /** The expanded art runs this far behind the title row so the title sits inside the fade. */
 const val IMMERSIVE_ART_OVERLAP_DP = 36f
-private const val COLLAPSED_TOP_MIN_DP = 70f
-private const val COLLAPSED_CHROME_DP = 312f
-private const val EXPANDED_MIN_DP = 320f
 
 /** The card's corner radius while collapsed. */
 const val IMMERSIVE_CARD_RADIUS_DP = 32f
 
-/** Artwork box targets at one end of the expand animation, in dp. */
-internal data class ImmersiveTargets(
-    val heightDp: Float,
-    val horizontalPaddingDp: Float,
-    val topPaddingDp: Float,
-    val cornerRadiusDp: Float,
-    val borderAlpha: Float,
-)
-
-internal fun immersiveCardSide(widthDp: Float): Float = (widthDp - CARD_SIDE_MARGIN_DP).coerceIn(CARD_SIDE_MIN_DP, CARD_SIDE_MAX_DP)
-
-/** The square card of the player layout: the state the art collapses to. */
-internal fun collapsedTargets(
-    widthDp: Float,
-    heightDp: Float,
-): ImmersiveTargets {
-    val side = immersiveCardSide(widthDp)
-    return ImmersiveTargets(
-        heightDp = side,
-        horizontalPaddingDp = (widthDp - side) / 2f,
-        topPaddingDp = max((heightDp - side - COLLAPSED_CHROME_DP) / 2f, COLLAPSED_TOP_MIN_DP),
-        cornerRadiusDp = IMMERSIVE_CARD_RADIUS_DP,
-        borderAlpha = 1f,
-    )
-}
-
-/** Full width, from the top edge (under the hidden status bar), square corners, no border. About `H - nav - 296 dp` tall. */
-internal fun expandedTargets(
-    widthDp: Float,
-    heightDp: Float,
-    navigationBarDp: Float,
-): ImmersiveTargets =
-    ImmersiveTargets(
-        heightDp =
-            max(
-                max(heightDp - navigationBarDp - EXPANDED_CHROME_DP, EXPANDED_MIN_DP) + IMMERSIVE_ART_OVERLAP_DP,
-                immersiveCardSide(widthDp),
-            ),
-        horizontalPaddingDp = 0f,
-        topPaddingDp = 0f,
-        cornerRadiusDp = 0f,
-        borderAlpha = 0f,
-    )
-
-internal fun lerpTargets(
-    from: ImmersiveTargets,
-    to: ImmersiveTargets,
-    fraction: Float,
-): ImmersiveTargets =
-    ImmersiveTargets(
-        heightDp = lerpFloat(from.heightDp, to.heightDp, fraction),
-        horizontalPaddingDp = lerpFloat(from.horizontalPaddingDp, to.horizontalPaddingDp, fraction),
-        topPaddingDp = lerpFloat(from.topPaddingDp, to.topPaddingDp, fraction),
-        cornerRadiusDp = lerpFloat(from.cornerRadiusDp, to.cornerRadiusDp, fraction),
-        borderAlpha = lerpFloat(from.borderAlpha, to.borderAlpha, fraction),
-    )
-
 /**
  * How tall the expanded art is in this layout: it ends [IMMERSIVE_ART_OVERLAP_DP] below the top of the title, which
- * is measured. Before the title has been measured the recorded `H - nav - 296 dp` is used.
+ * is measured. Before the title has been measured the recorded `H - nav - 296 dp` is used. [minPx] is the bottom of the
+ * collapsed card: expanding never makes the art shorter than the card it grows from (spec 2.1 floor `max(..., cardSide)`).
  */
 internal fun expandedArtHeightPx(
     titleTopPx: Float,
     overlapPx: Float,
     fallbackPx: Float,
     maxPx: Float,
+    minPx: Float = 0f,
 ): Float {
     val measured = if (titleTopPx.isNaN() || titleTopPx <= 0f) fallbackPx else titleTopPx + overlapPx
-    return measured.coerceIn(0f, maxPx)
+    return measured.coerceAtLeast(minPx.coerceAtMost(maxPx)).coerceIn(0f, maxPx)
 }
 
 /** A rectangle in pixels. A plain class so the animation does not allocate geometry objects per frame. */

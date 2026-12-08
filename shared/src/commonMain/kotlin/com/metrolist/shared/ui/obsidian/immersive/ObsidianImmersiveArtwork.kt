@@ -17,7 +17,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -45,12 +48,17 @@ import androidx.compose.ui.unit.IntSize
 import com.metrolist.shared.ui.obsidian.transition.ObsidianArtworkTransition
 import com.metrolist.shared.ui.player.PlayerArtworkCrossfade
 import com.metrolist.shared.ui.player.PlayerBackgroundArtwork
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** Where the square card sits, in this layer's coordinates. Written by the card's layout callback, read while drawing. */
 internal class ImmersiveCardBounds {
     val rect = ImmersiveRect()
     var known = false
+        private set
+
+    /** The card's bottom edge, as state: the expanded art is never shorter than this (the card floor of spec 2.1). */
+    var bottomPx by mutableFloatStateOf(0f)
         private set
 
     fun update(
@@ -61,6 +69,7 @@ internal class ImmersiveCardBounds {
     ) {
         rect.set(left, top, right, bottom)
         known = right > left && bottom > top
+        if (abs(bottomPx - bottom) > 0.5f) bottomPx = bottom
     }
 }
 
@@ -111,6 +120,10 @@ internal fun Modifier.immersiveInteractions(
  * background (the Live Background mesh or the blurred art). The song-change transition runs on this box.
  *
  * The state is read in draw and layer blocks only, so an animation recomposes nothing.
+ *
+ * [transitionOn] is the full-bleed transition gate ([fullBleedTransitionRuns]), the same answer the swipe gate uses. When
+ * it is false (a video or animated cover on either side of a change, the style, motion off) the panes are drawn by
+ * Metrolist's own cover cross-fade and no session is ever mounted, so none can be aborted.
  */
 @Composable
 internal fun ObsidianImmersiveArtworkLayer(
@@ -121,6 +134,7 @@ internal fun ObsidianImmersiveArtworkLayer(
     card: ImmersiveCardBounds,
     artHeightPx: Float,
     cornerRadiusPx: Float,
+    transitionOn: Boolean,
 ) {
     val heightDp = with(LocalDensity.current) { artHeightPx.toDp() }
     Box(
@@ -132,19 +146,24 @@ internal fun ObsidianImmersiveArtworkLayer(
         val pane: @Composable (String?, Modifier) -> Unit = { url, modifier ->
             ImmersiveArtworkPane(url, modifier, immersive, card, cornerRadiusPx)
         }
-        ObsidianArtworkTransition(
-            tracker = source.tracker,
-            enabled = source.enabled,
-            uiState = source.uiState,
-            artworkUrl = thumbnailUrl,
-            artworkReady = source.artworkReady,
-            crossfade = crossfade,
-            positionFlow = source.positionFlow,
-            cover = pane,
-            metrolist = {
-                PlayerBackgroundArtwork(thumbnailUrl, crossfade) { url -> pane(url, Modifier.fillMaxSize()) }
-            },
-        )
+        val metrolist: @Composable () -> Unit = {
+            PlayerBackgroundArtwork(thumbnailUrl, crossfade) { url -> pane(url, Modifier.fillMaxSize()) }
+        }
+        if (transitionOn) {
+            ObsidianArtworkTransition(
+                tracker = source.tracker,
+                enabled = source.enabled,
+                uiState = source.uiState,
+                artworkUrl = thumbnailUrl,
+                artworkReady = source.artworkReady,
+                crossfade = crossfade,
+                positionFlow = source.positionFlow,
+                cover = pane,
+                metrolist = metrolist,
+            )
+        } else {
+            metrolist()
+        }
     }
 }
 

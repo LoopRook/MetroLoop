@@ -14,72 +14,6 @@ class ObsidianImmersiveGeometryTest {
     ) = assertEquals(expected, actual, 0.001f, message)
 
     @Test
-    fun theCardSideIsTheWidthMinus56ClampedTo320And500() {
-        near(355f, immersiveCardSide(411f))
-        near(320f, immersiveCardSide(360f))
-        near(320f, immersiveCardSide(300f))
-        near(500f, immersiveCardSide(600f))
-        near(500f, immersiveCardSide(1000f))
-        // Exactly at both ends of the clamp.
-        near(320f, immersiveCardSide(376f))
-        near(500f, immersiveCardSide(556f))
-    }
-
-    @Test
-    fun theCollapsedCardIsCentredWithA32DpRadius() {
-        val t = collapsedTargets(widthDp = 411f, heightDp = 891f)
-        near(355f, t.heightDp)
-        near(28f, t.horizontalPaddingDp)
-        near((891f - 355f - 312f) / 2f, t.topPaddingDp)
-        near(32f, t.cornerRadiusDp)
-        near(1f, t.borderAlpha)
-    }
-
-    @Test
-    fun theCollapsedTopPaddingNeverGoesBelow70() {
-        near(70f, collapsedTargets(411f, 700f).topPaddingDp)
-        near(70f, collapsedTargets(411f, 500f).topPaddingDp)
-    }
-
-    @Test
-    fun theExpandedArtIsFullWidthFromTheTopWithSquareCornersAndNoBorder() {
-        val t = expandedTargets(widthDp = 411f, heightDp = 891f, navigationBarDp = 0f)
-        near(0f, t.horizontalPaddingDp)
-        near(0f, t.topPaddingDp)
-        near(0f, t.cornerRadiusDp)
-        near(0f, t.borderAlpha)
-    }
-
-    @Test
-    fun theExpandedHeightIsAboutTheScreenMinusTheNavigationBarMinus296() {
-        for ((w, h, nav) in listOf(Triple(411f, 891f, 0f), Triple(411f, 891f, 48f), Triple(393f, 852f, 34f), Triple(360f, 800f, 24f))) {
-            val t = expandedTargets(w, h, nav)
-            near(h - nav - 296f, t.heightDp, "w=$w h=$h nav=$nav")
-        }
-    }
-
-    @Test
-    fun theExpandedHeightHasAFloorOfTheCardSideAndOf356() {
-        // 332 is subtracted, then 320 is the floor, then 36 is added: 356 at least, and never below the card.
-        near(356f, expandedTargets(411f, 500f, 0f).heightDp)
-        near(500f, expandedTargets(800f, 500f, 0f).heightDp)
-        assertTrue(expandedTargets(411f, 891f, 0f).heightDp >= collapsedTargets(411f, 891f).heightDp)
-    }
-
-    @Test
-    fun interpolationHitsBothEndsAndTheMiddle() {
-        val from = collapsedTargets(411f, 891f)
-        val to = expandedTargets(411f, 891f, 0f)
-        assertEquals(from, lerpTargets(from, to, 0f))
-        assertEquals(to, lerpTargets(from, to, 1f))
-        val mid = lerpTargets(from, to, 0.5f)
-        near((from.heightDp + to.heightDp) / 2f, mid.heightDp)
-        near(16f, mid.cornerRadiusDp)
-        near(0.5f, mid.borderAlpha)
-        near(14f, mid.horizontalPaddingDp)
-    }
-
-    @Test
     fun theFadeFollowsTheRecordedStops() {
         val expected = listOf(0f to 1f, 0.5f to 1f, 0.68f to 0.9f, 0.8f to 0.6f, 0.9f to 0.25f, 1f to 0f)
         for ((at, alpha) in expected) near(alpha, immersiveFadeAlpha(at), "at $at")
@@ -115,6 +49,20 @@ class ObsidianImmersiveGeometryTest {
         near(900f, expandedArtHeightPx(0f, 36f, 900f, 2000f))
         // Never taller than the player.
         near(2000f, expandedArtHeightPx(1990f, 36f, 900f, 2000f))
+    }
+
+    @Test
+    fun expandingNeverMakesTheArtShorterThanTheCardItGrowsFrom() {
+        // A short window: the title sits high, so the formula alone would give 300 px, below the card's bottom at 700 px.
+        near(700f, expandedArtHeightPx(titleTopPx = 264f, overlapPx = 36f, fallbackPx = 900f, maxPx = 2000f, minPx = 700f))
+        // The same floor applies to the fallback.
+        near(700f, expandedArtHeightPx(Float.NaN, 36f, 500f, 2000f, minPx = 700f))
+        // A taller formula is untouched.
+        near(1200f, expandedArtHeightPx(1164f, 36f, 900f, 2000f, minPx = 700f))
+        // The player height still wins over the floor.
+        near(600f, expandedArtHeightPx(100f, 36f, 900f, 600f, minPx = 700f))
+        // No floor measured yet.
+        near(300f, expandedArtHeightPx(264f, 36f, 900f, 2000f))
     }
 
     @Test

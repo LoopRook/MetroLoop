@@ -12,6 +12,7 @@ import com.metrolist.shared.ui.obsidian.transition.ArtworkDriver
 import com.metrolist.shared.ui.obsidian.transition.SwipeArtworkMode
 import com.metrolist.shared.ui.obsidian.transition.artworkTransitionEnabled
 import com.metrolist.shared.ui.obsidian.transition.artworkTransitionSlotAvailable
+import com.metrolist.shared.ui.obsidian.transition.incomingPaneWasShown
 import com.metrolist.shared.ui.obsidian.transition.restartOutgoingSlot
 import com.metrolist.shared.ui.obsidian.transition.selectArtworkDriver
 import com.metrolist.shared.ui.obsidian.transition.swipeArtworkMode
@@ -382,9 +383,138 @@ class FullBleedTransitionGateTest {
     @Test
     fun aSkipWhileTheIncomingArtIsStillLoadingKeepsThePaneThatWasOnScreenAsOutgoing() {
         // Running session: out 0, in 1. The incoming art has not arrived, so slot 1 was never shown with a picture.
-        assertEquals(0, restartOutgoingSlot(runningIncoming = 1, runningOutgoing = 0, shown = 0, incomingReady = false))
-        assertEquals(1, restartOutgoingSlot(runningIncoming = 1, runningOutgoing = 0, shown = 0, incomingReady = true))
-        assertEquals(1, restartOutgoingSlot(runningIncoming = 0, runningOutgoing = 1, shown = 1, incomingReady = false))
-        assertEquals(0, restartOutgoingSlot(runningIncoming = null, runningOutgoing = null, shown = 0, incomingReady = true))
+        assertEquals(0, restartOutgoingSlot(runningIncoming = 1, runningOutgoing = 0, shown = 0, incomingShown = false))
+        assertEquals(1, restartOutgoingSlot(runningIncoming = 1, runningOutgoing = 0, shown = 0, incomingShown = true))
+        assertEquals(1, restartOutgoingSlot(runningIncoming = 0, runningOutgoing = 1, shown = 1, incomingShown = false))
+        assertEquals(0, restartOutgoingSlot(runningIncoming = null, runningOutgoing = null, shown = 0, incomingShown = true))
     }
+
+    @Test
+    fun aPaneCountsAsShownOnlyAfterTheRevealEvenIfItsArtLoadedEarly() {
+        // A cached cover is ready at the change frame, but the reveal is at 1220 ms: before it the pane was never seen.
+        assertFalse(incomingPaneWasShown(wallMs = 50, incomingReady = true))
+        assertFalse(incomingPaneWasShown(wallMs = 1219, incomingReady = true))
+        assertTrue(incomingPaneWasShown(wallMs = 1220, incomingReady = true))
+        // After the reveal it still needs its art.
+        assertFalse(incomingPaneWasShown(wallMs = 1500, incomingReady = false))
+    }
+
+    @Test
+    fun theHoldReleasesEvenIfTheNewCoverNeverLoads() {
+        // Shown: the fade hold only.
+        assertEquals(VIDEO_COVER_FADE_HOLD_MS, videoCoverHoldDelayMs(displayedIsPlaying = true, msSinceChange = 0))
+        assertEquals(VIDEO_COVER_FADE_HOLD_MS, videoCoverHoldDelayMs(displayedIsPlaying = true, msSinceChange = 10_000))
+        // Never shown: bounded by the maximum wait plus the hold, however long it has already waited.
+        assertEquals(VIDEO_COVER_HOLD_MAX_WAIT_MS + VIDEO_COVER_FADE_HOLD_MS, videoCoverHoldDelayMs(false, 0))
+        assertEquals(VIDEO_COVER_FADE_HOLD_MS + 100, videoCoverHoldDelayMs(false, VIDEO_COVER_HOLD_MAX_WAIT_MS - 100))
+        assertEquals(VIDEO_COVER_FADE_HOLD_MS, videoCoverHoldDelayMs(false, 60_000))
+        // So a hold whose cover never loads is always released: elapsed after that delay, the next song is judged on its own.
+        val held = step(settled("a", video = true), "b", video = false)
+        assertTrue(held.involvesVideo)
+        assertFalse(step(held, "b", video = false, holdElapsed = true).involvesVideo)
+    }
+
+    // region the Immersive expanded layer is a full-bleed layer too (it is the owner's default path)
+
+    /** What PlayerScreen computes for the expanded layer: the same slot and the same run gate as the stock layer. */
+    private fun immersiveRuns(
+        change: VideoCoverChange,
+        displayedMoving: Boolean,
+        playingMoving: Boolean = change.songHasVideo,
+        enabled: Boolean = true,
+        transition: SongTransitionKind = SongTransitionKind.SKETCH_WAVE,
+    ): Boolean {
+        val moving =
+            movingCoverShown(
+                canvasThumbnailShown = false,
+                animatedCoverRendered = false,
+                displayedSongHasMovingCover = displayedMoving,
+                playingSongHasMovingCover = playingMoving,
+                changeInvolvesMovingCover = change.involvesVideo,
+            )
+        val open =
+            slot(
+                usesFullBleedArtwork = fullBleedLayerPresent(usesFullscreenThumbnail = false, immersiveCapable = true),
+                animatedCoverPresent = moving,
+                changeInvolvesVideoCover = change.involvesVideo,
+            )
+        return fullBleedTransitionRuns(transition, open, enabled)
+    }
+
+    @Test
+    fun theLayerPresenceIsEitherTheStockFullscreenLayerOrImmersive() {
+        assertFalse(fullBleedLayerPresent(usesFullscreenThumbnail = false, immersiveCapable = false))
+        assertTrue(fullBleedLayerPresent(usesFullscreenThumbnail = true, immersiveCapable = false))
+        assertTrue(fullBleedLayerPresent(usesFullscreenThumbnail = false, immersiveCapable = true))
+    }
+
+    @Test
+    fun immersiveStillToStillRunsTheTransition() {
+        val change = step(settled("a", video = false), "b", video = false)
+        assertTrue(immersiveRuns(change, displayedMoving = false))
+    }
+
+    @Test
+    fun immersiveStillToVideoNeverMountsASessionAndSoNeverAbortsOne() {
+        val change = step(settled("a", video = false), "b", video = true)
+        // The displayed song is still the still A at the first frame; the playing song is what closes it.
+        assertFalse(immersiveRuns(change, displayedMoving = false))
+        assertFalse(immersiveRuns(step(change, "b", video = true, holdElapsed = true), displayedMoving = true))
+    }
+
+    @Test
+    fun immersiveVideoToStillKeepsTheCoverFadeThenReopensBeforeTheNextChange() {
+        val change = step(settled("a", video = true), "b", video = false)
+        // Displayed is still the video A, then flips to the still B: closed both times.
+        assertFalse(immersiveRuns(change, displayedMoving = true))
+        assertFalse(immersiveRuns(change, displayedMoving = false))
+        // After the hold the layer is hosted again, in time for the next change.
+        val released = step(change, "b", video = false, holdElapsed = true)
+        assertTrue(immersiveRuns(released, displayedMoving = false))
+    }
+
+    @Test
+    fun immersiveVideoToVideoStaysOnMetrolistsFade() {
+        val change = step(settled("a", video = true), "b", video = true)
+        assertFalse(immersiveRuns(change, displayedMoving = true))
+    }
+
+    @Test
+    fun anAnimatedCoverNeverRunsASketchEvenWhenItIsNotACanvasThumbnail() {
+        // Apple animated cover: usesCanvasThumbnail is false, but it is a moving cover, so the slot is closed.
+        val steady = settled("a", video = true)
+        assertFalse(immersiveRuns(steady, displayedMoving = true))
+        assertFalse(immersiveRuns(steady, displayedMoving = false, playingMoving = true))
+    }
+
+    @Test
+    fun immersiveAndTheSwipeGateAgreeAcrossTheFourChangesAndEveryEnabledInput() {
+        val a = settled("a", video = false)
+        val v = settled("a", video = true)
+        val changes =
+            listOf(
+                step(a, "b", video = false),
+                step(a, "b", video = true),
+                step(v, "b", video = false),
+                step(v, "b", video = true),
+            )
+        for (change in changes) {
+            for (displayedMoving in listOf(true, false)) {
+                for (enabled in listOf(true, false)) {
+                    val runs = immersiveRuns(change, displayedMoving, enabled = enabled)
+                    val hosts =
+                        artworkTransitionHostsArtwork(
+                            compactSlot = false,
+                            fullBleedSlot = runs && enabled,
+                            hasArtwork = true,
+                            transitionEnabled = enabled,
+                        )
+                    // The layer only runs when the slide is also turned off, never the other way round.
+                    if (runs) assertTrue(hosts)
+                }
+            }
+        }
+    }
+
+    // endregion
 }

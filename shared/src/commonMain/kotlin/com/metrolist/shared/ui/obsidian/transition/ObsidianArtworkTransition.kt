@@ -66,6 +66,8 @@ import kotlin.time.TimeSource
  * @param metrolist Metrolist's own artwork.
  * @param onVisibleArtworkUrl the URL of the pane that is on screen now: it changes when the incoming art is
  * revealed, not when the session starts. The full-bleed layer uses it to keep the title colours on the visible art.
+ * @param active false draws [metrolist] whatever the style is (a caller whose artwork is covered by another transition
+ * instance, so only one of them runs per change). Switching it recreates the session state, which is empty at rest.
  * @param effectOnCover false: the Sketch Wave zoom and effect wrap both panes. true: the panes are not wrapped and each
  * [cover] reads [LocalSketchCoverLayer] to put the zoom and effect on the one layer it wants moved (the full-bleed layer
  * keeps its blurred continuation and top band still, spec 5.2).
@@ -84,8 +86,10 @@ internal fun ObsidianArtworkTransition(
     modifier: Modifier = Modifier.fillMaxSize(),
     onVisibleArtworkUrl: (String?) -> Unit = {},
     effectOnCover: Boolean = false,
+    active: Boolean = true,
 ) {
-    when (rememberObsidianStyle().transition) {
+    val style = rememberObsidianStyle().transition
+    when (if (active) style else SongTransitionKind.METROLIST) {
         SongTransitionKind.METROLIST, SongTransitionKind.NONE -> {
             metrolist()
         }
@@ -360,7 +364,7 @@ private class SketchWaveController(
         }
         // The art on screen becomes the outgoing pane of a fresh session.
         finishNow(keepSession = true)
-        val outSlot = restartOutgoingSlot(current?.inSlot, current?.outSlot, shown, incomingReady())
+        val outSlot = restartOutgoingSlot(current?.inSlot, current?.outSlot, shown, incomingPaneWasShown(elapsedMs, incomingReady()))
         val inSlot = 1 - outSlot
         setUrl(inSlot, latestUrl)
         session = SketchSession(outSlot, inSlot, direction, driver)
@@ -614,19 +618,28 @@ private fun GraphicsLayerScope.applySketchFrame(
 
 /**
  * The outgoing pane of a session that restarts on a skip. Normally the incoming pane of the session that was running,
- * since that is what is on screen. While its art has not arrived ([incomingReady] false) that pane was never shown with a
- * picture, so the pane that was really on screen stays the outgoing one and the sweep is not played over a blank cover.
+ * since that is what is on screen. Until the pane was actually shown ([incomingShown] false) the pane that was really on
+ * screen stays the outgoing one, so the sweep is not played over a blank or never seen cover.
  */
 internal fun restartOutgoingSlot(
     runningIncoming: Int?,
     runningOutgoing: Int?,
     shown: Int,
-    incomingReady: Boolean,
+    incomingShown: Boolean,
 ): Int =
     when {
         runningIncoming == null || runningOutgoing == null -> shown
-        incomingReady -> runningIncoming
+        incomingShown -> runningIncoming
         else -> runningOutgoing
     }
+
+/**
+ * The incoming pane is on screen from the reveal at [SKETCH_RETRACT_END_MS] on and only if its art has arrived. A display
+ * that flips early (a cached cover) does not make the pane seen: the timeline decides, not the artwork.
+ */
+internal fun incomingPaneWasShown(
+    wallMs: Int,
+    incomingReady: Boolean,
+): Boolean = wallMs >= SKETCH_RETRACT_END_MS && incomingReady
 
 // endregion

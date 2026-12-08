@@ -87,11 +87,9 @@ class ObsidianImmersiveStateTest {
     }
 
     @Test
-    fun theIdleTimerIs4SecondsAnd5InCanvasMode() {
-        assertEquals(4000L, autoExpandDelayMs(canvasMode = false))
-        assertEquals(5000L, autoExpandDelayMs(canvasMode = true))
+    fun theIdleTimerIs4Seconds() {
+        assertEquals(4000L, autoExpandDelayMs())
         assertEquals(AUTO_EXPAND_DELAY_MS, 4000L)
-        assertEquals(AUTO_EXPAND_DELAY_CANVAS_MS, 5000L)
     }
 
     private fun timer(
@@ -101,7 +99,8 @@ class ObsidianImmersiveStateTest {
         crossfading: Boolean = false,
         expanded: Boolean = false,
         immersive: Boolean = true,
-    ) = autoExpandTimerRuns(playerVisible, lyricsOpen, overlayOpen, crossfading, expanded, immersive)
+        movingCover: Boolean = false,
+    ) = autoExpandTimerRuns(playerVisible, lyricsOpen, overlayOpen, crossfading, expanded, immersive, movingCover)
 
     @Test
     fun theTimerRunsOnlyForAVisibleCollapsedPlayerWithNothingInTheWay() {
@@ -110,6 +109,7 @@ class ObsidianImmersiveStateTest {
         assertFalse(timer(lyricsOpen = true))
         assertFalse(timer(overlayOpen = true))
         assertFalse(timer(crossfading = true))
+        assertFalse(timer(movingCover = true))
         assertFalse(timer(expanded = true))
         assertFalse(timer(immersive = false))
     }
@@ -156,5 +156,45 @@ class ObsidianImmersiveStateTest {
         // The controls flag only matters in canvas mode.
         assertTrue(hide(artworkExpanded = true, controlsHidden = true))
         assertFalse(hide(controlsHidden = true))
+    }
+
+    @Test
+    fun aTapDuringThePauseDebounceWinsOverTheLateCollapse() {
+        // Scheduled with no taps, nothing happened, and the flag still differs from the target: apply.
+        assertTrue(shouldApplyPendingExpansion(target = false, current = true, tapsWhenScheduled = 3, tapsNow = 3))
+        // A tap came in while it waited: the late write is dropped, whichever way the tap went.
+        assertFalse(shouldApplyPendingExpansion(target = false, current = true, tapsWhenScheduled = 3, tapsNow = 4))
+        assertFalse(shouldApplyPendingExpansion(target = false, current = false, tapsWhenScheduled = 3, tapsNow = 4))
+        // Nothing to do when the flag already has the target value.
+        assertFalse(shouldApplyPendingExpansion(target = true, current = true, tapsWhenScheduled = 0, tapsNow = 0))
+    }
+
+    @Test
+    fun theMovingCoverPredicateIsTrueForAnyOneOfItsInputs() {
+        assertFalse(movingCoverShown(false, false, false, false, false))
+        assertTrue(movingCoverShown(true, false, false, false, false))
+        assertTrue(movingCoverShown(false, true, false, false, false))
+        assertTrue(movingCoverShown(false, false, true, false, false))
+        // The incoming song's cover counts at once, so a poster never flashes in front of it.
+        assertTrue(movingCoverShown(false, false, false, true, false))
+        assertTrue(movingCoverShown(false, false, false, false, true))
+    }
+
+    @Test
+    fun anAppleAnimatedCoverIsMovingEvenThoughItIsNotACanvasThumbnail() {
+        // The owner's case: animated covers on, the cover is Apple's, usesCanvasThumbnail is false.
+        val moving =
+            movingCoverShown(
+                canvasThumbnailShown = false,
+                animatedCoverRendered = true,
+                displayedSongHasMovingCover = true,
+                playingSongHasMovingCover = true,
+                changeInvolvesMovingCover = false,
+            )
+        assertTrue(moving)
+        // Playback never expands it, the idle timer never arms, and tapping is left to the animation.
+        assertNull(onPlayback(playing = true, canvasMode = moving))
+        assertNull(onPlayback(playing = false, canvasMode = moving))
+        assertFalse(timer(movingCover = moving))
     }
 }

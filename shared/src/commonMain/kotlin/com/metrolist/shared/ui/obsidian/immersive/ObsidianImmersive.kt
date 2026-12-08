@@ -43,6 +43,10 @@ internal class ObsidianImmersive {
     internal var interactions by mutableIntStateOf(0)
         private set
 
+    /** Taps only. Not state: it is read by the pending debounce, which a tap must beat. */
+    internal var taps = 0
+        private set
+
     /** 0 = card, 1 = full bleed. Read it in draw and layer blocks only. */
     val progress = Animatable(0f)
 
@@ -54,6 +58,7 @@ internal class ObsidianImmersive {
     /** A tap on the artwork. */
     fun onTap(lyricsOpen: Boolean) {
         artworkExpansionOnTap(expanded, lyricsOpen)?.let { expanded = it }
+        taps++
         interactions++
     }
 }
@@ -61,7 +66,8 @@ internal class ObsidianImmersive {
 /**
  * @param immersive the Immersive option is on and the layout is a portrait phone.
  * @param playerVisible the player sheet is settled open. A closed player collapses, so it expands again on the next open.
- * @param overlayOpen a dialog or the queue is open, which pauses the idle timer.
+ * @param movingCover an animated cover or canvas is showing, or about to ([movingCoverShown]): the art stays a card.
+ * @param overlayOpen a dialog, the queue or an editor is open, which pauses the idle timer.
  * @param crossfading a crossfade is running, which also pauses it.
  * @param songId the playing song and [queueIndex] its place in the queue: either changing is a track change.
  * @param motionEnabled false snaps instead of animating.
@@ -72,7 +78,7 @@ internal fun rememberObsidianImmersive(
     playerVisible: Boolean,
     playing: Boolean,
     buffering: Boolean,
-    canvasMode: Boolean,
+    movingCover: Boolean,
     lyricsOpen: Boolean,
     overlayOpen: Boolean,
     crossfading: Boolean,
@@ -86,15 +92,19 @@ internal fun rememberObsidianImmersive(
     val currentImmersive by rememberUpdatedState(immersive)
 
     // Playback and mode changes. A pause collapses after a debounce; this effect restarts, and so cancels it, on any change.
-    LaunchedEffect(immersive, playerVisible, playing, buffering, canvasMode, lyricsOpen) {
+    LaunchedEffect(immersive, playerVisible, playing, buffering, movingCover, lyricsOpen) {
         if (!playerVisible || !immersive) {
             state.expanded = false
             return@LaunchedEffect
         }
-        val target = resolveArtworkExpansionOnPlaybackChange(playing, buffering, immersive, canvasMode, lyricsOpen) ?: return@LaunchedEffect
+        val target =
+            resolveArtworkExpansionOnPlaybackChange(playing, buffering, immersive, movingCover, lyricsOpen)
+                ?: return@LaunchedEffect
         if (target == state.expanded) return@LaunchedEffect
+        val tapsWhenScheduled = state.taps
         delay(artworkExpansionDelayMs(target, immersive))
-        state.expanded = target
+        // A tap during the debounce has already decided: the late write must not undo it.
+        if (shouldApplyPendingExpansion(target, state.expanded, tapsWhenScheduled, state.taps)) state.expanded = target
     }
     // Every new song starts from "expanded if it plays".
     LaunchedEffect(songId, queueIndex) {
@@ -103,20 +113,20 @@ internal fun rememberObsidianImmersive(
         }
     }
     // Idle timer: restarts on interaction, song change and any change of its conditions.
-    val timerRuns = autoExpandTimerRuns(playerVisible, lyricsOpen, overlayOpen, crossfading, state.expanded, immersive)
+    val timerRuns = autoExpandTimerRuns(playerVisible, lyricsOpen, overlayOpen, crossfading, state.expanded, immersive, movingCover)
     LaunchedEffect(timerRuns, state.interactions, songId, queueIndex) {
         if (timerRuns) {
-            delay(autoExpandDelayMs(canvasMode))
+            delay(autoExpandDelayMs())
             state.expanded = true
         }
     }
     // Geometry: lyrics and canvas mode override the flag.
-    val geometryExpanded = state.expanded && immersive && !lyricsOpen && !canvasMode
+    val geometryExpanded = state.expanded && immersive && !lyricsOpen && !movingCover
     LaunchedEffect(geometryExpanded, motionEnabled) {
         val target = if (geometryExpanded) 1f else 0f
         if (!motionEnabled) {
             state.progress.snapTo(target)
-        } else if (lyricsOpen || canvasMode) {
+        } else if (lyricsOpen || movingCover) {
             state.progress.animateTo(target, tween(LYRICS_TWEEN_MS, easing = FastOutSlowInEasing))
         } else {
             state.progress.animateTo(target, spring(dampingRatio = EXPAND_DAMPING, stiffness = EXPAND_STIFFNESS))

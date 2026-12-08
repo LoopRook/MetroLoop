@@ -142,6 +142,33 @@ internal data class VideoCoverChange(
 /** Metrolist's cover cross-fade is 500 ms; the hold outlasts it so the host never mounts in the middle of it. */
 internal const val VIDEO_COVER_FADE_HOLD_MS = 650L
 
+/** The most the hold waits for the new cover to be shown: a cover that never loads must not close the slot for good. */
+internal const val VIDEO_COVER_HOLD_MAX_WAIT_MS = 2500L
+
+/**
+ * How long until the hold of a video to still change is released. Once the player shows the playing song it is
+ * [VIDEO_COVER_FADE_HOLD_MS]; until then it waits at most [VIDEO_COVER_HOLD_MAX_WAIT_MS] from the change, then the same
+ * hold, so a cover that never loads still releases.
+ */
+internal fun videoCoverHoldDelayMs(
+    displayedIsPlaying: Boolean,
+    msSinceChange: Long,
+): Long =
+    if (displayedIsPlaying) {
+        VIDEO_COVER_FADE_HOLD_MS
+    } else {
+        (VIDEO_COVER_HOLD_MAX_WAIT_MS - msSinceChange).coerceAtLeast(0L) + VIDEO_COVER_FADE_HOLD_MS
+    }
+
+/**
+ * Whether the full-bleed layer (Metrolist's FULLSCREEN style, or Immersive's expanded art) is the artwork layer at all.
+ * Both run the same song-change rules, so the slot and the video/still rules are decided once for either.
+ */
+internal fun fullBleedLayerPresent(
+    usesFullscreenThumbnail: Boolean,
+    immersiveCapable: Boolean,
+): Boolean = usesFullscreenThumbnail || immersiveCapable
+
 /**
  * The next [VideoCoverChange] for the playing song [songKey] whose cover has video when [hasVideo]. A change of song
  * involves video when the outgoing or the incoming song has it. The result stays set until the song on screen is the

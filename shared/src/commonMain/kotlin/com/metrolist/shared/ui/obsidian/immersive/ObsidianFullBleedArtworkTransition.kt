@@ -19,6 +19,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.unit.IntSize
@@ -32,6 +33,8 @@ import com.metrolist.shared.ui.player.rememberFullscreenArtworkBitmap
 import com.metrolist.shared.viewmodels.PlayerViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlin.time.TimeSource
 
 /** What the player hands the full-bleed layer so the song-change transition can run on it. */
 internal class FullBleedTransitionSource(
@@ -45,7 +48,9 @@ internal class FullBleedTransitionSource(
 /**
  * The cover for [url] at [size], kept once loaded. The player's prepared artwork switches to the next track at the start
  * of a change, which would make the outgoing pane reload its cover and blink; a pane holds what it has until its URL or
- * the size it is drawn at changes, so a stale resolution is never kept. The held bitmap is state, written from an effect.
+ * the size it is drawn at changes. The held bitmap is state, written from an effect. [rememberFullscreenArtworkBitmap]
+ * itself keeps the previous bitmap for the same URL until a request at the new size lands, so a size change can still
+ * show the old resolution for a moment.
  */
 @Composable
 internal fun rememberHeldArtworkBitmap(
@@ -141,13 +146,18 @@ internal fun rememberVideoCoverChange(
 ): Boolean {
     val previous = remember { VideoCoverChangeHolder() }
     var elapsedGeneration by remember { mutableIntStateOf(-1) }
+    val displayed by rememberUpdatedState(displayedIsPlaying)
     // Pure in the previous result, which only advances after a composition has been applied.
     val state = nextVideoCoverChange(previous.value, songKey, hasVideo, holdElapsed = elapsedGeneration == previous.value.generation)
     SideEffect { previous.value = state }
-    LaunchedEffect(state.generation, state.involvesVideo, hasVideo, displayedIsPlaying) {
-        if (state.involvesVideo && !hasVideo && displayedIsPlaying) {
-            delay(VIDEO_COVER_FADE_HOLD_MS)
-            elapsedGeneration = state.generation
+    LaunchedEffect(state.generation, state.involvesVideo, hasVideo) {
+        if (state.involvesVideo && !hasVideo) {
+            val changedAt = TimeSource.Monotonic.markNow()
+            // Restarts when the player starts or stops showing the playing song; a cover that never loads still releases.
+            snapshotFlow { displayed }.collectLatest { shown ->
+                delay(videoCoverHoldDelayMs(shown, changedAt.elapsedNow().inWholeMilliseconds))
+                elapsedGeneration = state.generation
+            }
         }
     }
     return state.involvesVideo

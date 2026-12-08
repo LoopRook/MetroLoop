@@ -198,6 +198,7 @@ class AndroidPlayerPlatform(
         hideSystemBars: Boolean,
         lockLandscape: Boolean,
         lightStatusBars: Boolean?,
+        hideStatusBars: Boolean,
     ) {
         val isTv = LocalIsTv.current
         val hostView = LocalView.current
@@ -216,17 +217,22 @@ class AndroidPlayerPlatform(
                 if (!isTv) activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             }
         }
-        DisposableEffect(hostView, hideSystemBars) {
+        DisposableEffect(hostView, hideSystemBars, hideStatusBars) {
             val window = activity?.window ?: return@DisposableEffect onDispose {}
             val insetsController = WindowCompat.getInsetsController(window, hostView)
             if (hideSystemBars) {
                 insetsController.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                 insetsController.hide(WindowInsetsCompat.Type.systemBars())
+            } else if (hideStatusBars) {
+                // MetroLoop: T14b Immersive hides the status bar only; the navigation bar stays.
+                insetsController.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                insetsController.show(WindowInsetsCompat.Type.navigationBars())
+                insetsController.hide(WindowInsetsCompat.Type.statusBars())
             } else {
                 insetsController.show(WindowInsetsCompat.Type.systemBars())
             }
             onDispose {
-                if (hideSystemBars) insetsController.show(WindowInsetsCompat.Type.systemBars())
+                if (hideSystemBars || hideStatusBars) insetsController.show(WindowInsetsCompat.Type.systemBars())
             }
         }
     }

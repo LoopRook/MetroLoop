@@ -71,6 +71,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
@@ -265,10 +266,12 @@ import com.metrolist.shared.ui.obsidian.immersive.ImmersiveCardBounds // MetroLo
 import com.metrolist.shared.ui.obsidian.immersive.ObsidianImmersiveArtworkLayer // MetroLoop: T14 Immersive Player Mode
 import com.metrolist.shared.ui.obsidian.immersive.artworkTransitionHostsArtwork // MetroLoop: T14 Immersive Player Mode
 import com.metrolist.shared.ui.obsidian.immersive.expandedArtHeightPx // MetroLoop: T14 Immersive Player Mode
+import com.metrolist.shared.ui.obsidian.immersive.fullBleedLayerPresent // MetroLoop: T14 Immersive Player Mode
 import com.metrolist.shared.ui.obsidian.immersive.fullBleedTransitionRuns // MetroLoop: T14 Immersive Player Mode
 import com.metrolist.shared.ui.obsidian.immersive.fullBleedTransitionSlotAvailable // MetroLoop: T14 Immersive Player Mode
 import com.metrolist.shared.ui.obsidian.immersive.immersiveCardBounds // MetroLoop: T14 Immersive Player Mode
 import com.metrolist.shared.ui.obsidian.immersive.immersiveInteractions // MetroLoop: T14 Immersive Player Mode
+import com.metrolist.shared.ui.obsidian.immersive.movingCoverShown // MetroLoop: T14 Immersive Player Mode
 import com.metrolist.shared.ui.obsidian.immersive.rememberObsidianImmersive // MetroLoop: T14 Immersive Player Mode
 import com.metrolist.shared.ui.obsidian.immersive.rememberVideoCoverChange // MetroLoop: T14 Immersive Player Mode
 import com.metrolist.shared.ui.obsidian.immersive.shouldHideStatusBar // MetroLoop: T14 Immersive Player Mode
@@ -1113,6 +1116,37 @@ fun PlayerScreen(
         }
     val animatedCoverReady = renderAnimatedCover && (currentCanvasLayer?.key in canvasLayers.ready || canvasLayers.isVisible)
     val usesCanvasThumbnail = canRenderCanvasThumbnail && (animatedCoverReady || canvasLayers.hasPresented(currentCanvasLayer))
+    // MetroLoop: T14b one remembered "moving cover" predicate (an Apple animated cover, a canvas, on the song on screen, the
+    // playing song, or either side of a change that is still cross-fading). It feeds the expand state machine, the idle timer,
+    // the top bar, the transition slot and the artwork layer, so they cannot disagree about it.
+    val playingCanvasLayer =
+        remember(
+            uiState.currentSong,
+            platform,
+            canvasLayers.failed,
+            artworkAllowedOnNetwork,
+            Settings.shared.isCanvasEnabled,
+            Settings.shared.enableAnimatedCovers,
+            Settings.shared.canvasContentOrder,
+            Settings.shared.canvasEnabledSources,
+            Settings.shared.musicVideoPlaybackEnabled,
+            Settings.shared.animatedCoverResolution,
+            prefersTallCover,
+        ) { if (artworkAllowedOnNetwork) canvasLayers.select(uiState.currentSong, platform, preferTall = prefersTallCover) else null }
+    val playingSongHasMovingCover = playingCanvasLayer != null
+    val changeInvolvesMovingCover =
+        rememberVideoCoverChange(uiState.currentSong?.id, playingSongHasMovingCover, displaysPlayingSong)
+    val movingCover =
+        movingCoverShown(
+            canvasThumbnailShown = usesCanvasThumbnail,
+            animatedCoverRendered = renderAnimatedCover && isArtworkCover,
+            displayedSongHasMovingCover = currentCanvasLayer != null,
+            playingSongHasMovingCover = playingSongHasMovingCover,
+            changeInvolvesMovingCover = changeInvolvesMovingCover,
+        )
+    // The queue sheet and the crossfade are only known further down; they are handed up through state.
+    var immersiveQueueOpen by remember { mutableStateOf(false) }
+    var immersiveCrossfading by remember { mutableStateOf(false) }
     // MetroLoop: T14b Immersive Player Mode: the expand state, and the status bar rule that follows it.
     val immersive =
         rememberObsidianImmersive(
@@ -1120,32 +1154,38 @@ fun PlayerScreen(
             playerVisible = playerContentState.isActive,
             playing = uiState.isPlaying,
             buffering = isPlaybackLoading,
-            canvasMode = usesCanvasThumbnail,
+            movingCover = movingCover,
             lyricsOpen = uiState.isLyricsVisible,
-            overlayOpen = showPlayerMenu || showSleepTimerDialog || showLyricsMenu || showSongDetails || showDeviceConnectSheet,
-            crossfading = false,
+            overlayOpen =
+                showPlayerMenu || showSleepTimerDialog || showLyricsMenu || showSongDetails || showDeviceConnectSheet ||
+                    showLyricsOffsetEditor || immersiveQueueOpen,
+            crossfading = immersiveCrossfading,
             songId = uiState.currentSong?.id,
             queueIndex = uiState.currentQueueIndex,
             motionEnabled = obsidianStyle.transition != SongTransitionKind.NONE,
         )
     val immersiveCard = remember { ImmersiveCardBounds() }
     val immersiveLayerVisible by remember(immersive) { derivedStateOf { immersive.progress.value > 0.001f } }
-    val immersiveHidesTopBar = immersiveCapable && immersive.expanded && !usesCanvasThumbnail
+    val immersiveHidesTopBar = immersiveCapable && immersive.expanded && !movingCover
     val immersiveHidesStatusBar =
         shouldHideStatusBar(
-            canvasMode = usesCanvasThumbnail,
+            canvasMode = movingCover,
             controlsHidden = false,
             derivedExpanded = false,
             artworkExpanded = immersive.expanded,
             lyricsOpen = uiState.isLyricsVisible,
             immersivePref = immersiveCapable,
         )
+    // MetroLoop: T14b with Immersive on, its rule decides (the Obsidian option wins over Metrolist's immersivePlayer): the status
+    // bar alone hides while the art is expanded, and never while the lyrics are open. Fullscreen and expanded lyrics keep both.
     val shouldHideSystemBars =
         !isInPipMode &&
             (
                 (isFullscreen && isPlayerContentVisible) ||
-                    (bottomSheetState.isExpanded && (isImmersive || uiState.isLyricsExpanded || immersiveHidesStatusBar))
+                    (bottomSheetState.isExpanded && (uiState.isLyricsExpanded || (isImmersive && !immersiveCapable)))
             )
+    val shouldHideStatusBarOnly =
+        !isInPipMode && !shouldHideSystemBars && immersiveCapable && bottomSheetState.isExpanded && immersiveHidesStatusBar
     LaunchedEffect(currentSong?.id, uiState.nextCanvasSongId, uiState.previousCanvasSongId) {
         canvasLayers.failed =
             canvasLayers.failed
@@ -1253,6 +1293,7 @@ fun PlayerScreen(
     )
     platform.PlayerWindowEffects(
         hideSystemBars = shouldHideSystemBars,
+        hideStatusBars = shouldHideStatusBarOnly, // MetroLoop: T14b
         lockLandscape =
             !isTv && isFullscreen && !bottomSheetState.isCollapsed && !bottomSheetState.isDismissed && !isInPipMode,
         lightStatusBars = (textBackgroundColor.luminance() < 0.5f).takeIf { playerContentState.isVisible },
@@ -1537,23 +1578,24 @@ fun PlayerScreen(
             // MetroLoop: remembers whether a track change came from an artwork swipe.
             val artworkChangeTracker = remember { ArtworkChangeTracker() }
             val artworkTransitionOn = artworkTransitionEnabled(contentActive, uiState.isLyricsVisible)
-            // MetroLoop: T14a video or animated cover on the playing, incoming or outgoing song keeps Metrolist's cover fade.
-            val playingSongHasVideoCover =
-                artworkAllowedOnNetwork &&
-                    canvasLayers.select(uiState.currentSong, platform, preferTall = prefersTallCover) != null
-            val changeInvolvesVideoCover =
-                rememberVideoCoverChange(uiState.currentSong?.id, playingSongHasVideoCover, displaysPlayingSong)
+            // MetroLoop: the queue sheet and the crossfade, handed up to the Immersive idle timer.
+            SideEffect {
+                immersiveQueueOpen = queueCoversPlayer
+                immersiveCrossfading = artworkCrossfade.nextArtworkUrl != null
+            }
+            // MetroLoop: T14a/T14b video or animated cover on the playing, incoming or outgoing song keeps Metrolist's cover fade,
+            // for the stock FULLSCREEN layer and for Immersive's expanded art alike.
             val fullBleedTransitionSlot =
                 fullBleedTransitionSlotAvailable(
-                    usesFullBleedArtwork = usesFullscreenThumbnail,
+                    usesFullBleedArtwork = fullBleedLayerPresent(usesFullscreenThumbnail, immersiveCapable),
                     hasArtwork = currentSong?.displayThumbnail != null,
                     isLandscape = useLandscapeLayout,
                     lyricsVisible = uiState.isLyricsVisible,
                     showVideoSurface = showVideoSurface,
-                    animatedCoverPresent = renderAnimatedCover && isArtworkCover,
+                    animatedCoverPresent = movingCover,
                     usesCanvasThumbnail = usesCanvasThumbnail,
                     canvasTall = currentCanvasLayer?.tall == true,
-                    changeInvolvesVideoCover = changeInvolvesVideoCover,
+                    changeInvolvesVideoCover = changeInvolvesMovingCover,
                 )
             // Metrolist style and motion off keep the stock path, so only Classic and Sketch Wave wrap the layer. The swipe
             // gate below gets the same enabled input, so the render branch and the slide cannot disagree.
@@ -1695,8 +1737,9 @@ fun PlayerScreen(
                                 }
                             }
                             // MetroLoop: T14b the expanded artwork of Immersive Player Mode, above the background and behind the controls.
+                            // A moving cover on screen is never covered by a poster: the layer only draws a still song's cover.
                             if (immersiveCapable && immersiveLayerVisible && currentSong?.displayThumbnail != null && !showVideoSurface &&
-                                !usesCanvasThumbnail
+                                currentCanvasLayer == null
                             ) {
                                 val density = LocalDensity.current
                                 ObsidianImmersiveArtworkLayer(
@@ -1720,8 +1763,10 @@ fun PlayerScreen(
                                                 playerRootHeightPx -
                                                     with(density) { (navigationBarBottomPadding + 296.dp).toPx() },
                                             maxPx = playerRootHeightPx,
+                                            minPx = immersiveCard.bottomPx,
                                         ),
                                     cornerRadiusPx = with(density) { IMMERSIVE_CARD_RADIUS_DP.dp.toPx() },
+                                    transitionOn = fullBleedTransitionOn,
                                 )
                             }
                             if (!uiState.isLyricsVisible) {
@@ -2000,6 +2045,11 @@ fun PlayerScreen(
                                     portraitScroll.scrollTo(snapshotFlow { portraitScroll.maxValue }.first { it > 0 })
                                 }
                             }
+                            // MetroLoop: T14b with Immersive the hidden status bar keeps the room it had, so the deck does not jump.
+                            var statusBarPeak by remember { mutableStateOf(0.dp) }
+                            LaunchedEffect(statusBarTopPadding) {
+                                if (statusBarTopPadding > statusBarPeak) statusBarPeak = statusBarTopPadding
+                            }
                             Column(
                                 modifier =
                                     Modifier
@@ -2014,8 +2064,13 @@ fun PlayerScreen(
                                             } else {
                                                 Modifier.fillMaxHeight()
                                             },
-                                        ).windowInsetsPadding(WindowInsets.safeDrawing)
-                                        .windowInsetsPadding(
+                                        ).windowInsetsPadding(
+                                            if (immersiveCapable) {
+                                                WindowInsets.safeDrawing.union(WindowInsets(top = statusBarPeak))
+                                            } else {
+                                                WindowInsets.safeDrawing
+                                            },
+                                        ).windowInsetsPadding(
                                             WindowInsets.mandatorySystemGestures.only(WindowInsetsSides.Bottom),
                                         ).padding(horizontal = 24.dp)
                                         .padding(top = 4.dp),
@@ -2509,7 +2564,7 @@ fun PlayerScreen(
                                                 // MetroLoop: Classic / Sketch Wave replace the pane slide, but only where they draw the artwork.
                                                 // The same slot predicate decides the render branch below, so the two cannot drift.
                                                 // MetroLoop: T14b
-                                                val immersiveTapEnabled = immersiveCapable && obsidianPortrait && !usesCanvasThumbnail
+                                                val immersiveTapEnabled = immersiveCapable && obsidianPortrait && !movingCover
                                                 val artworkTransitionSlot =
                                                     artworkTransitionSlotAvailable(
                                                         showVideoSurface = showVideoSurface,
@@ -2520,7 +2575,10 @@ fun PlayerScreen(
                                                             isVideoModeActive &&
                                                                 videoPlaybackResource?.hasVideo == true &&
                                                                 bottomSheetState.isCollapsed,
-                                                    )
+                                                    ) && !(immersiveCapable && movingCover) // MetroLoop: T14b no sketch on a moving cover
+                                                val immersiveFillsSlot = immersiveCapable && immersiveLayerVisible && !showActiveLyrics
+                                                val artworkBoxFillsSlot =
+                                                    usesCanvasThumbnail || usesFullscreenThumbnail || immersiveFillsSlot
                                                 val artworkSwipeMode =
                                                     swipeArtworkMode(
                                                         swipeEnabled = artworkSwipeEnabled,
@@ -2568,9 +2626,12 @@ fun PlayerScreen(
                                                                         maxOf(minActiveLyricsHeight, measuredHeight + 16.dp),
                                                                     )
                                                                 } else {
+                                                                    // MetroLoop: T14b the expanded art is tappable, seekable and swipeable over
+                                                                    // its whole area, so the box fills the slot while it is expanded. The card stays
+                                                                    // centred where it was. With lyrics shown on the player the box stays card-sized.
                                                                     Modifier.weight(
                                                                         1f,
-                                                                        fill = usesCanvasThumbnail || usesFullscreenThumbnail,
+                                                                        fill = artworkBoxFillsSlot,
                                                                     )
                                                                 },
                                                             ).graphicsLayer {
@@ -2674,6 +2735,8 @@ fun PlayerScreen(
                                                                 ObsidianArtworkTransition(
                                                                     tracker = artworkChangeTracker,
                                                                     enabled = artworkTransitionOn, // MetroLoop: shared with the swipe gate
+                                                                    // MetroLoop: T14b the expanded layer runs the one transition while the art is out.
+                                                                    active = !(immersiveCapable && immersiveLayerVisible),
                                                                     uiState = uiState,
                                                                     artworkUrl = currentSong.displayThumbnail,
                                                                     artworkReady = displaysPlayingSong && replacementArtworkReady,
