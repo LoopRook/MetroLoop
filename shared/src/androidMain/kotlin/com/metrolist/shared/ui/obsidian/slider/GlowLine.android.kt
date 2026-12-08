@@ -40,7 +40,8 @@ private class AndroidGlowPainter : GlowPainter {
             style = Paint.Style.FILL
         }
 
-    // Radii come from a few animated values, so the cache stays tiny; it is dropped if it ever grows.
+    // One drag spring sweeps the outer pass radius over about 50 whole pixels (12..24 px blur, x2.5), so the cap sits
+    // well above that and the cache is not cleared mid-spring. The cap only guards against unbounded growth.
     private fun filterFor(radiusPx: Int): BlurMaskFilter {
         if (filters.size > MAX_CACHED_FILTERS) filters.clear()
         return filters.getOrPut(radiusPx) { BlurMaskFilter(radiusPx.toFloat(), BlurMaskFilter.Blur.NORMAL) }
@@ -78,6 +79,6 @@ private class AndroidGlowPainter : GlowPainter {
     }
 
     private companion object {
-        const val MAX_CACHED_FILTERS = 32
+        const val MAX_CACHED_FILTERS = 128
     }
 }

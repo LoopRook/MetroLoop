@@ -250,6 +250,7 @@ import com.metrolist.shared.ui.playback.PlaybackController
 import com.metrolist.shared.ui.playback.PlaybackControllerPlayerSession
 import com.metrolist.shared.ui.playback.PlaybackUiState
 import com.metrolist.shared.ui.player.LocalPlayerPlatform
+import com.metrolist.shared.ui.player.LocalPlayerPlatformOrNull // MetroLoop: T12
 import com.metrolist.shared.ui.player.PlayerScreen
 import com.metrolist.shared.ui.player.collectWhilePlayerActive
 import com.metrolist.shared.ui.screens.AboutScreen
@@ -2118,6 +2119,7 @@ fun MobileApp(
                         LocalContentObscured provides false,
                         LocalPlayerSession provides playerSession,
                         LocalPlayerPlatform provides playerPlatform,
+                        LocalPlayerPlatformOrNull provides playerPlatform, // MetroLoop: T12
                     ) {
                         BottomSheet(
                             state = sheetState,

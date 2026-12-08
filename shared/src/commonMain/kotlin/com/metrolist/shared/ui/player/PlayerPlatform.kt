@@ -173,6 +173,9 @@ interface PlayerPlatform {
 
 val LocalPlayerPlatform = staticCompositionLocalOf<PlayerPlatform> { error("No PlayerPlatform provided") }
 
+// MetroLoop: T12 the same platform, but null where none is provided, so optional readers (the mix marker) never crash.
+val LocalPlayerPlatformOrNull = staticCompositionLocalOf<PlayerPlatform?> { null }
+
 @Composable
 internal fun AnimatedCoverVideo(
     url: String,

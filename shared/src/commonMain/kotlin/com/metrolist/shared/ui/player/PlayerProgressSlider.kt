@@ -37,6 +37,7 @@ import com.metrolist.shared.generated.resources.cd_playback_position
 import com.metrolist.shared.generated.resources.live
 import com.metrolist.shared.generated.resources.playback_position_time
 import com.metrolist.shared.playback.PendingSeekPosition
+import com.metrolist.shared.playback.automix.NoPlannedMixWindow // MetroLoop: H10
 import com.metrolist.shared.playback.interpolatePlaybackPosition
 import com.metrolist.shared.settings.ProgressBarStyle // MetroLoop: H10 Obsidian progress style
 import com.metrolist.shared.ui.components.LiveBadge
@@ -269,6 +270,8 @@ private fun rememberObsidianMixWindow(
     songId: String?,
     duration: Long,
 ): ClosedFloatingPointRange<Float>? {
-    val window by LocalPlayerPlatform.current.plannedMixWindow.collectWhilePlayerActive()
+    // No platform in this composition means no marker, not a crash.
+    val source = LocalPlayerPlatformOrNull.current?.plannedMixWindow ?: NoPlannedMixWindow
+    val window by source.collectWhilePlayerActive()
     return remember(window, songId, duration) { obsidianMixWindowFractions(window, songId, duration) }
 }

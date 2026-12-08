@@ -140,10 +140,7 @@ internal class AndroidQueueTransitions(
                         queue.repeatMode.value,
                         queue.playlistPage?.hasMore == true,
                     )?.let(songs::getOrNull)
-                        ?: run {
-                            plannedMixWindowState.value = null // MetroLoop: T12 nothing follows, so nothing is mixed
-                            return@collect
-                        }
+                        ?: return@collect
                 val current = player.currentSong.value
                 val isGapless =
                     Settings.shared.crossfadeGapless && songsShareAlbum(current, next)
@@ -155,14 +152,6 @@ internal class AndroidQueueTransitions(
                         configuredDurationMs = (Settings.shared.crossfadeDuration * 1_000f).toLong().coerceAtLeast(1_000L),
                         outgoingDurationMs = duration,
                         incomingDurationMs = next.duration?.times(1_000L) ?: duration,
-                    )
-                // MetroLoop: T12 the marker follows the same rules that decide whether a crossfade happens.
-                val crossfadeWillRun = !sleepTimer.isStopAfterCurrentSong && queue.repeatMode.value != Player.REPEAT_MODE_ONE
-                plannedMixWindowState.value =
-                    plainCrossfadeMixWindow(
-                        trackId = current?.id,
-                        durationMs = duration,
-                        crossfadeDurationMs = if (crossfadeWillRun) crossfadeDurationMs else 0L,
                     )
                 if (
                     shouldStartAndroidCrossfade(
@@ -180,6 +169,24 @@ internal class AndroidQueueTransitions(
                     startAndroidCrossfade()
                 }
             }
+        }
+
+        // MetroLoop: T12 the mix window follows every input of the crossfade decision, not only position ticks,
+        // so toggling crossfade, changing its length, the repeat mode or the queue also updates a paused player.
+        scope.launch {
+            combine(
+                listOf(
+                    player.duration,
+                    player.currentSong,
+                    player.songQueue,
+                    player.currentMediaItemIndex,
+                    queue.repeatMode,
+                    sleepTimer.state.map { it.stopAfterCurrentSong },
+                    snapshotFlow {
+                        Triple(Settings.shared.crossfadeEnabled, Settings.shared.crossfadeDuration, Settings.shared.crossfadeGapless)
+                    },
+                ),
+            ) { }.collect { updatePlannedMixWindow(sleepTimer) }
         }
 
         scope.launch {
@@ -256,6 +263,31 @@ internal class AndroidQueueTransitions(
                     withContext(Dispatchers.IO) { DirectPlaybackCache.complete(resource) }
                 }
         }
+    }
+
+    // MetroLoop: T12 the marker follows the same rules that decide whether a crossfade happens.
+    private fun updatePlannedMixWindow(sleepTimer: SleepTimerController) {
+        val songs = player.songQueue.value
+        val duration = player.duration.value
+        val current = player.currentSong.value
+        val repeatMode = queue.repeatMode.value
+        val next =
+            nextQueuedIndex(songs.size, player.currentMediaItemIndex.value, repeatMode, queue.playlistPage?.hasMore == true)
+                ?.let(songs::getOrNull)
+        if (next == null || current == null || sleepTimer.isStopAfterCurrentSong || repeatMode == Player.REPEAT_MODE_ONE) {
+            plannedMixWindowState.value = null
+            return
+        }
+        val crossfadeDurationMs =
+            playbackCrossfadeDurationMs(
+                enabled = Settings.shared.crossfadeEnabled,
+                preserveSameAlbumGapless = Settings.shared.crossfadeGapless,
+                sameAlbum = Settings.shared.crossfadeGapless && songsShareAlbum(current, next),
+                configuredDurationMs = (Settings.shared.crossfadeDuration * 1_000f).toLong().coerceAtLeast(1_000L),
+                outgoingDurationMs = duration,
+                incomingDurationMs = next.duration?.times(1_000L) ?: duration,
+            )
+        plannedMixWindowState.value = plainCrossfadeMixWindow(current.id, duration, crossfadeDurationMs)
     }
 
     fun scheduleNextTrackPreload(trigger: NextTrackPreloadTrigger) {
