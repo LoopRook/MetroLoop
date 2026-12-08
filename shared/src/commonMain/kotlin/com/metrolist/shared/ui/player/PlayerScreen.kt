@@ -113,6 +113,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale // MetroLoop: H5 title motion gate
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
@@ -269,7 +270,10 @@ import com.metrolist.shared.ui.obsidian.layout.obsidianTitleTextStyle // MetroLo
 import com.metrolist.shared.ui.obsidian.layout.planObsidianActions // MetroLoop: Obsidian layout
 import com.metrolist.shared.ui.obsidian.layout.planObsidianTitleActions // MetroLoop: Obsidian layout
 import com.metrolist.shared.ui.obsidian.layout.useObsidianPortraitLayout // MetroLoop: Obsidian layout
+import com.metrolist.shared.ui.obsidian.motion.obsidianBlurIn // MetroLoop: H5 title blur-in
+import com.metrolist.shared.ui.obsidian.motionEnabled // MetroLoop: H5 title motion gate
 import com.metrolist.shared.ui.obsidian.rememberObsidianStyle // MetroLoop: Obsidian layout
+import com.metrolist.shared.ui.obsidian.title.obsidianTitleTransform // MetroLoop: H5 title transition
 import com.metrolist.shared.ui.obsidian.transition.ArtworkChangeTracker // MetroLoop: song-change transition
 import com.metrolist.shared.ui.obsidian.transition.ObsidianArtworkTransition // MetroLoop: song-change transition
 import com.metrolist.shared.ui.obsidian.transition.SwipeArtworkMode // MetroLoop: song-change transition
@@ -279,6 +283,7 @@ import com.metrolist.shared.ui.obsidian.transition.swipeArtworkMode // MetroLoop
 import com.metrolist.shared.ui.obsidian.transition.swipeVisualDirection // MetroLoop: song-change transition
 import com.metrolist.shared.ui.theme.ComponentShapes
 import com.metrolist.shared.ui.theme.LocalPlayerDarkThemeColorScheme
+import com.metrolist.shared.ui.theme.rememberReducedMotion // MetroLoop: H5 title motion gate
 import com.metrolist.shared.ui.utils.supportsNativeBlur
 import com.metrolist.shared.utils.Logger
 import com.metrolist.shared.viewmodels.PlayerViewModel
@@ -1252,6 +1257,12 @@ fun PlayerScreen(
         }
 
     val obsidianStyle = rememberObsidianStyle() // MetroLoop: H6 Obsidian layout switch (portrait phone only, see obsidianPortrait)
+    // MetroLoop: H5 Obsidian title motion follows the same resolver gate; reduced motion or a zero scale disables it.
+    val obsidianMotionEnabled =
+        motionEnabled(
+            rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f,
+            rememberReducedMotion(),
+        )
     val obsidianPhone =
         isObsidianPhone(
             obsidianStyle.obsidianLayout,
@@ -2639,8 +2650,14 @@ fun PlayerScreen(
                                                 targetState = currentSong,
                                                 contentKey = { it?.id },
                                                 transitionSpec = {
-                                                    (fadeIn(titleEffectsSpec) togetherWith fadeOut(titleEffectsSpec))
-                                                        .using(SizeTransform(clip = false))
+                                                    // MetroLoop: H5 Obsidian title slide+fade in the Obsidian layout; stock fade otherwise.
+                                                    if (obsidianPortrait && obsidianMotionEnabled) {
+                                                        obsidianTitleTransform(enabled = true)
+                                                            .using(SizeTransform(clip = false))
+                                                    } else {
+                                                        (fadeIn(titleEffectsSpec) togetherWith fadeOut(titleEffectsSpec))
+                                                            .using(SizeTransform(clip = false))
+                                                    }
                                                 },
                                                 contentAlignment = Alignment.CenterStart,
                                                 label = "titleAnimation",
@@ -2660,6 +2677,12 @@ fun PlayerScreen(
                                             ) { displayedSong ->
                                                 Column(
                                                     verticalArrangement = Arrangement.spacedBy(4.dp),
+                                                    // MetroLoop: H5 Obsidian blur-in for the title and artist line; visual only, marquee untouched.
+                                                    modifier =
+                                                        Modifier.obsidianBlurIn(
+                                                            key = displayedSong?.id,
+                                                            enabled = obsidianPortrait && obsidianStyle.textBlurIn,
+                                                        ),
                                                 ) {
                                                     Text(
                                                         text = displayedSong?.title ?: stringResource(Res.string.unknown),
