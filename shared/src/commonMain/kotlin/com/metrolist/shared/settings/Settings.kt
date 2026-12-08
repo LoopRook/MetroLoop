@@ -157,6 +157,8 @@ import com.metrolist.shared.constants.LyricsShareImageStyleKey
 import com.metrolist.shared.constants.LyricsShowOriginalLyricsKey
 import com.metrolist.shared.constants.LyricsYoutubeCaptionsEnabledKey
 import com.metrolist.shared.constants.MatugenThemeKey
+import com.metrolist.shared.constants.MetroLoopImmersiveArtworkKey // MetroLoop: Obsidian style key
+import com.metrolist.shared.constants.MetroLoopLiveBackgroundKey // MetroLoop: Obsidian style key
 import com.metrolist.shared.constants.MetroLoopObsidianMasterKey // MetroLoop: Obsidian style key
 import com.metrolist.shared.constants.MetroLoopPlayerLayoutKey // MetroLoop: Obsidian style key
 import com.metrolist.shared.constants.MetroLoopPlayerMorphKey // MetroLoop: Obsidian style key
@@ -1057,6 +1059,8 @@ class Settings(
     var metroLoopPlayerMorph by preference(MetroLoopPlayerMorphKey, ObsidianToggle.AUTO)
     var metroLoopPressSquish by preference(MetroLoopPressSquishKey, ObsidianToggle.AUTO)
     var metroLoopTextBlurIn by preference(MetroLoopTextBlurInKey, ObsidianToggle.AUTO)
+    var metroLoopLiveBackground by preference(MetroLoopLiveBackgroundKey, ObsidianToggle.AUTO)
+    var metroLoopImmersiveArtwork by preference(MetroLoopImmersiveArtworkKey, ObsidianToggle.AUTO)
 
     // Read these non-reactive payloads on demand to avoid retaining a second copy in Compose state.
     private fun blobPreference(key: String): ReadWriteProperty<Settings, String> {

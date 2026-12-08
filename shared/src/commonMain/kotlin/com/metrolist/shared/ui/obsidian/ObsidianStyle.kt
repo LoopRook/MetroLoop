@@ -30,6 +30,8 @@ data class ObsidianPrefs(
     val morph: ObsidianToggle = ObsidianToggle.AUTO,
     val squish: ObsidianToggle = ObsidianToggle.AUTO,
     val blurIn: ObsidianToggle = ObsidianToggle.AUTO,
+    val liveBackground: ObsidianToggle = ObsidianToggle.AUTO,
+    val immersiveArtwork: ObsidianToggle = ObsidianToggle.AUTO,
 )
 
 /** Device capabilities that change what can be shown. */
@@ -51,6 +53,8 @@ data class ObsidianStyle(
     val textBlurIn: Boolean,
     // True only when text blur-in is on and the device supports native blur.
     val nativeBlur: Boolean,
+    val liveBackground: Boolean,
+    val immersiveArtwork: Boolean,
 ) {
     companion object {
         val Metrolist =
@@ -62,6 +66,8 @@ data class ObsidianStyle(
                 pressSquish = false,
                 textBlurIn = false,
                 nativeBlur = false,
+                liveBackground = false,
+                immersiveArtwork = false,
             )
     }
 }
@@ -97,11 +103,13 @@ fun resolveObsidianStyle(
             SongTransitionStyle.CLASSIC -> SongTransitionKind.CLASSIC
             SongTransitionStyle.SKETCH_WAVE -> SongTransitionKind.SKETCH_WAVE
         }
+    // MetroLoop: AUTO now resolves to the linear bar (Obsidian's own default); pending owner confirmation, spec Q8.
     val progress =
         when (prefs.progress) {
-            ProgressBarStyle.AUTO -> if (master) ProgressBarStyle.OBSIDIAN_SQUIGGLY else ProgressBarStyle.METROLIST
+            ProgressBarStyle.AUTO -> if (master) ProgressBarStyle.OBSIDIAN_LINEAR else ProgressBarStyle.METROLIST
             ProgressBarStyle.METROLIST -> ProgressBarStyle.METROLIST
             ProgressBarStyle.OBSIDIAN_SQUIGGLY -> ProgressBarStyle.OBSIDIAN_SQUIGGLY
+            ProgressBarStyle.OBSIDIAN_LINEAR -> ProgressBarStyle.OBSIDIAN_LINEAR
         }
     val textBlurIn = motionEnabled && prefs.blurIn.resolve(master)
     return ObsidianStyle(
@@ -112,6 +120,9 @@ fun resolveObsidianStyle(
         pressSquish = motionEnabled && prefs.squish.resolve(master),
         textBlurIn = textBlurIn,
         nativeBlur = textBlurIn && caps.nativeBlur,
+        // Layout/state flags are not motion effects: they keep following the master with motion off.
+        liveBackground = prefs.liveBackground.resolve(master),
+        immersiveArtwork = prefs.immersiveArtwork.resolve(master),
     )
 }
 
@@ -133,6 +144,8 @@ fun rememberObsidianStyle(): ObsidianStyle {
                 morph = settings.metroLoopPlayerMorph,
                 squish = settings.metroLoopPressSquish,
                 blurIn = settings.metroLoopTextBlurIn,
+                liveBackground = settings.metroLoopLiveBackground,
+                immersiveArtwork = settings.metroLoopImmersiveArtwork,
             ),
         motionEnabled = scaleFactor > 0f && !reduced,
         caps = ObsidianCaps(nativeBlur = nativeBlur),

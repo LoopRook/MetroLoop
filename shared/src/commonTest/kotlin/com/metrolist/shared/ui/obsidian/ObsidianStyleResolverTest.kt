@@ -28,6 +28,8 @@ class ObsidianStyleResolverTest {
         assertFalse(style.morph)
         assertFalse(style.pressSquish)
         assertFalse(style.textBlurIn)
+        assertFalse(style.liveBackground)
+        assertFalse(style.immersiveArtwork)
     }
 
     @Test
@@ -35,10 +37,13 @@ class ObsidianStyleResolverTest {
         val style = resolveObsidianStyle(ObsidianPrefs(master = true), motionEnabled = true, caps = caps)
         assertTrue(style.obsidianLayout)
         assertEquals(SongTransitionKind.SKETCH_WAVE, style.transition)
-        assertEquals(ProgressBarStyle.OBSIDIAN_SQUIGGLY, style.progress)
+        // AUTO now follows Obsidian's own default: the linear bar (spec Q8, pending owner confirmation).
+        assertEquals(ProgressBarStyle.OBSIDIAN_LINEAR, style.progress)
         assertTrue(style.morph)
         assertTrue(style.pressSquish)
         assertTrue(style.textBlurIn)
+        assertTrue(style.liveBackground)
+        assertTrue(style.immersiveArtwork)
     }
 
     @Test
@@ -53,6 +58,8 @@ class ObsidianStyleResolverTest {
                     morph = ObsidianToggle.ON,
                     squish = ObsidianToggle.ON,
                     blurIn = ObsidianToggle.ON,
+                    liveBackground = ObsidianToggle.ON,
+                    immersiveArtwork = ObsidianToggle.ON,
                 ),
                 motionEnabled = true,
                 caps = caps,
@@ -61,6 +68,35 @@ class ObsidianStyleResolverTest {
         assertEquals(SongTransitionKind.CLASSIC, style.transition)
         assertEquals(ProgressBarStyle.OBSIDIAN_SQUIGGLY, style.progress)
         assertTrue(style.morph && style.pressSquish && style.textBlurIn)
+        assertTrue(style.liveBackground)
+        assertTrue(style.immersiveArtwork)
+    }
+
+    @Test
+    fun explicitChoicesWinOverAutoForTheNewToggles() {
+        val style =
+            resolveObsidianStyle(
+                ObsidianPrefs(
+                    master = false,
+                    liveBackground = ObsidianToggle.ON,
+                    immersiveArtwork = ObsidianToggle.ON,
+                ),
+                motionEnabled = true,
+                caps = caps,
+            )
+        assertTrue(style.liveBackground)
+        assertTrue(style.immersiveArtwork)
+    }
+
+    @Test
+    fun explicitLinearBarWinsWithMasterOff() {
+        val style =
+            resolveObsidianStyle(
+                ObsidianPrefs(master = false, progress = ProgressBarStyle.OBSIDIAN_LINEAR),
+                motionEnabled = true,
+                caps = caps,
+            )
+        assertEquals(ProgressBarStyle.OBSIDIAN_LINEAR, style.progress)
     }
 
     @Test
@@ -75,6 +111,8 @@ class ObsidianStyleResolverTest {
                     morph = ObsidianToggle.OFF,
                     squish = ObsidianToggle.OFF,
                     blurIn = ObsidianToggle.OFF,
+                    liveBackground = ObsidianToggle.OFF,
+                    immersiveArtwork = ObsidianToggle.OFF,
                 ),
                 motionEnabled = true,
                 caps = caps,
@@ -83,17 +121,22 @@ class ObsidianStyleResolverTest {
         assertEquals(SongTransitionKind.METROLIST, style.transition)
         assertEquals(ProgressBarStyle.METROLIST, style.progress)
         assertFalse(style.morph || style.pressSquish || style.textBlurIn)
+        assertFalse(style.liveBackground)
+        assertFalse(style.immersiveArtwork)
     }
 
     @Test
     fun motionOffStopsTransitionsAndEffectsButKeepsLayout() {
         val style = resolveObsidianStyle(ObsidianPrefs(master = true), motionEnabled = false, caps = caps)
         assertTrue(style.obsidianLayout)
-        assertEquals(ProgressBarStyle.OBSIDIAN_SQUIGGLY, style.progress)
+        assertEquals(ProgressBarStyle.OBSIDIAN_LINEAR, style.progress)
         assertEquals(SongTransitionKind.NONE, style.transition)
         assertFalse(style.morph)
         assertFalse(style.pressSquish)
         assertFalse(style.textBlurIn)
+        // Layout/state flags are not motion effects and stay on.
+        assertTrue(style.liveBackground)
+        assertTrue(style.immersiveArtwork)
     }
 
     @Test
@@ -137,5 +180,7 @@ class ObsidianStyleResolverTest {
         assertEquals(ObsidianToggle.AUTO, settings.metroLoopPlayerMorph)
         assertEquals(ObsidianToggle.AUTO, settings.metroLoopPressSquish)
         assertEquals(ObsidianToggle.AUTO, settings.metroLoopTextBlurIn)
+        assertEquals(ObsidianToggle.AUTO, settings.metroLoopLiveBackground)
+        assertEquals(ObsidianToggle.AUTO, settings.metroLoopImmersiveArtwork)
     }
 }
