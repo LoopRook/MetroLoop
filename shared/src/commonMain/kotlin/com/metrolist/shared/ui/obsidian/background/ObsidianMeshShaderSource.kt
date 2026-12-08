@@ -3,8 +3,9 @@
 // Obsidian's FLUID_SHADER (shader01): domain p = uv * 2 - 1, three sinusoidal warps of p (amplitudes 0.4 / 0.4 /
 // 0.2, time speeds 0.3 / 0.4 / 0.2, spatial frequencies 2.0 / 2.5 / 1.5, the third warp being x only and a
 // cosine), four points drifting on 0.3 paths around the corners at +-0.8, inverse-square weights
-// 1 / (d + 0.1)^2 and a weighted colour average. It is a generic inverse-distance blend; the AGSL is written for
-// MetroLoop and no line, name or comment of Obsidian's shader was copied. One deliberate difference: the four drifting
+// 1 / (d + 0.1)^2 and a weighted colour average. It is a generic inverse-distance blend, but the three warp lines
+// reproduce Obsidian's expressions with the same constants, so credit is owed for them; the rest of the AGSL is
+// written for MetroLoop. Obsidian is published under Apache-2.0. One deliberate difference: the four drifting
 // points are computed once per frame on the CPU (meshShaderPoints) and passed as uniforms, which takes eight
 // sin/cos per pixel out of the shader and does not change the picture.
 package com.metrolist.shared.ui.obsidian.background
