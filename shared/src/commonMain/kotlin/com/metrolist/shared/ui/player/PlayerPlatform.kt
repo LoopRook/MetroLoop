@@ -10,9 +10,12 @@ import androidx.compose.ui.unit.Dp
 import com.metrolist.shared.api.artwork.CanvasContentSource
 import com.metrolist.shared.api.artwork.YouTubeCanvasClip
 import com.metrolist.shared.model.SongItem
+import com.metrolist.shared.playback.automix.NoPlannedMixWindow // MetroLoop: T12
+import com.metrolist.shared.playback.automix.PlannedMixWindow // MetroLoop: T12
 import com.metrolist.shared.ui.components.PlayerMenuAction
 import com.metrolist.shared.viewmodels.PlayerViewModel
 import com.metrolist.shared.youtube.playback.PlaybackResource
+import kotlinx.coroutines.flow.StateFlow // MetroLoop: T12
 
 data class PlayerArtworkCrossfade(
     val nextArtworkUrl: String? = null,
@@ -30,6 +33,9 @@ interface PlayerPlatform {
     val supportsPictureInPicture: Boolean
     val supportsVideoPlayback: Boolean
     val supportsCasting: Boolean
+
+    // MetroLoop: T12 the mix window of the current song for the progress bar marker; null when no mix is planned.
+    val plannedMixWindow: StateFlow<PlannedMixWindow?> get() = NoPlannedMixWindow
 
     fun canvasCacheKey(
         songId: String,

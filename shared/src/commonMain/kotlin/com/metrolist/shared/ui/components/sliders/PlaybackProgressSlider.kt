@@ -12,6 +12,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState // MetroLoop: H9
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -54,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.settings.SliderStyle
 import com.metrolist.shared.ui.LocalIsTv
+import com.metrolist.shared.ui.obsidian.slider.ObsidianLinearTrack // MetroLoop: H9
 import com.metrolist.shared.ui.obsidian.slider.ObsidianSquigglyTrack
 import com.metrolist.shared.ui.playback.retainPlaybackKeyFocus
 
@@ -74,6 +76,8 @@ fun PlaybackProgressSlider(
     trackThicknessDp: Float = Settings.shared.sliderTrackThicknessDp,
     valueProvider: () -> Float = { value },
     obsidianSquiggly: Boolean = false, // MetroLoop: H9 opt-in Obsidian squiggly track
+    obsidianLinear: Boolean = false, // MetroLoop: H9 opt-in Obsidian linear glow track
+    mixWindow: ClosedFloatingPointRange<Float>? = null, // MetroLoop: H9 mix marker span (0..1), linear track only
 ) {
     val interactionSource = remember { MutableInteractionSource() }
 
@@ -99,7 +103,9 @@ fun PlaybackProgressSlider(
     val isTv = LocalIsTv.current
     val focusColor = MaterialTheme.colorScheme.primary
     // MetroLoop: H9 draw the Opt-in Obsidian track while M3 Slider keeps seek, drag and semantics.
-    if (obsidianSquiggly) {
+    if (obsidianSquiggly || obsidianLinear) {
+        val touched by interactionSource.collectIsDraggedAsState()
+        val pressed by interactionSource.collectIsPressedAsState()
         val motionScale = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
         val activeColor = if (enabled) colors.activeTrackColor else colors.disabledActiveTrackColor
         Slider(
@@ -117,14 +123,26 @@ fun PlaybackProgressSlider(
             interactionSource = interactionSource,
             thumb = { Spacer(Modifier.size(0.dp)) },
             track = { state ->
-                ObsidianSquigglyTrack(
-                    progress = { state.value },
-                    color = activeColor,
-                    thumbColor = if (enabled) colors.thumbColor else colors.disabledThumbColor,
-                    isPlaying = isPlaying,
-                    animate = animate && motionScale > 0f,
-                    showThumb = showThumb,
-                )
+                if (obsidianLinear) {
+                    ObsidianLinearTrack(
+                        progress = { state.value },
+                        color = activeColor,
+                        thumbColor = if (enabled) colors.thumbColor else colors.disabledThumbColor,
+                        isDragging = touched || pressed,
+                        animate = animate && motionScale > 0f,
+                        showThumb = showThumb,
+                        mixWindow = mixWindow,
+                    )
+                } else {
+                    ObsidianSquigglyTrack(
+                        progress = { state.value },
+                        color = activeColor,
+                        thumbColor = if (enabled) colors.thumbColor else colors.disabledThumbColor,
+                        isPlaying = isPlaying,
+                        animate = animate && motionScale > 0f,
+                        showThumb = showThumb,
+                    )
+                }
             },
         )
         return

@@ -12,6 +12,8 @@ import com.metrolist.shared.model.isPodcast
 import com.metrolist.shared.model.isVideoSong
 import com.metrolist.shared.playback.PlaybackCrossfadeController
 import com.metrolist.shared.playback.SleepTimerController
+import com.metrolist.shared.playback.automix.PlannedMixWindow // MetroLoop: T12
+import com.metrolist.shared.playback.automix.plainCrossfadeMixWindow // MetroLoop: T12
 import com.metrolist.shared.playback.ffmpeg.DirectPlaybackCache
 import com.metrolist.shared.playback.playbackCrossfadeDurationMs
 import com.metrolist.shared.playback.playbackCrossfadeGains
@@ -30,6 +32,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow // MetroLoop: T12
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -76,6 +79,11 @@ internal class AndroidQueueTransitions(
     private val crossfadeCompletionGuard = CrossfadeCompletionGuard()
     private val crossfadeController = PlaybackCrossfadeController<SongItem>()
     val crossfadeState: StateFlow<AndroidCrossfadeState?> = crossfadeController.state
+
+    // MetroLoop: T12 the span of the current song in which the next one is mixed in, for the progress bar marker.
+    // Plain crossfade publishes [duration - fade, duration]; Automix will publish its own plan here later.
+    private val plannedMixWindowState = MutableStateFlow<PlannedMixWindow?>(null)
+    val plannedMixWindow: StateFlow<PlannedMixWindow?> = plannedMixWindowState.asStateFlow()
     private val queuePreCacheScheduler = QueuePreCacheScheduler(scope)
     private val deferredSabrCacheSongs = linkedMapOf<String, SongItem>()
     private val pendingAutomaticCacheSongs = linkedMapOf<String, SongItem>()
@@ -132,7 +140,10 @@ internal class AndroidQueueTransitions(
                         queue.repeatMode.value,
                         queue.playlistPage?.hasMore == true,
                     )?.let(songs::getOrNull)
-                        ?: return@collect
+                        ?: run {
+                            plannedMixWindowState.value = null // MetroLoop: T12 nothing follows, so nothing is mixed
+                            return@collect
+                        }
                 val current = player.currentSong.value
                 val isGapless =
                     Settings.shared.crossfadeGapless && songsShareAlbum(current, next)
@@ -144,6 +155,14 @@ internal class AndroidQueueTransitions(
                         configuredDurationMs = (Settings.shared.crossfadeDuration * 1_000f).toLong().coerceAtLeast(1_000L),
                         outgoingDurationMs = duration,
                         incomingDurationMs = next.duration?.times(1_000L) ?: duration,
+                    )
+                // MetroLoop: T12 the marker follows the same rules that decide whether a crossfade happens.
+                val crossfadeWillRun = !sleepTimer.isStopAfterCurrentSong && queue.repeatMode.value != Player.REPEAT_MODE_ONE
+                plannedMixWindowState.value =
+                    plainCrossfadeMixWindow(
+                        trackId = current?.id,
+                        durationMs = duration,
+                        crossfadeDurationMs = if (crossfadeWillRun) crossfadeDurationMs else 0L,
                     )
                 if (
                     shouldStartAndroidCrossfade(

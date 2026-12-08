@@ -37,6 +37,7 @@ import com.metrolist.shared.playback.PlayerSession
 import com.metrolist.shared.playback.QUEUE_SOURCE_ADDED_MANUALLY
 import com.metrolist.shared.playback.QueueRemoval
 import com.metrolist.shared.playback.SleepTimerState
+import com.metrolist.shared.playback.automix.PlannedMixWindow // MetroLoop: T12
 import com.metrolist.shared.playback.ffmpeg.DirectPlaybackCache
 import com.metrolist.shared.playback.isRecommendationGeneratedQueueSource
 import com.metrolist.shared.playback.isRecommendedQueueSource
@@ -334,6 +335,10 @@ class PlayerConnection(
     private val crossfadeStateValue = MutableStateFlow<AndroidCrossfadeState?>(null)
     internal val crossfadeState: StateFlow<AndroidCrossfadeState?> = crossfadeStateValue.asStateFlow()
 
+    // MetroLoop: T12 mix window of the current song, mirrored from the service for the progress bar marker.
+    private val plannedMixWindowValue = MutableStateFlow<PlannedMixWindow?>(null)
+    internal val plannedMixWindow: StateFlow<PlannedMixWindow?> = plannedMixWindowValue.asStateFlow()
+
     private val _isVideoViewerVisible = MutableStateFlow(Settings.shared.videoViewerVisible)
     override val isVideoViewerVisible: StateFlow<Boolean> = _isVideoViewerVisible.asStateFlow()
 
@@ -452,6 +457,7 @@ class PlayerConnection(
         musicService = null
         pendingCommands.disconnected()
         crossfadeStateValue.value = null
+        plannedMixWindowValue.value = null // MetroLoop: T12
         updatePlaybackState(Player.STATE_IDLE)
         _isConnected.value = false
         _isPlaying.value = false
@@ -756,6 +762,9 @@ class PlayerConnection(
             service.crossfadeState.collect { transition ->
                 crossfadeStateValue.value = transition
             }
+        }
+        scope.launch {
+            service.plannedMixWindow.collect { plannedMixWindowValue.value = it } // MetroLoop: T12
         }
         scope.launch {
             service.isVideoModeActive.collect {
