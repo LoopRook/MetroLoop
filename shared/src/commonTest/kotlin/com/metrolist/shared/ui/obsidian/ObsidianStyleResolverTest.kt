@@ -37,7 +37,7 @@ class ObsidianStyleResolverTest {
         val style = resolveObsidianStyle(ObsidianPrefs(master = true), motionEnabled = true, caps = caps)
         assertTrue(style.obsidianLayout)
         assertEquals(SongTransitionKind.SKETCH_WAVE, style.transition)
-        // AUTO now follows Obsidian's own default: the linear bar (spec Q8, pending owner confirmation).
+        // AUTO now follows Obsidian's own default: the linear bar (spec Q8, owner confirmed).
         assertEquals(ProgressBarStyle.OBSIDIAN_LINEAR, style.progress)
         assertTrue(style.morph)
         assertTrue(style.pressSquish)

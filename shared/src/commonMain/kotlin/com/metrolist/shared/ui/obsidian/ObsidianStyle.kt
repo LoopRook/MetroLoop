@@ -103,7 +103,7 @@ fun resolveObsidianStyle(
             SongTransitionStyle.CLASSIC -> SongTransitionKind.CLASSIC
             SongTransitionStyle.SKETCH_WAVE -> SongTransitionKind.SKETCH_WAVE
         }
-    // MetroLoop: AUTO now resolves to the linear bar (Obsidian's own default); pending owner confirmation, spec Q8.
+    // MetroLoop: AUTO now resolves to the linear bar (Obsidian's own default); owner confirmed spec Q8.
     val progress =
         when (prefs.progress) {
             ProgressBarStyle.AUTO -> if (master) ProgressBarStyle.OBSIDIAN_LINEAR else ProgressBarStyle.METROLIST

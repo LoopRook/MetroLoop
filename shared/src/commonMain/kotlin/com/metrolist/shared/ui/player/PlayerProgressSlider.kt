@@ -154,7 +154,10 @@ internal fun PlayerProgressSlider(
 
     key(songId, isLive) {
         // MetroLoop: H10 forward the opt-in Obsidian bar; Metrolist styles and the stock path stay unchanged.
-        val obsidianSquiggly = rememberObsidianStyle().progress == ProgressBarStyle.OBSIDIAN_SQUIGGLY
+        // MetroLoop: until T12 ships the linear glow bar, OBSIDIAN_LINEAR draws the squiggly bar so AUTO users keep a styled bar.
+        val obsidianProgress = rememberObsidianStyle().progress
+        val obsidianSquiggly =
+            obsidianProgress == ProgressBarStyle.OBSIDIAN_SQUIGGLY || obsidianProgress == ProgressBarStyle.OBSIDIAN_LINEAR
         PlaybackProgressSlider(
             modifier =
                 Modifier
