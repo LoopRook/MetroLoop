@@ -256,6 +256,7 @@ import com.metrolist.shared.ui.haptics.rememberMetrolistHaptics
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.navigation.NavigationBackHandler
 import com.metrolist.shared.ui.navigation.blockInput
+import com.metrolist.shared.ui.obsidian.background.ObsidianMeshBackground // MetroLoop: T13 Live Background
 import com.metrolist.shared.ui.obsidian.layout.ObsidianActionRow // MetroLoop: Obsidian layout
 import com.metrolist.shared.ui.obsidian.layout.ObsidianCodecBadge // MetroLoop: Obsidian layout
 import com.metrolist.shared.ui.obsidian.layout.ObsidianPlayerControls // MetroLoop: Obsidian layout
@@ -1106,7 +1107,16 @@ fun PlayerScreen(
     LaunchedEffect(currentSong?.appleMusicAnimatedCoverUrl) {
         canvasLayers.failed = canvasLayers.failed.filterNot { it.first == CanvasContentSource.APPLE_MUSIC.name }.toSet()
     }
-    val playerBackground = Settings.shared.playerBackgroundStyle
+    val obsidianStyle = rememberObsidianStyle() // MetroLoop: H6 Obsidian layout switch (portrait phone only); moved up for T13
+    // MetroLoop: T13 Live Background overrides the chosen background style, but only where the mesh can be seen. Static or animated
+    // fullscreen artwork (Metrolist's FULLSCREEN and CANVAS thumbnail styles) is drawn over the whole screen, so there the stock
+    // background is left alone until T14 opens the area below the seam. Lyrics are not covered, so the mesh shows behind them.
+    val meshCoveredByArtwork =
+        !uiState.isLyricsVisible && ((usesFullscreenThumbnail && currentSong?.displayThumbnail != null) || usesCanvasThumbnail)
+    val liveBackgroundVisible = obsidianStyle.liveBackground && !meshCoveredByArtwork
+    // BLURRED_ARTWORK is the stand-in while the mesh shows: it already means light text, the dark palette and no gradient overlay.
+    val playerBackground =
+        if (liveBackgroundVisible) PlayerBackgroundStyle.BLURRED_ARTWORK else Settings.shared.playerBackgroundStyle
     val playerAppColorScheme = MaterialTheme.colorScheme
     val usesDarkBackdropPalette =
         !Settings.shared.getCurrentThemeIsDark() &&
@@ -1256,7 +1266,6 @@ fun PlayerScreen(
             }
         }
 
-    val obsidianStyle = rememberObsidianStyle() // MetroLoop: H6 Obsidian layout switch (portrait phone only, see obsidianPortrait)
     // MetroLoop: H5 Obsidian title motion follows the same resolver gate; reduced motion or a zero scale disables it.
     val obsidianMotionEnabled =
         motionEnabled(
@@ -1549,7 +1558,17 @@ fun PlayerScreen(
 
                     if (isPlayerContentVisible && !isInPipMode && !isFullscreen) {
                         Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (queueCoversPlayer) 0f else 1f }) {
-                            if (playerBackground == PlayerBackgroundStyle.BLURRED_ARTWORK && currentSong?.displayThumbnail != null) {
+                            if (liveBackgroundVisible) { // MetroLoop: T13 Live Background replaces the background style chain
+                                ObsidianMeshBackground(
+                                    artworkUrl = currentSong?.displayThumbnail,
+                                    nextArtworkUrl = crossfadeNextArtworkUrl,
+                                    crossfadeProgress = artworkCrossfadeProgress,
+                                    playing = isPlaying,
+                                    visible = isScreenVisible && !queueCoversPlayer,
+                                    occluded = showVideoSurface,
+                                    sheetProgress = { bottomSheetState.progress },
+                                )
+                            } else if (playerBackground == PlayerBackgroundStyle.BLURRED_ARTWORK && currentSong?.displayThumbnail != null) {
                                 PlayerBackgroundArtwork(currentSong.displayThumbnail!!, artworkCrossfade) { backgroundUrl ->
                                     PlayerBlurredArtworkBackground(
                                         thumbnailUrl = backgroundUrl,
