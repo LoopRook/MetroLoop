@@ -270,6 +270,7 @@ import com.metrolist.shared.ui.obsidian.immersive.fullBleedTransitionSlotAvailab
 import com.metrolist.shared.ui.obsidian.immersive.immersiveCardBounds // MetroLoop: T14 Immersive Player Mode
 import com.metrolist.shared.ui.obsidian.immersive.immersiveInteractions // MetroLoop: T14 Immersive Player Mode
 import com.metrolist.shared.ui.obsidian.immersive.rememberObsidianImmersive // MetroLoop: T14 Immersive Player Mode
+import com.metrolist.shared.ui.obsidian.immersive.rememberVideoCoverChange // MetroLoop: T14 Immersive Player Mode
 import com.metrolist.shared.ui.obsidian.immersive.shouldHideStatusBar // MetroLoop: T14 Immersive Player Mode
 import com.metrolist.shared.ui.obsidian.layout.ObsidianActionRow // MetroLoop: Obsidian layout
 import com.metrolist.shared.ui.obsidian.layout.ObsidianCodecBadge // MetroLoop: Obsidian layout
@@ -1533,8 +1534,15 @@ fun PlayerScreen(
                 usesFullscreenThumbnail && currentSong?.displayThumbnail != null && !uiState.isLyricsVisible &&
                     !showVideoSurface && !(renderAnimatedCover && isArtworkCover) && !usesCanvasThumbnail
             // MetroLoop: T14a the full-bleed layer hosts the song-change transition like the compact card, so these live up here.
+            // MetroLoop: remembers whether a track change came from an artwork swipe.
             val artworkChangeTracker = remember { ArtworkChangeTracker() }
             val artworkTransitionOn = artworkTransitionEnabled(contentActive, uiState.isLyricsVisible)
+            // MetroLoop: T14a video or animated cover on the playing, incoming or outgoing song keeps Metrolist's cover fade.
+            val playingSongHasVideoCover =
+                artworkAllowedOnNetwork &&
+                    canvasLayers.select(uiState.currentSong, platform, preferTall = prefersTallCover) != null
+            val changeInvolvesVideoCover =
+                rememberVideoCoverChange(uiState.currentSong?.id, playingSongHasVideoCover, displaysPlayingSong)
             val fullBleedTransitionSlot =
                 fullBleedTransitionSlotAvailable(
                     usesFullBleedArtwork = usesFullscreenThumbnail,
@@ -1545,9 +1553,12 @@ fun PlayerScreen(
                     animatedCoverPresent = renderAnimatedCover && isArtworkCover,
                     usesCanvasThumbnail = usesCanvasThumbnail,
                     canvasTall = currentCanvasLayer?.tall == true,
+                    changeInvolvesVideoCover = changeInvolvesVideoCover,
                 )
-            // Metrolist style and motion off keep the stock path, so only Classic and Sketch Wave wrap the layer.
-            val fullBleedTransitionOn = fullBleedTransitionRuns(obsidianStyle.transition, fullBleedTransitionSlot, enabled = true)
+            // Metrolist style and motion off keep the stock path, so only Classic and Sketch Wave wrap the layer. The swipe
+            // gate below gets the same enabled input, so the render branch and the slide cannot disagree.
+            val fullBleedTransitionOn =
+                fullBleedTransitionRuns(obsidianStyle.transition, fullBleedTransitionSlot, enabled = artworkTransitionOn)
             val currentArtworkContrast =
                 fullscreenContrast
                     ?.takeIf {

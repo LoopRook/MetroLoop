@@ -18,7 +18,9 @@ import com.metrolist.shared.ui.obsidian.transition.playsOnSwipe
  *
  * Every term mirrors a branch of `FullscreenThumbnailBackground`: landscape has its own layout, an animated
  * cover or a tall canvas replaces the static bleed, and the video surface and the lyrics view hide the layer.
- * Video and canvas covers keep Metrolist's own cover cross-fade (spec 5.2).
+ * Video and canvas covers keep Metrolist's own cover cross-fade (spec 5.2). The displayed song lags the playing one
+ * while a new cover loads, so the terms above describe the song on screen; [changeInvolvesVideoCover] is decided from
+ * the playing, incoming and outgoing songs (see [VideoCoverChange]) and closes the slot for the whole change.
  */
 internal fun fullBleedTransitionSlotAvailable(
     usesFullBleedArtwork: Boolean,
@@ -29,6 +31,7 @@ internal fun fullBleedTransitionSlotAvailable(
     animatedCoverPresent: Boolean,
     usesCanvasThumbnail: Boolean,
     canvasTall: Boolean,
+    changeInvolvesVideoCover: Boolean,
 ): Boolean =
     usesFullBleedArtwork &&
         hasArtwork &&
@@ -37,7 +40,8 @@ internal fun fullBleedTransitionSlotAvailable(
         !showVideoSurface &&
         !animatedCoverPresent &&
         !usesCanvasThumbnail &&
-        !canvasTall
+        !canvasTall &&
+        !changeInvolvesVideoCover
 
 /**
  * What the swipe gate asks: does the transition draw the artwork under the swipe box right now, in the compact
@@ -59,6 +63,17 @@ internal fun fullBleedTransitionRuns(
     slotAvailable: Boolean,
     enabled: Boolean,
 ): Boolean = slotAvailable && enabled && transition.playsOnSwipe()
+
+/**
+ * Whether the pane for [paneUrl] reads the contrast under the title. The pane on screen ([visibleUrl]) and the pane for
+ * the current song ([songUrl], the incoming one, measured while it is hidden so its colours are ready at the reveal) do;
+ * an outgoing pane that has been replaced is hidden and has nothing left to report.
+ */
+internal fun fullBleedPaneMeasuresContrast(
+    paneUrl: String,
+    songUrl: String,
+    visibleUrl: String?,
+): Boolean = paneUrl == songUrl || paneUrl == visibleUrl
 
 /** A contrast value to hand to the player, or none to keep what it has. */
 internal class ContrastForward<C : Any>(
@@ -105,4 +120,52 @@ internal class FullBleedContrastGate<C : Any> {
     private companion object {
         const val KNOWN_LIMIT = 4
     }
+}
+
+/**
+ * Whether the current song change involves an animated or canvas cover on either side, decided from the playing songs
+ * and not from the song on screen (which lags the playing one while a cover loads, spec 5.2 item 3).
+ *
+ * - still to still: the transition runs.
+ * - still to video: the slot is closed from the first composition of the change, so no Sketch is started and then aborted.
+ * - video to still: the slot stays closed through Metrolist's own cover cross-fade ([VIDEO_COVER_FADE_HOLD_MS]), so the
+ *   host does not replace that fade with a cut when the displayed song flips.
+ * - video to video: Metrolist's cross-fade, as before.
+ */
+internal data class VideoCoverChange(
+    val songKey: String? = null,
+    val songHasVideo: Boolean = false,
+    val involvesVideo: Boolean = false,
+    val generation: Int = 0,
+)
+
+/** Metrolist's cover cross-fade is 500 ms; the hold outlasts it so the host never mounts in the middle of it. */
+internal const val VIDEO_COVER_FADE_HOLD_MS = 650L
+
+/**
+ * The next [VideoCoverChange] for the playing song [songKey] whose cover has video when [hasVideo]. A change of song
+ * involves video when the outgoing or the incoming song has it. The result stays set until the song on screen is the
+ * playing one, its cross-fade is over and it has no video itself ([holdElapsed]); a new change starts a new generation.
+ * Pure: the caller decides when [holdElapsed] is true (a delay of [VIDEO_COVER_FADE_HOLD_MS] once the song is displayed).
+ */
+internal fun nextVideoCoverChange(
+    previous: VideoCoverChange,
+    songKey: String?,
+    hasVideo: Boolean,
+    holdElapsed: Boolean,
+): VideoCoverChange {
+    if (songKey != previous.songKey) {
+        val outgoingHadVideo = previous.songKey != null && previous.songHasVideo
+        // A hold that has not run out yet is carried to the next song: Metrolist's fade is still on screen.
+        val involves = outgoingHadVideo || hasVideo || previous.involvesVideo
+        return VideoCoverChange(songKey, hasVideo, involves, previous.generation + 1)
+    }
+    val involves =
+        when {
+            hasVideo -> true
+            holdElapsed -> false
+            else -> previous.involvesVideo
+        }
+    if (hasVideo == previous.songHasVideo && involves == previous.involvesVideo) return previous
+    return previous.copy(songHasVideo = hasVideo, involvesVideo = involves)
 }

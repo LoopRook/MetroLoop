@@ -12,6 +12,7 @@ import com.metrolist.shared.ui.obsidian.transition.ArtworkDriver
 import com.metrolist.shared.ui.obsidian.transition.SwipeArtworkMode
 import com.metrolist.shared.ui.obsidian.transition.artworkTransitionEnabled
 import com.metrolist.shared.ui.obsidian.transition.artworkTransitionSlotAvailable
+import com.metrolist.shared.ui.obsidian.transition.restartOutgoingSlot
 import com.metrolist.shared.ui.obsidian.transition.selectArtworkDriver
 import com.metrolist.shared.ui.obsidian.transition.swipeArtworkMode
 import kotlin.test.Test
@@ -31,6 +32,7 @@ class FullBleedTransitionGateTest {
         animatedCoverPresent: Boolean = false,
         usesCanvasThumbnail: Boolean = false,
         canvasTall: Boolean = false,
+        changeInvolvesVideoCover: Boolean = false,
     ) = fullBleedTransitionSlotAvailable(
         usesFullBleedArtwork,
         hasArtwork,
@@ -40,6 +42,7 @@ class FullBleedTransitionGateTest {
         animatedCoverPresent,
         usesCanvasThumbnail,
         canvasTall,
+        changeInvolvesVideoCover,
     )
 
     @Test
@@ -57,6 +60,7 @@ class FullBleedTransitionGateTest {
         assertFalse(slot(animatedCoverPresent = true))
         assertFalse(slot(usesCanvasThumbnail = true))
         assertFalse(slot(canvasTall = true))
+        assertFalse(slot(changeInvolvesVideoCover = true))
     }
 
     @Test
@@ -258,4 +262,129 @@ class FullBleedTransitionGateTest {
     }
 
     // endregion
+
+    // region video and still covers (spec 5.2 item 3)
+
+    private fun step(
+        previous: VideoCoverChange,
+        song: String?,
+        video: Boolean,
+        holdElapsed: Boolean = false,
+    ) = nextVideoCoverChange(previous, song, video, holdElapsed)
+
+    /** A song that has been playing for a while: its own state is settled and any hold has elapsed. */
+    private fun settled(
+        song: String,
+        video: Boolean,
+    ): VideoCoverChange {
+        val first = step(VideoCoverChange(), song, video)
+        return step(first, song, video, holdElapsed = true)
+    }
+
+    @Test
+    fun stillToStillRunsTheTransition() {
+        val change = step(settled("a", video = false), "b", video = false)
+        assertFalse(change.involvesVideo)
+        assertTrue(slot(changeInvolvesVideoCover = change.involvesVideo))
+    }
+
+    @Test
+    fun stillToVideoClosesTheSlotFromTheFirstFrameOfTheChange() {
+        val change = step(settled("a", video = false), "b", video = true)
+        // The song on screen is still the still song A at this frame, so only the playing song can say so.
+        assertTrue(change.involvesVideo)
+        assertFalse(slot(changeInvolvesVideoCover = change.involvesVideo))
+        // It stays closed while B plays, so the host is never mounted and never aborted.
+        assertTrue(step(change, "b", video = true, holdElapsed = true).involvesVideo)
+    }
+
+    @Test
+    fun videoToStillKeepsTheCoverFadeUntilTheHoldHasElapsed() {
+        val change = step(settled("a", video = true), "b", video = false)
+        assertTrue(change.involvesVideo)
+        // The displayed song flips to the still B: the slot's own terms are open, only the change keeps it closed.
+        assertFalse(slot(changeInvolvesVideoCover = change.involvesVideo))
+        // Rendering the same frame again does not release the hold early.
+        assertTrue(step(change, "b", video = false).involvesVideo)
+        // Once Metrolist's fade is over the slot opens, before the next change, so the host is mounted for it.
+        val released = step(change, "b", video = false, holdElapsed = true)
+        assertFalse(released.involvesVideo)
+        assertTrue(slot(changeInvolvesVideoCover = released.involvesVideo))
+    }
+
+    @Test
+    fun videoToVideoNeverOpensTheSlot() {
+        val change = step(settled("a", video = true), "b", video = true)
+        assertTrue(change.involvesVideo)
+        assertTrue(step(change, "b", video = true, holdElapsed = true).involvesVideo)
+    }
+
+    @Test
+    fun aSkipInsideTheHoldCarriesItAndStartsANewGeneration() {
+        val first = step(settled("a", video = true), "b", video = false)
+        val second = step(first, "c", video = false)
+        assertNotEquals(first.generation, second.generation)
+        // Metrolist's fade from A is still on screen, so the host does not mount mid-fade for the change to C.
+        assertTrue(second.involvesVideo)
+        assertFalse(step(second, "c", video = false, holdElapsed = true).involvesVideo)
+    }
+
+    @Test
+    fun aSkipAfterTheHoldRunsTheTransitionAgain() {
+        val released = step(step(settled("a", video = true), "b", video = false), "b", video = false, holdElapsed = true)
+        assertFalse(step(released, "c", video = false).involvesVideo)
+    }
+
+    @Test
+    fun theHoldOutlastsMetrolistsFiveHundredMillisecondCoverFade() {
+        assertTrue(VIDEO_COVER_FADE_HOLD_MS > 500)
+    }
+
+    @Test
+    fun theFirstSongOfASessionIsJudgedOnItsOwnCover() {
+        assertFalse(step(VideoCoverChange(), "a", video = false).involvesVideo)
+        assertTrue(step(VideoCoverChange(), "a", video = true).involvesVideo)
+    }
+
+    @Test
+    fun aVideoThatResolvesLaterOnTheSameSongClosesTheSlot() {
+        val still = settled("a", video = false)
+        assertTrue(step(still, "a", video = true).involvesVideo)
+    }
+
+    // endregion
+
+    @Test
+    fun theRenderBranchAndTheSwipeGateAgreeForEveryEnabledInput() {
+        for (enabled in listOf(true, false)) {
+            for (slotOpen in listOf(true, false)) {
+                for (kind in SongTransitionKind.entries) {
+                    val runs = fullBleedTransitionRuns(kind, slotOpen, enabled)
+                    val hosts = artworkTransitionHostsArtwork(false, slotOpen, hasArtwork = true, transitionEnabled = enabled)
+                    // Whenever the style plays on a swipe, hosting the artwork and running the transition are one answer.
+                    if (kind == SongTransitionKind.CLASSIC || kind == SongTransitionKind.SKETCH_WAVE) {
+                        assertEquals(hosts, runs, "$kind $slotOpen $enabled")
+                    }
+                    if (runs) assertTrue(hosts)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun onlyThePaneOnScreenAndThePaneOfTheCurrentSongMeasureTheContrast() {
+        assertTrue(fullBleedPaneMeasuresContrast(paneUrl = "b", songUrl = "b", visibleUrl = "a"))
+        assertTrue(fullBleedPaneMeasuresContrast(paneUrl = "a", songUrl = "b", visibleUrl = "a"))
+        assertFalse(fullBleedPaneMeasuresContrast(paneUrl = "a", songUrl = "b", visibleUrl = "b"))
+        assertFalse(fullBleedPaneMeasuresContrast(paneUrl = "a", songUrl = "b", visibleUrl = null))
+    }
+
+    @Test
+    fun aSkipWhileTheIncomingArtIsStillLoadingKeepsThePaneThatWasOnScreenAsOutgoing() {
+        // Running session: out 0, in 1. The incoming art has not arrived, so slot 1 was never shown with a picture.
+        assertEquals(0, restartOutgoingSlot(runningIncoming = 1, runningOutgoing = 0, shown = 0, incomingReady = false))
+        assertEquals(1, restartOutgoingSlot(runningIncoming = 1, runningOutgoing = 0, shown = 0, incomingReady = true))
+        assertEquals(1, restartOutgoingSlot(runningIncoming = 0, runningOutgoing = 1, shown = 1, incomingReady = false))
+        assertEquals(0, restartOutgoingSlot(runningIncoming = null, runningOutgoing = null, shown = 0, incomingReady = true))
+    }
 }

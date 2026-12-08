@@ -12,19 +12,25 @@ package com.metrolist.shared.ui.obsidian.immersive
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.unit.IntSize
 import com.metrolist.shared.ui.obsidian.transition.ArtworkChangeTracker
+import com.metrolist.shared.ui.obsidian.transition.LocalSketchCoverLayer
 import com.metrolist.shared.ui.obsidian.transition.ObsidianArtworkTransition
 import com.metrolist.shared.ui.player.FullscreenArtworkBleed
 import com.metrolist.shared.ui.player.FullscreenArtworkContrast
 import com.metrolist.shared.ui.player.PlayerArtworkCrossfade
 import com.metrolist.shared.ui.player.rememberFullscreenArtworkBitmap
 import com.metrolist.shared.viewmodels.PlayerViewModel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 
 /** What the player hands the full-bleed layer so the song-change transition can run on it. */
@@ -37,28 +43,30 @@ internal class FullBleedTransitionSource(
 )
 
 /**
- * The cover for [url], kept once loaded. The player's prepared artwork switches to the next track at the start of a change,
- * which would make the outgoing pane reload its cover and blink; a pane holds what it has until its URL changes.
+ * The cover for [url] at [size], kept once loaded. The player's prepared artwork switches to the next track at the start
+ * of a change, which would make the outgoing pane reload its cover and blink; a pane holds what it has until its URL or
+ * the size it is drawn at changes, so a stale resolution is never kept. The held bitmap is state, written from an effect.
  */
 @Composable
 internal fun rememberHeldArtworkBitmap(
     url: String,
     size: IntSize,
 ): ImageBitmap? {
-    val held = remember(url) { arrayOfNulls<ImageBitmap>(1) }
+    var held by remember(url, size) { mutableStateOf<ImageBitmap?>(null) }
     val loaded = rememberFullscreenArtworkBitmap(url, size)
-    if (loaded != null) held[0] = loaded
-    return loaded ?: held[0]
+    LaunchedEffect(loaded) { if (loaded != null) held = loaded }
+    return loaded ?: held
 }
 
 /**
  * Runs Classic or Sketch Wave on the portrait full-bleed cover. Each pane draws one cover through the same
- * [FullscreenArtworkBleed] the static layer uses (cover, blurred bleed below it, toned top band), so the effect
- * moves the whole layer; the status-bar scrim and the controls stay outside it. METROLIST and NONE draw
- * [metrolist], Metrolist's own cross-fade, untouched.
+ * [FullscreenArtworkBleed] the static layer uses (cover, blurred bleed below it, toned top band). The Sketch Wave zoom and
+ * effect go on the sharp cover only ([LocalSketchCoverLayer]); the blurred continuation and the top band stay still, and
+ * so do the status-bar scrim and the controls. METROLIST and NONE draw [metrolist], Metrolist's own cross-fade, untouched.
  *
- * Both panes measure the contrast under the title, and a [FullBleedContrastGate] lets only the pane on screen set
- * the title colours, so they follow the reveal instead of flipping when the change starts.
+ * The pane on screen and the one for the current song measure the contrast under the title; the outgoing pane that has
+ * been replaced does not. A [FullBleedContrastGate] lets only the pane on screen set the title colours, so they follow
+ * the reveal instead of flipping when the change starts.
  */
 @Composable
 internal fun FullBleedArtworkTransitionHost(
@@ -76,6 +84,7 @@ internal fun FullBleedArtworkTransitionHost(
     val gate = remember { FullBleedContrastGate<FullscreenArtworkContrast>() }
     val currentOnContrast by rememberUpdatedState(onContrastChanged)
     val currentSongUrl by rememberUpdatedState(thumbnailUrl)
+    var visibleUrl by remember { mutableStateOf<String?>(thumbnailUrl) }
     // The player keys its title colours by the current song, so a new song keeps what is on screen until its own art shows.
     LaunchedEffect(thumbnailUrl) { gate.held?.let { currentOnContrast(thumbnailUrl, it) } }
     ObsidianArtworkTransition(
@@ -87,6 +96,7 @@ internal fun FullBleedArtworkTransitionHost(
         crossfade = crossfade,
         positionFlow = source.positionFlow,
         cover = { url, coverModifier ->
+            val sharpLayer = LocalSketchCoverLayer.current
             Box(coverModifier) {
                 if (url != null) {
                     FullscreenArtworkBleed(
@@ -99,11 +109,46 @@ internal fun FullBleedArtworkTransitionHost(
                         onContrastChanged = { reported, contrast ->
                             gate.report(reported, contrast)?.let { currentOnContrast(currentSongUrl, it.contrast) }
                         },
+                        sharpLayer = sharpLayer,
+                        measureContrast = fullBleedPaneMeasuresContrast(url, thumbnailUrl, visibleUrl),
                     )
                 }
             }
         },
         metrolist = metrolist,
-        onVisibleArtworkUrl = { url -> gate.show(url)?.let { currentOnContrast(currentSongUrl, it.contrast) } },
+        onVisibleArtworkUrl = { url ->
+            visibleUrl = url
+            gate.show(url)?.let { currentOnContrast(currentSongUrl, it.contrast) }
+        },
+        effectOnCover = true,
     )
+}
+
+private class VideoCoverChangeHolder {
+    var value = VideoCoverChange()
+}
+
+/**
+ * Whether the song change in progress involves a video cover on either side, from the playing song ([songKey],
+ * [hasVideo]) and the one before it, and not from the song on screen. See [VideoCoverChange]. [displayedIsPlaying] is
+ * true once the player shows the playing song, which starts the hold that lets Metrolist's own cover cross-fade finish.
+ */
+@Composable
+internal fun rememberVideoCoverChange(
+    songKey: String?,
+    hasVideo: Boolean,
+    displayedIsPlaying: Boolean,
+): Boolean {
+    val previous = remember { VideoCoverChangeHolder() }
+    var elapsedGeneration by remember { mutableIntStateOf(-1) }
+    // Pure in the previous result, which only advances after a composition has been applied.
+    val state = nextVideoCoverChange(previous.value, songKey, hasVideo, holdElapsed = elapsedGeneration == previous.value.generation)
+    SideEffect { previous.value = state }
+    LaunchedEffect(state.generation, state.involvesVideo, hasVideo, displayedIsPlaying) {
+        if (state.involvesVideo && !hasVideo && displayedIsPlaying) {
+            delay(VIDEO_COVER_FADE_HOLD_MS)
+            elapsedGeneration = state.generation
+        }
+    }
+    return state.involvesVideo
 }
