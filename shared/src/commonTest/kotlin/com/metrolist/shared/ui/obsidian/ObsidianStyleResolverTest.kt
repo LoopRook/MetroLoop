@@ -8,7 +8,9 @@ package com.metrolist.shared.ui.obsidian
 import com.metrolist.shared.settings.ObsidianPlayerLayout
 import com.metrolist.shared.settings.ObsidianToggle
 import com.metrolist.shared.settings.ProgressBarStyle
+import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.settings.SongTransitionStyle
+import com.russhwolf.settings.MapSettings
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -106,8 +108,34 @@ class ObsidianStyleResolverTest {
     }
 
     @Test
-    fun motionOffLeavesMetrolistTransitionUntouched() {
+    fun motionOffForcesEveryTransitionToNone() {
         val style = resolveObsidianStyle(ObsidianPrefs(master = false), motionEnabled = false, caps = caps)
-        assertEquals(SongTransitionKind.METROLIST, style.transition)
+        assertEquals(SongTransitionKind.NONE, style.transition)
+    }
+
+    @Test
+    fun masterOffResolvesExactlyToMetrolistBaseline() {
+        val style = resolveObsidianStyle(ObsidianPrefs(master = false), motionEnabled = true, caps = ObsidianCaps(nativeBlur = true))
+        assertEquals(ObsidianStyle.Metrolist, style)
+    }
+
+    @Test
+    fun nativeBlurNeedsBlurInAndCapability() {
+        val on = resolveObsidianStyle(ObsidianPrefs(master = true), motionEnabled = true, caps = ObsidianCaps(nativeBlur = true))
+        assertTrue(on.nativeBlur)
+        val noCap = resolveObsidianStyle(ObsidianPrefs(master = true), motionEnabled = true, caps = ObsidianCaps(nativeBlur = false))
+        assertFalse(noCap.nativeBlur)
+    }
+
+    @Test
+    fun persistedDefaultsAreMasterOffAndOptionsAuto() {
+        val settings = Settings(MapSettings())
+        assertFalse(settings.metroLoopObsidianMaster)
+        assertEquals(ObsidianPlayerLayout.AUTO, settings.metroLoopPlayerLayout)
+        assertEquals(SongTransitionStyle.AUTO, settings.metroLoopSongTransition)
+        assertEquals(ProgressBarStyle.AUTO, settings.metroLoopProgressBar)
+        assertEquals(ObsidianToggle.AUTO, settings.metroLoopPlayerMorph)
+        assertEquals(ObsidianToggle.AUTO, settings.metroLoopPressSquish)
+        assertEquals(ObsidianToggle.AUTO, settings.metroLoopTextBlurIn)
     }
 }

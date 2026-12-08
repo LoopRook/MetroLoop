@@ -157,6 +157,7 @@ import com.metrolist.shared.constants.LyricsShareImageStyleKey
 import com.metrolist.shared.constants.LyricsShowOriginalLyricsKey
 import com.metrolist.shared.constants.LyricsYoutubeCaptionsEnabledKey
 import com.metrolist.shared.constants.MatugenThemeKey
+// MetroLoop: Obsidian style preference keys
 import com.metrolist.shared.constants.MetroLoopObsidianMasterKey
 import com.metrolist.shared.constants.MetroLoopPlayerLayoutKey
 import com.metrolist.shared.constants.MetroLoopPlayerMorphKey

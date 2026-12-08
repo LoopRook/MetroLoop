@@ -49,6 +49,7 @@ data class ObsidianStyle(
     val morph: Boolean,
     val pressSquish: Boolean,
     val textBlurIn: Boolean,
+    // True only when text blur-in is on and the device supports native blur.
     val nativeBlur: Boolean,
 ) {
     companion object {
@@ -74,7 +75,7 @@ private fun ObsidianToggle.resolve(master: Boolean): Boolean =
 
 /**
  * AUTO takes the Obsidian value when the master is on and the Metrolist value otherwise.
- * With motion disabled the Obsidian transitions become an instant swap and morph, squish and blur-in
+ * With motion disabled every transition becomes an instant swap (NONE) and morph, squish and blur-in
  * are off; the layout and the progress bar style are unchanged.
  */
 fun resolveObsidianStyle(
@@ -99,17 +100,18 @@ fun resolveObsidianStyle(
     val progress =
         when (prefs.progress) {
             ProgressBarStyle.AUTO -> if (master) ProgressBarStyle.OBSIDIAN_SQUIGGLY else ProgressBarStyle.METROLIST
-            else -> prefs.progress
+            ProgressBarStyle.METROLIST -> ProgressBarStyle.METROLIST
+            ProgressBarStyle.OBSIDIAN_SQUIGGLY -> ProgressBarStyle.OBSIDIAN_SQUIGGLY
         }
+    val textBlurIn = motionEnabled && prefs.blurIn.resolve(master)
     return ObsidianStyle(
         obsidianLayout = layout,
-        transition =
-            if (!motionEnabled && transition != SongTransitionKind.METROLIST) SongTransitionKind.NONE else transition,
+        transition = if (motionEnabled) transition else SongTransitionKind.NONE,
         progress = progress,
         morph = motionEnabled && prefs.morph.resolve(master),
         pressSquish = motionEnabled && prefs.squish.resolve(master),
-        textBlurIn = motionEnabled && prefs.blurIn.resolve(master),
-        nativeBlur = caps.nativeBlur,
+        textBlurIn = textBlurIn,
+        nativeBlur = textBlurIn && caps.nativeBlur,
     )
 }
 
