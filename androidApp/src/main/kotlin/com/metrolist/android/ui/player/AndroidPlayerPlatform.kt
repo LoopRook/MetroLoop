@@ -67,6 +67,7 @@ import com.metrolist.shared.generated.resources.unknown
 import com.metrolist.shared.listentogether.ListenTogetherManager
 import com.metrolist.shared.listentogether.ListenTogetherRoomRole
 import com.metrolist.shared.model.SongItem
+import com.metrolist.shared.playback.automix.PlannedMixWindow // MetroLoop: T12
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.settings.displayName
 import com.metrolist.shared.state.SongLikeState
@@ -80,6 +81,7 @@ import com.metrolist.shared.ui.player.PlayerPlatform
 import com.metrolist.shared.viewmodels.LyricsUiState
 import com.metrolist.shared.viewmodels.PlayerViewModel
 import com.metrolist.shared.youtube.playback.PlaybackResource
+import kotlinx.coroutines.flow.StateFlow // MetroLoop: T12
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.getPluralString
 import org.jetbrains.compose.resources.stringResource
@@ -129,6 +131,9 @@ class AndroidPlayerPlatform(
         }
         return enabled
     }
+
+    // MetroLoop: T12 the connection's mix window for the progress bar marker.
+    override val plannedMixWindow: StateFlow<PlannedMixWindow?> get() = playerConnection.plannedMixWindow
 
     @Composable
     override fun artworkCrossfade(currentSongId: String?): PlayerArtworkCrossfade {

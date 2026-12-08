@@ -128,6 +128,7 @@ import com.metrolist.shared.playback.QueuePlaybackRequest
 import com.metrolist.shared.playback.SleepTimerController
 import com.metrolist.shared.playback.TokenlessStreamRenewal
 import com.metrolist.shared.playback.asManuallyAddedQueueItem
+import com.metrolist.shared.playback.automix.PlannedMixWindow // MetroLoop: T12
 import com.metrolist.shared.playback.enqueueOrStartQueue
 import com.metrolist.shared.playback.findPlaybackHttpStatusCode
 import com.metrolist.shared.playback.isMediaTransportFailure
@@ -435,6 +436,7 @@ class MusicService :
     private lateinit var queueCoordinator: AndroidQueueCoordinator
     private lateinit var transitions: AndroidQueueTransitions
     internal val crossfadeState: StateFlow<AndroidCrossfadeState?> get() = transitions.crossfadeState
+    internal val plannedMixWindow: StateFlow<PlannedMixWindow?> get() = transitions.plannedMixWindow // MetroLoop: T12
     private val _repeatMode = MutableStateFlow(Player.REPEAT_MODE_OFF)
     val repeatMode: StateFlow<Int> = _repeatMode.asStateFlow()
     private val _shuffleModeEnabled = MutableStateFlow(false)
