@@ -63,5 +63,9 @@ Obsidian's "analysis" is synthesised from a hash of the track id; there is no au
 |---|---|---|
 | `S/playback/automix/TrackAnalysis.kt` | the field set recorded from Obsidian's `TrackAnalysis` | Field names and the mix candidate vocabulary (`outro_start`, `energy_cliff`, `content_end`, `intro_drop`, `main_drop`, `pickup`, `phrase`); no source copied. |
 | `S/playback/automix/AnalysisStore.kt`, `Sha1.kt`, `jvmSharedMain/.../FileAnalysisDirectory.kt` | Obsidian's analysis cache behaviour | One JSON file per track, atomic writes, small memory LRU, pruning by age, 5 s duration check; re-implemented, no source copied. SHA-1 is written from FIPS 180-4. |
+| `S/playback/automix/dsp/Fft.kt` | Cooley and Tukey (1965); Sorensen et al. (1987) | Textbook radix-2 FFT with the real-input packing; no source copied. |
+| `S/playback/automix/dsp/Stft.kt` | `librosa.stft` conventions (ISC) | Centred frames and periodic Hann window; written from the definition. |
+| `S/playback/automix/dsp/Resampler.kt` | Crochiere and Rabiner (1983); Kaiser (1974) | Polyphase FIR resampler with a Kaiser-windowed sinc; written from the references. |
+| `S/playback/automix/dsp/MelBank.kt` | Slaney, Auditory Toolbox (1998); `librosa.filters.mel` (ISC) | Slaney mel scale and area normalisation; re-derived, no source copied. |
 
 No Haze, Kawarp, Spicy Lyrics, compose-cupertino or SF Pro code or assets are bundled. Blur goes through Compose and Metrolist's `BlurCompat`, icons come from Material Symbols, and fonts follow the app setting.
