@@ -25,7 +25,11 @@ internal enum class ArtworkChangeSource {
     /** The track ended on its own. */
     AUTO,
 
-    /** Swipe on the artwork. Metrolist's pane slide already covers it, so no transition plays. */
+    /**
+     * Swipe on the artwork. In Classic and Sketch Wave the slide is off ([SwipeArtworkMode.TRANSITION]), so a
+     * swipe plays the same transition as a button skip (the manual-skip driver). In Metrolist style or with
+     * motion off the tracker is never read and Metrolist's pane slide covers the change.
+     */
     SWIPE,
 }
 
@@ -80,16 +84,18 @@ internal fun classifyArtworkChange(
         else -> ArtworkChangeSource.MANUAL
     }
 
-/** SWIPE plays nothing; an active crossfade/automix drives the timeline; otherwise manual vs natural. */
+/**
+ * An active crossfade/automix drives the timeline; otherwise a track that ended on its own plays the natural
+ * timeline, and a skip (button or swipe) plays the manual-skip profile.
+ */
 internal fun selectArtworkDriver(
     source: ArtworkChangeSource,
     mixActive: Boolean,
 ): ArtworkDriver =
     when {
-        source == ArtworkChangeSource.SWIPE -> ArtworkDriver.NONE
         mixActive -> ArtworkDriver.MIX
-        source == ArtworkChangeSource.MANUAL -> ArtworkDriver.MANUAL_SKIP
-        else -> ArtworkDriver.NATURAL
+        source == ArtworkChangeSource.AUTO -> ArtworkDriver.NATURAL
+        else -> ArtworkDriver.MANUAL_SKIP
     }
 
 /** One step of a wall-clock driver. */

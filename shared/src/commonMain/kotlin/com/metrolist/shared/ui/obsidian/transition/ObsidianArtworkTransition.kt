@@ -51,9 +51,9 @@ import kotlin.time.TimeSource
  * Song-change transition for the player artwork.
  *
  * METROLIST and NONE (motion off) render [metrolist] untouched. CLASSIC and SKETCH_WAVE render two
- * artwork panes through [cover] and play on next, previous and automatic advance. A swipe on the
- * artwork changes the art in place, because Metrolist's pane slide already covers it. The direction
- * comes from the queue-index delta.
+ * artwork panes through [cover] and play on every track change: next, previous, automatic advance and an
+ * artwork swipe. The swipe box turns its pane slide off in these modes ([swipeArtworkMode]), and a swipe
+ * plays the manual-skip profile like a button skip. The direction comes from the queue-index delta.
  *
  * @param enabled false while the player content is hidden or lyrics are showing: art changes in place.
  * @param artworkUrl the artwork URL the player shows now.

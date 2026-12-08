@@ -272,6 +272,8 @@ import com.metrolist.shared.ui.obsidian.layout.useObsidianPortraitLayout // Metr
 import com.metrolist.shared.ui.obsidian.rememberObsidianStyle // MetroLoop: Obsidian layout
 import com.metrolist.shared.ui.obsidian.transition.ArtworkChangeTracker // MetroLoop: song-change transition
 import com.metrolist.shared.ui.obsidian.transition.ObsidianArtworkTransition // MetroLoop: song-change transition
+import com.metrolist.shared.ui.obsidian.transition.SwipeArtworkMode // MetroLoop: song-change transition
+import com.metrolist.shared.ui.obsidian.transition.swipeArtworkMode // MetroLoop: song-change transition
 import com.metrolist.shared.ui.theme.ComponentShapes
 import com.metrolist.shared.ui.theme.LocalPlayerDarkThemeColorScheme
 import com.metrolist.shared.ui.utils.supportsNativeBlur
@@ -324,6 +326,8 @@ internal fun ArtworkSwipeBox(
     modifier: Modifier = Modifier,
     contentAlignment: Alignment = Alignment.Center,
     swipeEdgePadding: Dp = 0.dp,
+    // MetroLoop: false in Classic / Sketch Wave: the swipe only changes the song, no slide and no neighbour panes.
+    slideEnabled: Boolean = true,
     adjacentArtwork: @Composable BoxScope.(url: String) -> Unit,
     overlay: @Composable BoxScope.() -> Unit,
     content: @Composable BoxScope.() -> Unit,
@@ -352,7 +356,13 @@ internal fun ArtworkSwipeBox(
     val offset = remember { Animatable(0f) }
     var isDragging by remember { mutableStateOf(false) }
     var dragOffsetPx by remember { mutableFloatStateOf(0f) }
-    val displayedOffsetPx = if (isDragging) dragOffsetPx else offset.value
+    // MetroLoop: without the slide the artwork never moves, so no offset can stay behind.
+    val displayedOffsetPx =
+        when {
+            !slideEnabled -> 0f
+            isDragging -> dragOffsetPx
+            else -> offset.value
+        }
     val scope = rememberCoroutineScope()
     val settleSpec =
         remember { spring<Float>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMedium) }
@@ -377,7 +387,8 @@ internal fun ArtworkSwipeBox(
             modifier
                 .then(if (swipeEdgePadding > 0.dp) Modifier.clipToBounds() else Modifier)
                 .onSizeChanged { containerWidthPx = it.width.toFloat() }
-                .pointerInput(enabled, sensitivity, swipeEdgePadding, isRtl) {
+                // MetroLoop: slideEnabled is a key, so a style change restarts the gesture handler.
+                .pointerInput(enabled, sensitivity, swipeEdgePadding, isRtl, slideEnabled) {
                     if (!enabled) return@pointerInput
                     val velocityTracker = VelocityTracker()
 
@@ -451,16 +462,19 @@ internal fun ArtworkSwipeBox(
                                     frozenLeftUrl = leftAtRelease
                                     frozenRightUrl = rightAtRelease
                                     freezePanes = true
-                                    offset.animateTo(
-                                        settleDirection * (paneWidth + paneSpacingPx),
-                                        settleSpec,
-                                        initialVelocity =
-                                            if (isFromLeft) {
-                                                velocityX.coerceIn(0f, paneWidth * 1.5f)
-                                            } else {
-                                                velocityX.coerceIn(-paneWidth * 1.5f, 0f)
-                                            },
-                                    )
+                                    // MetroLoop: without the slide the song changes at once and the transition plays.
+                                    if (slideEnabled) {
+                                        offset.animateTo(
+                                            settleDirection * (paneWidth + paneSpacingPx),
+                                            settleSpec,
+                                            initialVelocity =
+                                                if (isFromLeft) {
+                                                    velocityX.coerceIn(0f, paneWidth * 1.5f)
+                                                } else {
+                                                    velocityX.coerceIn(-paneWidth * 1.5f, 0f)
+                                                },
+                                        )
+                                    }
                                     if (currentPlaybackTrackKey() == keyAtDragStart) {
                                         val positionBeforeNavigation = currentPositionFlow.value
                                         navigate()
@@ -583,7 +597,7 @@ internal fun ArtworkSwipeBox(
                                 rightAtRelease = rightAtRelease,
                                 paneWidth = paneWidth,
                                 velocityX = velocityX,
-                                offsetAtRelease = offsetAtRelease,
+                                offsetAtRelease = if (slideEnabled) offsetAtRelease else 0f, // MetroLoop: no stuck offset
                             )
                         }
                     } finally {
@@ -604,7 +618,7 @@ internal fun ArtworkSwipeBox(
                 },
     ) {
         // Keep neighboring images loaded so they appear immediately during a swipe.
-        if (enabled) {
+        if (enabled && slideEnabled) { // MetroLoop: no neighbour panes without the slide
             shownLeftUrl?.let { url ->
                 Box(
                     contentAlignment = contentAlignment,
@@ -2335,8 +2349,28 @@ fun PlayerScreen(
 
                                                 // MetroLoop: remembers whether a track change came from an artwork swipe.
                                                 val artworkChangeTracker = remember { ArtworkChangeTracker() }
+                                                // MetroLoop: Classic / Sketch Wave replace the pane slide, but only where they draw the artwork.
+                                                val artworkSwipeMode =
+                                                    swipeArtworkMode(
+                                                        swipeEnabled = artworkSwipeEnabled,
+                                                        transition = obsidianStyle.transition,
+                                                        transitionHostsArtwork =
+                                                            !showVideoSurface &&
+                                                                !usesFullscreenThumbnail &&
+                                                                !usesCanvasThumbnail &&
+                                                                !artworkBesideTitle &&
+                                                                currentSong?.displayThumbnail != null &&
+                                                                !(
+                                                                    isVideoModeActive &&
+                                                                        videoPlaybackResource?.hasVideo == true &&
+                                                                        bottomSheetState.isCollapsed
+                                                                ) &&
+                                                                LocalPlayerContentActive.current &&
+                                                                !uiState.isLyricsVisible,
+                                                    )
                                                 ArtworkSwipeBox(
                                                     enabled = artworkSwipeEnabled,
+                                                    slideEnabled = artworkSwipeMode != SwipeArtworkMode.TRANSITION, // MetroLoop: no slide
                                                     sensitivity = Settings.shared.swipeSensitivity,
                                                     canNavigatePrevious = uiState.hasPreviousTrack(),
                                                     canNavigateNext = uiState.canSkipNext,
@@ -2351,7 +2385,7 @@ fun PlayerScreen(
                                                     replacementArtworkReady = replacementArtworkReady,
                                                     currentPositionFlow = viewModel.currentPosition,
                                                     playbackTrackKey = viewModel::currentTrackKey,
-                                                    // MetroLoop: a swipe keeps Metrolist's pane slide, so mark it as the change source.
+                                                    // MetroLoop: mark the change source; Classic / Sketch Wave play their transition for a swipe.
                                                     onPrevious = {
                                                         artworkChangeTracker.markSwipe()
                                                         viewModel.previous()

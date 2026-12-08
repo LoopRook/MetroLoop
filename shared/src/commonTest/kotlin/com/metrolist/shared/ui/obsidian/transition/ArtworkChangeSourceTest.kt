@@ -39,10 +39,30 @@ class ArtworkChangeSourceTest {
     }
 
     @Test
-    fun swipeIsNeverPlayedAsATransition() {
-        assertEquals(ArtworkDriver.NONE, selectArtworkDriver(ArtworkChangeSource.SWIPE, mixActive = false))
-        // Even inside a crossfade the swipe keeps Metrolist's pane slide.
-        assertEquals(ArtworkDriver.NONE, selectArtworkDriver(ArtworkChangeSource.SWIPE, mixActive = true))
+    fun aSwipePlaysTheManualSkipDriverLikeAButtonSkip() {
+        assertEquals(ArtworkDriver.MANUAL_SKIP, selectArtworkDriver(ArtworkChangeSource.SWIPE, mixActive = false))
+        assertEquals(
+            selectArtworkDriver(ArtworkChangeSource.MANUAL, mixActive = false),
+            selectArtworkDriver(ArtworkChangeSource.SWIPE, mixActive = false),
+        )
+        assertEquals(
+            planDriverSteps(ArtworkDriver.MANUAL_SKIP, 0),
+            planDriverSteps(selectArtworkDriver(ArtworkChangeSource.SWIPE, mixActive = false), 0),
+        )
+    }
+
+    @Test
+    fun aSwipeInsideACrossfadeFollowsTheMixLikeAnyOtherChange() {
+        assertEquals(ArtworkDriver.MIX, selectArtworkDriver(ArtworkChangeSource.SWIPE, mixActive = true))
+    }
+
+    @Test
+    fun noSourceSelectsTheNoTransitionDriver() {
+        for (source in ArtworkChangeSource.entries) {
+            for (mix in listOf(false, true)) {
+                assertTrue(selectArtworkDriver(source, mix) != ArtworkDriver.NONE, "$source mix=$mix")
+            }
+        }
         assertTrue(planDriverSteps(ArtworkDriver.NONE, 0).isEmpty())
     }
 
