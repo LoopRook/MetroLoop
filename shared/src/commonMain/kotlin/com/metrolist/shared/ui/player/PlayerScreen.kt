@@ -257,6 +257,10 @@ import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.navigation.NavigationBackHandler
 import com.metrolist.shared.ui.navigation.blockInput
 import com.metrolist.shared.ui.obsidian.background.ObsidianMeshBackground // MetroLoop: T13 Live Background
+import com.metrolist.shared.ui.obsidian.immersive.FullBleedTransitionSource // MetroLoop: T14a full-bleed transition
+import com.metrolist.shared.ui.obsidian.immersive.artworkTransitionHostsArtwork // MetroLoop: T14a full-bleed transition
+import com.metrolist.shared.ui.obsidian.immersive.fullBleedTransitionRuns // MetroLoop: T14a full-bleed transition
+import com.metrolist.shared.ui.obsidian.immersive.fullBleedTransitionSlotAvailable // MetroLoop: T14a full-bleed transition
 import com.metrolist.shared.ui.obsidian.layout.ObsidianActionRow // MetroLoop: Obsidian layout
 import com.metrolist.shared.ui.obsidian.layout.ObsidianCodecBadge // MetroLoop: Obsidian layout
 import com.metrolist.shared.ui.obsidian.layout.ObsidianPlayerControls // MetroLoop: Obsidian layout
@@ -1485,6 +1489,22 @@ fun PlayerScreen(
             val staticFullscreenArtwork =
                 usesFullscreenThumbnail && currentSong?.displayThumbnail != null && !uiState.isLyricsVisible &&
                     !showVideoSurface && !(renderAnimatedCover && isArtworkCover) && !usesCanvasThumbnail
+            // MetroLoop: T14a the full-bleed layer hosts the song-change transition like the compact card, so these live up here.
+            val artworkChangeTracker = remember { ArtworkChangeTracker() }
+            val artworkTransitionOn = artworkTransitionEnabled(contentActive, uiState.isLyricsVisible)
+            val fullBleedTransitionSlot =
+                fullBleedTransitionSlotAvailable(
+                    usesFullBleedArtwork = usesFullscreenThumbnail,
+                    hasArtwork = currentSong?.displayThumbnail != null,
+                    isLandscape = useLandscapeLayout,
+                    lyricsVisible = uiState.isLyricsVisible,
+                    showVideoSurface = showVideoSurface,
+                    animatedCoverPresent = renderAnimatedCover && isArtworkCover,
+                    usesCanvasThumbnail = usesCanvasThumbnail,
+                    canvasTall = currentCanvasLayer?.tall == true,
+                )
+            // Metrolist style and motion off keep the stock path, so only Classic and Sketch Wave wrap the layer.
+            val fullBleedTransitionOn = fullBleedTransitionRuns(obsidianStyle.transition, fullBleedTransitionSlot, enabled = true)
             val currentArtworkContrast =
                 fullscreenContrast
                     ?.takeIf {
@@ -1640,6 +1660,19 @@ fun PlayerScreen(
                                             onContrastChanged = { url, contrast ->
                                                 if (url == currentSong.displayThumbnail) fullscreenContrast = contrast?.let { url to it }
                                             },
+                                            // MetroLoop: T14a Classic / Sketch Wave on the cover.
+                                            artworkTransition =
+                                                if (fullBleedTransitionOn) {
+                                                    FullBleedTransitionSource(
+                                                        tracker = artworkChangeTracker,
+                                                        enabled = artworkTransitionOn,
+                                                        uiState = uiState,
+                                                        artworkReady = displaysPlayingSong && replacementArtworkReady,
+                                                        positionFlow = viewModel.currentPosition,
+                                                    )
+                                                } else {
+                                                    null
+                                                },
                                             canvasContent =
                                                 if (renderAnimatedCover && !uiState.isLyricsVisible && isArtworkCover) {
                                                     { modifier, onFrame ->
@@ -2388,8 +2421,6 @@ fun PlayerScreen(
 
                                                 if (activeLyricsAboveArtwork) placeActiveLyrics()
 
-                                                // MetroLoop: remembers whether a track change came from an artwork swipe.
-                                                val artworkChangeTracker = remember { ArtworkChangeTracker() }
                                                 // MetroLoop: Classic / Sketch Wave replace the pane slide, but only where they draw the artwork.
                                                 // The same slot predicate decides the render branch below, so the two cannot drift.
                                                 val artworkTransitionSlot =
@@ -2403,16 +2434,18 @@ fun PlayerScreen(
                                                                 videoPlaybackResource?.hasVideo == true &&
                                                                 bottomSheetState.isCollapsed,
                                                     )
-                                                val artworkTransitionOn =
-                                                    artworkTransitionEnabled(LocalPlayerContentActive.current, uiState.isLyricsVisible)
                                                 val artworkSwipeMode =
                                                     swipeArtworkMode(
                                                         swipeEnabled = artworkSwipeEnabled,
                                                         transition = obsidianStyle.transition,
+                                                        // MetroLoop: T14a the full-bleed layer counts as a transition slot too.
                                                         transitionHostsArtwork =
-                                                            artworkTransitionSlot &&
-                                                                currentSong?.displayThumbnail != null &&
-                                                                artworkTransitionOn,
+                                                            artworkTransitionHostsArtwork(
+                                                                compactSlot = artworkTransitionSlot,
+                                                                fullBleedSlot = fullBleedTransitionSlot,
+                                                                hasArtwork = currentSong?.displayThumbnail != null,
+                                                                transitionEnabled = artworkTransitionOn,
+                                                            ),
                                                     )
                                                 ArtworkSwipeBox(
                                                     enabled = artworkSwipeEnabled,

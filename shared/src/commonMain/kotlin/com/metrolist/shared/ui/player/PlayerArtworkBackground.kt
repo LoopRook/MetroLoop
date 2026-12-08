@@ -85,6 +85,8 @@ import com.metrolist.shared.ui.components.PrefetchPlayerArtwork
 import com.metrolist.shared.ui.components.images.AsyncImage
 import com.metrolist.shared.ui.components.playbackAnimationDelayMillis
 import com.metrolist.shared.ui.components.playbackAnimationOrigin
+import com.metrolist.shared.ui.obsidian.immersive.FullBleedArtworkTransitionHost // MetroLoop: T14a
+import com.metrolist.shared.ui.obsidian.immersive.FullBleedTransitionSource // MetroLoop: T14a
 import com.metrolist.shared.ui.utils.artworkHorizontalProgressiveBlur
 import com.metrolist.shared.ui.utils.supportsNativeBlur
 import com.metrolist.shared.ui.utils.toImageBitmap
@@ -271,6 +273,7 @@ internal fun FullscreenThumbnailBackground(
     textBounds: Rect? = null,
     favoriteBounds: Rect? = null,
     onContrastChanged: (String, FullscreenArtworkContrast?) -> Unit = { _, _ -> },
+    artworkTransition: FullBleedTransitionSource? = null, // MetroLoop: T14a song-change transition on the static cover
 ) {
     if (isLandscape) {
         LandscapeFullscreenThumbnailBackground(
@@ -376,7 +379,8 @@ internal fun FullscreenThumbnailBackground(
             }
         }
 
-        PlayerBackgroundArtwork(thumbnailUrl, artworkCrossfade) { currentUrl ->
+        // MetroLoop: T14a the body below was the trailing lambda of PlayerBackgroundArtwork; it is now shared by both paths.
+        val artworkContent: @Composable (String) -> Unit = artworkContent@{ currentUrl ->
             val artworkBitmap = rememberFullscreenArtworkBitmap(currentUrl, artworkSize)
             if (usesArtworkBleed) {
                 FullscreenArtworkBleed(
@@ -388,7 +392,7 @@ internal fun FullscreenThumbnailBackground(
                     favoriteBounds = favoriteBounds.takeIf { currentUrl == thumbnailUrl },
                     onContrastChanged = onContrastChanged,
                 )
-                return@PlayerBackgroundArtwork
+                return@artworkContent // MetroLoop: T14a
             }
             val backdropBitmap = if (canvasTall) null else canvasFrame ?: artworkBitmap
             if (backdropBitmap != null && hasVideo) {
@@ -458,6 +462,23 @@ internal fun FullscreenThumbnailBackground(
                     contentScale = ContentScale.Crop,
                 )
             }
+        }
+        // MetroLoop: T14a Classic / Sketch Wave take over the static cover; everything else keeps Metrolist's cross-fade.
+        if (artworkTransition != null && usesArtworkBleed) {
+            FullBleedArtworkTransitionHost(
+                source = artworkTransition,
+                thumbnailUrl = thumbnailUrl,
+                crossfade = artworkCrossfade,
+                artworkSize = artworkSize,
+                viewport = with(density) { IntSize(maxWidth.roundToPx(), maxHeight.roundToPx()) },
+                topInset = with(density) { statusBarFadeHeight.roundToPx() },
+                textBounds = textBounds,
+                favoriteBounds = favoriteBounds,
+                onContrastChanged = onContrastChanged,
+                metrolist = { PlayerBackgroundArtwork(thumbnailUrl, artworkCrossfade, artworkContent) },
+            )
+        } else {
+            PlayerBackgroundArtwork(thumbnailUrl, artworkCrossfade, artworkContent)
         }
 
         if (animatedCoverUrl != null || canvasContent != null) {
@@ -801,8 +822,9 @@ internal fun Modifier.landscapeControlsScrim(
         )
     }
 
+// MetroLoop: T14a internal (was private) so the transition panes can load their own cover.
 @Composable
-private fun rememberFullscreenArtworkBitmap(
+internal fun rememberFullscreenArtworkBitmap(
     thumbnailUrl: String,
     targetSize: IntSize,
 ): ImageBitmap? {

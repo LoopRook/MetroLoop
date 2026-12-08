@@ -41,6 +41,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -60,6 +61,8 @@ import kotlin.time.TimeSource
  * @param artworkReady true once that artwork belongs to the playing track and has loaded.
  * @param cover draws one artwork pane for a URL.
  * @param metrolist Metrolist's own artwork.
+ * @param onVisibleArtworkUrl the URL of the pane that is on screen now: it changes when the incoming art is
+ * revealed, not when the session starts. The full-bleed layer uses it to keep the title colours on the visible art.
  */
 @Composable
 internal fun ObsidianArtworkTransition(
@@ -73,6 +76,7 @@ internal fun ObsidianArtworkTransition(
     cover: @Composable (url: String?, modifier: Modifier) -> Unit,
     metrolist: @Composable () -> Unit,
     modifier: Modifier = Modifier.fillMaxSize(),
+    onVisibleArtworkUrl: (String?) -> Unit = {},
 ) {
     when (rememberObsidianStyle().transition) {
         SongTransitionKind.METROLIST, SongTransitionKind.NONE -> {
@@ -80,11 +84,22 @@ internal fun ObsidianArtworkTransition(
         }
 
         SongTransitionKind.CLASSIC -> {
-            ClassicArtwork(tracker, enabled, uiState, artworkUrl, artworkReady, positionFlow, modifier, cover)
+            ClassicArtwork(tracker, enabled, uiState, artworkUrl, artworkReady, positionFlow, modifier, cover, onVisibleArtworkUrl)
         }
 
         SongTransitionKind.SKETCH_WAVE -> {
-            SketchWaveArtwork(tracker, enabled, uiState, artworkUrl, artworkReady, crossfade, positionFlow, modifier, cover)
+            SketchWaveArtwork(
+                tracker = tracker,
+                enabled = enabled,
+                uiState = uiState,
+                artworkUrl = artworkUrl,
+                artworkReady = artworkReady,
+                crossfade = crossfade,
+                positionFlow = positionFlow,
+                modifier = modifier,
+                cover = cover,
+                onVisibleArtworkUrl = onVisibleArtworkUrl,
+            )
         }
     }
 }
@@ -163,6 +178,7 @@ private fun ClassicArtwork(
     positionFlow: StateFlow<Long>,
     modifier: Modifier,
     cover: @Composable (url: String?, modifier: Modifier) -> Unit,
+    onVisibleArtworkUrl: (String?) -> Unit,
 ) {
     var frame by remember { mutableStateOf(ClassicFrame(0, artworkUrl)) }
     var direction by remember { mutableIntStateOf(1) }
@@ -197,6 +213,8 @@ private fun ClassicArtwork(
         },
         onArtworkUrl = { url -> if (pending.job == null) frame = frame.copy(url = url) },
     )
+    val currentOnVisible by rememberUpdatedState(onVisibleArtworkUrl)
+    LaunchedEffect(frame.url) { currentOnVisible(frame.url) }
     AnimatedContent(
         targetState = frame,
         modifier = modifier,
@@ -421,6 +439,12 @@ private class SketchWaveController(
         wall.floatValue = SKETCH_WAVE_DURATION_MS.toFloat()
     }
 
+    /** The URL of the pane on screen: the incoming one from the retract end on, as in [slotAlpha]. */
+    fun visibleUrl(): String? {
+        val current = session ?: return urls[shown]
+        return if (wall.floatValue >= SKETCH_RETRACT_END_MS) urls[current.inSlot] else urls[current.outSlot]
+    }
+
     fun slotAlpha(
         slot: Int,
         renderer: SketchRenderer,
@@ -455,6 +479,7 @@ private fun SketchWaveArtwork(
     positionFlow: StateFlow<Long>,
     modifier: Modifier,
     cover: @Composable (url: String?, modifier: Modifier) -> Unit,
+    onVisibleArtworkUrl: (String?) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val currentReady = rememberUpdatedState(artworkReady)
@@ -491,6 +516,10 @@ private fun SketchWaveArtwork(
         onChange = { direction, source -> controller.onChange(direction, source, currentUrl.value) },
         onArtworkUrl = controller::onArtworkUrl,
     )
+    val currentOnVisible by rememberUpdatedState(onVisibleArtworkUrl)
+    LaunchedEffect(controller) {
+        snapshotFlow { controller.visibleUrl() }.distinctUntilChanged().collect { currentOnVisible(it) }
+    }
     val mixActive = enabled && crossfade.nextArtworkUrl != null
     LaunchedEffect(mixActive) { if (mixActive) controller.startMix() else controller.stopMix() }
     LaunchedEffect(enabled) { if (!enabled) controller.finishNow() }
