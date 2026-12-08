@@ -36,7 +36,6 @@ fun Modifier.obsidianBlurIn(
         composed {
             val progress = remember(key) { Animatable(0f) }
             LaunchedEffect(key) {
-                progress.snapTo(0f)
                 progress.animateTo(1f, ObsidianMotionTokens.SoftSpring)
             }
             graphicsLayer {
@@ -51,7 +50,7 @@ fun Modifier.obsidianBlurIn(
                     val blurred = (1f - fraction.coerceIn(0f, 1f)) * ObsidianMotionTokens.TextBlurInRadius.toPx()
                     renderEffect =
                         if (blurred > 0f) {
-                            BlurEffect(blurred, blurred, TileMode.Clamp)
+                            BlurEffect(blurred, blurred, TileMode.Decal)
                         } else {
                             null
                         }

@@ -32,7 +32,9 @@ fun classicArtworkTransform(dir: Int): ContentTransform {
                 animationSpec = tween(280, easing = FastOutSlowInEasing),
                 initialOffsetX = { fullWidth -> sign * fullWidth },
             ) +
-                fadeIn(animationSpec = tween(260)) +
+                fadeIn(
+                    animationSpec = tween(260, easing = FastOutSlowInEasing),
+                ) +
                 scaleIn(
                     animationSpec = tween(280, easing = FastOutSlowInEasing),
                     initialScale = 0.95f,
@@ -42,7 +44,9 @@ fun classicArtworkTransform(dir: Int): ContentTransform {
                 animationSpec = tween(260, easing = FastOutSlowInEasing),
                 targetOffsetX = { fullWidth -> -sign * fullWidth },
             ) +
-                fadeOut(animationSpec = tween(220)) +
+                fadeOut(
+                    animationSpec = tween(220, easing = FastOutSlowInEasing),
+                ) +
                 scaleOut(
                     animationSpec = tween(260, easing = FastOutSlowInEasing),
                     targetScale = 0.95f,

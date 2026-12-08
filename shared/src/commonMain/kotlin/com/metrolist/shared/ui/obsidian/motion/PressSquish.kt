@@ -37,8 +37,8 @@ fun Modifier.pressSquish(
         composed {
             val targetScale =
                 pressedScale.coerceIn(
-                    ObsidianMotionTokens.PRESS_SQUISH_MIN_SCALE,
-                    ObsidianMotionTokens.PRESS_SQUISH_MAX_SCALE,
+                    ObsidianMotionTokens.PRESS_SQUISH_PARAM_MIN_SCALE,
+                    ObsidianMotionTokens.PRESS_SQUISH_PARAM_MAX_SCALE,
                 )
             var pressed by remember { mutableStateOf(false) }
             val scale by animateFloatAsState(
@@ -47,8 +47,13 @@ fun Modifier.pressSquish(
                 label = "obsidian_press_squish",
             )
             graphicsLayer {
-                scaleX = scale
-                scaleY = scale
+                val clamped =
+                    scale.coerceIn(
+                        ObsidianMotionTokens.PRESS_SQUISH_VALUE_MIN_SCALE,
+                        ObsidianMotionTokens.PRESS_SQUISH_VALUE_MAX_SCALE,
+                    )
+                scaleX = clamped
+                scaleY = clamped
             }.pointerInput(enabled) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)

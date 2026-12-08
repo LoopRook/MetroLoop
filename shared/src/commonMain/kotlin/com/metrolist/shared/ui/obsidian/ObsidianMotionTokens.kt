@@ -64,8 +64,10 @@ object ObsidianMotionTokens {
     // Press squish.
     val PressSquishSpring: SpringSpec<Float> = spring(0.85f, 450f)
     const val PRESS_SQUISH_SCALE = 0.92f
-    const val PRESS_SQUISH_MIN_SCALE = 0.8f
-    const val PRESS_SQUISH_MAX_SCALE = 1.15f
+    const val PRESS_SQUISH_PARAM_MIN_SCALE = 0.85f
+    const val PRESS_SQUISH_PARAM_MAX_SCALE = 1f
+    const val PRESS_SQUISH_VALUE_MIN_SCALE = 0.8f
+    const val PRESS_SQUISH_VALUE_MAX_SCALE = 1.15f
 
     // Recovered title transition.
     const val TITLE_ENTER_FADE_MS = 350
