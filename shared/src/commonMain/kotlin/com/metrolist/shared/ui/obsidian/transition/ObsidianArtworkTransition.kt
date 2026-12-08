@@ -51,9 +51,9 @@ import kotlin.time.TimeSource
  * Song-change transition for the player artwork.
  *
  * METROLIST and NONE (motion off) render [metrolist] untouched. CLASSIC and SKETCH_WAVE render two
- * artwork panes through [cover] and play on next, previous and automatic advance. A swipe on the
- * artwork changes the art in place, because Metrolist's pane slide already covers it. The direction
- * comes from the queue-index delta.
+ * artwork panes through [cover] and play on every track change: next, previous, automatic advance and an
+ * artwork swipe. The swipe box turns its pane slide off in these modes ([swipeArtworkMode]), and a swipe
+ * plays the manual-skip profile like a button skip. The direction comes from the queue-index delta.
  *
  * @param enabled false while the player content is hidden or lyrics are showing: art changes in place.
  * @param artworkUrl the artwork URL the player shows now.
@@ -122,12 +122,14 @@ private fun ArtworkChangeEffects(
     // The track change comes first, then the artwork, so a session knows its direction before the art arrives.
     LaunchedEffect(trackKey, queueIndex) {
         val changed = trackKey != last.key
-        val direction = artworkChangeDirection(last.index, queueIndex, queueSize)
+        val indexDirection = artworkChangeDirection(last.index, queueIndex, queueSize)
         last.key = trackKey
         last.index = queueIndex
         if (!changed) return@LaunchedEffect
-        val source = tracker.consume()
-        if (trackKey != null && currentEnabled) currentOnChange(direction, source)
+        val change = tracker.consumeChange()
+        // A swipe keeps the direction of the gesture: the index delta is wrong in RTL and on a 2-entry wrap.
+        val direction = resolveArtworkDirection(change.swipeDirection, indexDirection)
+        if (trackKey != null && currentEnabled) currentOnChange(direction, change.source)
     }
     LaunchedEffect(artworkUrl) { currentOnArtworkUrl(artworkUrl) }
 }

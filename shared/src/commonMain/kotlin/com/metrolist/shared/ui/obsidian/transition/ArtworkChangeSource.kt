@@ -25,7 +25,11 @@ internal enum class ArtworkChangeSource {
     /** The track ended on its own. */
     AUTO,
 
-    /** Swipe on the artwork. Metrolist's pane slide already covers it, so no transition plays. */
+    /**
+     * Swipe on the artwork. In Classic and Sketch Wave the slide is off ([SwipeArtworkMode.TRANSITION]), so a
+     * swipe plays the same transition as a button skip (the manual-skip driver). In Metrolist style or with
+     * motion off the tracker is never read and Metrolist's pane slide covers the change.
+     */
     SWIPE,
 }
 
@@ -63,6 +67,23 @@ internal fun artworkChangeDirection(
 }
 
 /**
+ * Visual direction of a swipe from the box's `settleDirection` (+1 = the finger dragged right, -1 = left).
+ * Dragging right brings the new art in from the left, which is direction -1 (previous in LTR); dragging left
+ * is +1. This holds in RTL as well: there a right drag is "next", but the art still enters from the left.
+ */
+internal fun swipeVisualDirection(settleDirection: Int): Int = if (settleDirection > 0) -1 else 1
+
+/**
+ * A swipe knows its direction from the gesture, which is right where the queue index is not: RTL mirrors
+ * the swipe, and a two-entry repeat-all queue wraps ambiguously. Buttons and automatic advance have no
+ * gesture and use [indexDirection].
+ */
+internal fun resolveArtworkDirection(
+    swipeDirection: Int?,
+    indexDirection: Int,
+): Int = swipeDirection ?: indexDirection
+
+/**
  * A swipe wins. Otherwise a skip that went through the player's next/previous ([manualMarked]) is MANUAL
  * even in the last seconds of a track. Only an unmarked change that follows a position near the track end
  * is an automatic advance; every other unmarked change (notification or headset skip, an error skip) is
@@ -80,16 +101,18 @@ internal fun classifyArtworkChange(
         else -> ArtworkChangeSource.MANUAL
     }
 
-/** SWIPE plays nothing; an active crossfade/automix drives the timeline; otherwise manual vs natural. */
+/**
+ * An active crossfade/automix drives the timeline; otherwise a track that ended on its own plays the natural
+ * timeline, and a skip (button or swipe) plays the manual-skip profile.
+ */
 internal fun selectArtworkDriver(
     source: ArtworkChangeSource,
     mixActive: Boolean,
 ): ArtworkDriver =
     when {
-        source == ArtworkChangeSource.SWIPE -> ArtworkDriver.NONE
         mixActive -> ArtworkDriver.MIX
-        source == ArtworkChangeSource.MANUAL -> ArtworkDriver.MANUAL_SKIP
-        else -> ArtworkDriver.NATURAL
+        source == ArtworkChangeSource.AUTO -> ArtworkDriver.NATURAL
+        else -> ArtworkDriver.MANUAL_SKIP
     }
 
 /** One step of a wall-clock driver. */
@@ -163,7 +186,9 @@ private val naturalProfile: List<ManualSkipStep> =
         ManualSkipStep.Tween(SKETCH_RETRACT_END_MS, SKETCH_WAVE_DURATION_MS, SKETCH_WAVE_DURATION_MS - SKETCH_RETRACT_END_MS),
     )
 
-private const val SWIPE_MARK_MAX_AGE_SECONDS = 5
+// Short, because the swipe direction is read from the mark: a mark left over from a swipe that changed no
+// track (a restart of the current song) must not set the direction of a later button skip.
+private const val SWIPE_MARK_MAX_AGE_SECONDS = 2
 private const val MANUAL_MARK_MAX_AGE_SECONDS = 5
 private const val NEAR_END_WINDOW_MS = 2_000L
 private const val NEAR_END_MARK_MAX_AGE_SECONDS = 2
@@ -244,18 +269,28 @@ internal fun nextMixWallMs(
 private const val MIX_RESTART_DROP = 0.25f
 private const val MIX_TAIL_WINDOW_MS = 1_500L
 
+/** One classified track change. [swipeDirection] is the visual direction of a swipe, else null. */
+internal data class ArtworkChange(
+    val source: ArtworkChangeSource,
+    val swipeDirection: Int?,
+)
+
 /**
  * Remembers how the next artwork change was caused. [markSwipe] is called when the artwork swipe
- * navigates; [onPosition] sees the playback position so a change shortly after the track end reads
- * as an automatic advance. [consume] classifies one change and clears the marks.
+ * navigates, with the direction of the gesture ([swipeVisualDirection]); [onPosition] sees the playback
+ * position so a change shortly after the track end reads as an automatic advance. [consumeChange]
+ * classifies one change and clears the marks.
  */
 @Stable
 internal class ArtworkChangeTracker {
     private var swipeMark: TimeMark? = null
     private var nearEndMark: TimeMark? = null
 
-    fun markSwipe() {
+    private var swipeDirection = 1
+
+    fun markSwipe(direction: Int = 1) {
         swipeMark = TimeSource.Monotonic.markNow()
+        swipeDirection = direction
     }
 
     fun onPosition(
@@ -267,13 +302,16 @@ internal class ArtworkChangeTracker {
         }
     }
 
-    fun consume(): ArtworkChangeSource {
+    fun consume(): ArtworkChangeSource = consumeChange().source
+
+    fun consumeChange(): ArtworkChange {
         val swipe = swipeMark.isYoungerThan(SWIPE_MARK_MAX_AGE_SECONDS.seconds)
         val nearEnd = nearEndMark.isYoungerThan(NEAR_END_MARK_MAX_AGE_SECONDS.seconds)
         val manual = ManualSkipSignal.consume()
         swipeMark = null
         nearEndMark = null
-        return classifyArtworkChange(swipe, manual, nearEnd)
+        val source = classifyArtworkChange(swipe, manual, nearEnd)
+        return ArtworkChange(source, swipeDirection.takeIf { source == ArtworkChangeSource.SWIPE })
     }
 
     private fun TimeMark?.isYoungerThan(limit: Duration): Boolean = this != null && elapsedNow() < limit
