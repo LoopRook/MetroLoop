@@ -43,7 +43,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
@@ -185,32 +184,21 @@ internal fun FluidLyricsView(params: LyricsHostParams) {
     val uriHandler = LocalUriHandler.current
     val providerUrl = lyricsProviderUrl(params.provider, uiState.lyricsMeta?.sourceId, uiState.lyricsMeta?.lyricSource)
     val displayedProvider = if (isLocalLyricsProvider(params.provider)) stringResource(Res.string.local) else params.provider
-    val density = LocalDensity.current
 
     BoxWithConstraints(modifier = params.modifier.fillMaxSize()) {
-        val heightPx = with(density) { maxHeight.toPx() }
         val focusTop = minOf(FluidSpec.FOCUS_TOP_DP.dp, maxHeight * FluidSpec.FOCUS_TOP_MAX_FRACTION)
         val bottomPadding = maxHeight * FluidSpec.BOTTOM_PADDING_FRACTION
-        val fadePx = with(density) { FluidSpec.FADE_DP.dp.toPx() }
-        val fadeFraction = (fadePx / heightPx.coerceAtLeast(1f)).coerceIn(0.02f, 0.2f)
 
         // The edge fade needs a full-list offscreen layer. Skip it where that is the costly part: phones without native blur (older,
-        // weaker GPUs) and when motion is reduced. The brush is built once per size, not per frame.
+        // weaker GPUs) and when motion is reduced. The brush is built once, not per frame.
         val edgeFade = platformBlur && !reducedMotion
         val fadeBrush =
-            remember(fadeFraction) {
+            remember {
                 Brush.verticalGradient(
-                    colorStops =
-                        arrayOf(
-                            0f to Color.Transparent,
-                            fadeFraction * 0.5f to Color.Black.copy(alpha = 0.12f),
-                            fadeFraction to Color.Black.copy(alpha = 0.86f),
-                            fadeFraction * 1.4f to Color.Black,
-                            1f - fadeFraction * 1.4f to Color.Black,
-                            1f - fadeFraction to Color.Black.copy(alpha = 0.86f),
-                            1f - fadeFraction * 0.5f to Color.Black.copy(alpha = 0.12f),
-                            1f to Color.Transparent,
-                        ),
+                    0f to Color.Transparent,
+                    FluidSpec.FADE_TOP_END to Color.Black,
+                    FluidSpec.FADE_BOTTOM_START to Color.Black,
+                    1f to Color.Transparent,
                 )
             }
 
@@ -219,7 +207,8 @@ internal fun FluidLyricsView(params: LyricsHostParams) {
             contentPadding =
                 PaddingValues(
                     start = FluidSpec.LIST_START_PADDING_DP.dp,
-                    top = focusTop,
+                    // The row's own room is above its text, so the text (not the row) lands on the focus position.
+                    top = (focusTop - FluidSpec.GLOW_ROOM_DP.dp).coerceAtLeast(0.dp),
                     end = FluidSpec.LIST_END_PADDING_DP.dp,
                     bottom = bottomPadding,
                 ),
