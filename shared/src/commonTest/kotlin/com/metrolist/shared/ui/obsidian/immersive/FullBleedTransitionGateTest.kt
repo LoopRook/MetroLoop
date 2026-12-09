@@ -535,56 +535,72 @@ class FullBleedTransitionGateTest {
     }
 
     @Test
-    fun theCardKeepsItsSlotForAMovingCoverAndOnlyGivesUpTheTransition() {
-        // The card's render slot does not look at the cover kind at all: it is the pre-T14 slot.
+    fun withImmersiveTheCardKeepsItsSlotButNeverRunsATransitionOrCountsAsHostingOne() {
+        // The card's render slot does not look at the cover kind at all: it is the pre-T14 slot, so the layout is unchanged.
         val slot = artworkTransitionSlotAvailable(false, false, false, false, false)
         assertTrue(slot)
         for (immersive in listOf(true, false)) {
-            for (layerVisible in listOf(true, false)) {
-                for (moving in listOf(true, false)) {
-                    val active = immersiveCardTransitionActive(immersive, layerVisible, moving)
-                    // Immersive off: always as before. Immersive on: only while nothing else owns the artwork.
-                    assertEquals(!immersive || (!layerVisible && !moving), active, "$immersive $layerVisible $moving")
-                    // A card without a transition must not turn the swipe slide off.
-                    assertEquals(slot && (!immersive || !moving), swipeCompactSlot(slot, immersive, moving), "swipe $immersive $moving")
-                }
-            }
+            // Immersive off: exactly as before. Immersive on: the full-bleed layer runs the one transition, never the card.
+            assertEquals(!immersive, immersiveCardTransitionActive(immersive), "active $immersive")
+            assertEquals(slot && !immersive, swipeCompactSlot(slot, immersive), "swipe $immersive")
         }
     }
 
     @Test
+    fun theSlideIsNeverOnWithImmersiveAndOtherwiseIsTheOldRule() {
+        for (mode in SwipeArtworkMode.entries) {
+            assertFalse(artworkSlideEnabled(mode, immersiveCapable = true), "immersive $mode")
+            // Immersive off: the slide is on except where the transition replaces it (the pre-T14 expression).
+            assertEquals(mode != SwipeArtworkMode.TRANSITION, artworkSlideEnabled(mode, immersiveCapable = false), "off $mode")
+        }
+    }
+
+    @Test
+    fun aSwipeOnAMovingCoverInImmersiveChangesTheSongWithoutASlideOrATransition() {
+        // An Apple animated cover on screen, the owner's setup with Sketch Wave: the full-bleed slot is closed, the card hosts
+        // nothing, so no transition hosts the art and the mode is the slide, which Immersive then turns off.
+        val open = slot(usesFullBleedArtwork = fullBleedLayerPresent(false, true), animatedCoverPresent = true)
+        assertFalse(open)
+        val mode =
+            swipeArtworkMode(
+                true,
+                SongTransitionKind.SKETCH_WAVE,
+                artworkTransitionHostsArtwork(swipeCompactSlot(true, true), open, true, true),
+            )
+        assertEquals(SwipeArtworkMode.SLIDE, mode)
+        assertFalse(artworkSlideEnabled(mode, immersiveCapable = true))
+        // No transition runs over it either.
+        assertFalse(fullBleedTransitionRuns(SongTransitionKind.SKETCH_WAVE, open, enabled = true))
+    }
+
+    @Test
+    fun aSwipeOnAStillCoverInImmersiveStillPlaysTheLayersTransitionWithoutASlide() {
+        val open = slot(usesFullBleedArtwork = fullBleedLayerPresent(false, true))
+        assertTrue(open)
+        val mode =
+            swipeArtworkMode(
+                true,
+                SongTransitionKind.SKETCH_WAVE,
+                artworkTransitionHostsArtwork(swipeCompactSlot(true, true), open, true, true),
+            )
+        assertEquals(SwipeArtworkMode.TRANSITION, mode)
+        assertFalse(artworkSlideEnabled(mode, immersiveCapable = true))
+    }
+
+    @Test
     fun someArtworkHostIsAlwaysRenderedInEveryMovingAndStillState() {
-        // The hosts the Immersive player can draw artwork with: the card (its slot, which does not look at the cover kind),
-        // the canvas backdrop (a canvas thumbnail on screen) and the expanded layer (a still song on screen, art out).
+        // The hosts the Immersive player can draw artwork with: the canvas backdrop (a canvas thumbnail on screen) and the
+        // full-bleed layer, which is mounted whenever the art is shown and draws the still, with an animated cover over it.
+        // The lyrics view is the only state that hides the layer, and it draws its own background.
         for (canvasThumbnail in listOf(true, false)) {
             for (displayedMoving in listOf(true, false)) {
-                for (layerVisible in listOf(true, false)) {
-                    val cardSlot =
-                        artworkTransitionSlotAvailable(
-                            showVideoSurface = false,
-                            usesFullscreenThumbnail = false,
-                            usesCanvasThumbnail = canvasThumbnail,
-                            artworkBesideTitle = false,
-                            videoCollapsed = false,
-                        )
-                    val layerMounted = layerVisible && !displayedMoving && !canvasThumbnail
-                    assertTrue(cardSlot || canvasThumbnail || layerMounted, "$canvasThumbnail $displayedMoving $layerVisible")
+                for (lyricsOpen in listOf(true, false)) {
+                    val layerMounted = immersiveArtShown(immersive = true, lyricsOpen = lyricsOpen)
+                    // displayedMoving no longer decides it: the layer draws the poster for a moving cover too.
+                    assertTrue(layerMounted || canvasThumbnail || lyricsOpen, "$canvasThumbnail $displayedMoving $lyricsOpen")
                 }
             }
         }
-        // An Apple animated cover is not a canvas thumbnail: only the card can play it, and its slot is open.
-        val apple =
-            artworkTransitionSlotAvailable(
-                showVideoSurface = false,
-                usesFullscreenThumbnail = false,
-                usesCanvasThumbnail = false,
-                artworkBesideTitle = false,
-                videoCollapsed = false,
-            )
-        assertTrue(apple)
-        // While it plays, the card gives up its transition and the swipe does not count it as hosting one.
-        assertFalse(immersiveCardTransitionActive(immersiveCapable = true, layerVisible = false, movingCover = true))
-        assertFalse(swipeCompactSlot(apple, immersiveCapable = true, movingCover = true))
     }
 
     // endregion

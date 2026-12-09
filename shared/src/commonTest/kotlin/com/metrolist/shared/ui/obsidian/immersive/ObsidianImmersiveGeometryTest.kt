@@ -52,20 +52,6 @@ class ObsidianImmersiveGeometryTest {
     }
 
     @Test
-    fun expandingNeverMakesTheArtShorterThanTheCardItGrowsFrom() {
-        // A short window: the title sits high, so the formula alone would give 300 px, below the card's bottom at 700 px.
-        near(700f, expandedArtHeightPx(titleTopPx = 264f, overlapPx = 36f, fallbackPx = 900f, maxPx = 2000f, minPx = 700f))
-        // The same floor applies to the fallback.
-        near(700f, expandedArtHeightPx(Float.NaN, 36f, 500f, 2000f, minPx = 700f))
-        // A taller formula is untouched.
-        near(1200f, expandedArtHeightPx(1164f, 36f, 900f, 2000f, minPx = 700f))
-        // The player height still wins over the floor.
-        near(600f, expandedArtHeightPx(100f, 36f, 900f, 600f, minPx = 700f))
-        // No floor measured yet.
-        near(300f, expandedArtHeightPx(264f, 36f, 900f, 2000f))
-    }
-
-    @Test
     fun cropFillCentresAndKeepsTheAspectRatio() {
         val crop = ImmersiveCrop()
         // A square cover into a tall box: the sides are cropped, the full height is used.
@@ -97,35 +83,39 @@ class ObsidianImmersiveGeometryTest {
     }
 
     @Test
-    fun rectInterpolationWritesIntoTheOutputWithoutAllocating() {
-        val from = ImmersiveRect(10f, 100f, 300f, 390f)
-        val to = ImmersiveRect(0f, 0f, 411f, 600f)
-        val out = ImmersiveRect()
-        lerpRect(from, to, 0f, out)
-        near(10f, out.left)
-        near(390f, out.bottom)
-        lerpRect(from, to, 1f, out)
-        near(411f, out.right)
-        near(600f, out.height)
-        lerpRect(from, to, 0.5f, out)
-        near(5f, out.left)
-        near(50f, out.top)
+    fun cropFillStaysInsideThePictureAndStillFillsTheWholeBox() {
+        // A 4:3 frame (480 x 360) with the picture between rows 45 and 315 (a 16:9 video with bars), into a tall phone box.
+        val content = ArtworkContent(0f, 45f / 360f, 1f, 315f / 360f)
+        val crop = ImmersiveCrop()
+        crop.fill(480f, 360f, dstWidth = 1080f, dstHeight = 1700f, content = content)
+        // The box is taller than the picture, so the whole picture height is used and the sides are cropped.
+        near(45f, crop.top)
+        near(270f, crop.height)
+        assertEquals(1080f / 1700f, crop.width / crop.height, 0.0001f)
+        // The crop never leaves the picture, so no bar row can reach the box.
+        assertTrue(crop.top >= 45f - 0.001f)
+        assertTrue(crop.top + crop.height <= 315f + 0.001f)
+        assertTrue(crop.left >= 0f)
+        assertTrue(crop.left + crop.width <= 480f + 0.001f)
     }
 
     @Test
-    fun theCardLeavesAfterTheArtIsOpaque() {
+    fun aWideBoxCropsTheTopAndBottomOfThePictureNotTheBars() {
+        val content = ArtworkContent(0f, 0.125f, 1f, 0.875f)
+        val crop = ImmersiveCrop()
+        crop.fill(400f, 400f, dstWidth = 800f, dstHeight = 200f, content = content)
+        // Picture is 400 x 300; a 4:1 box takes 400 x 100 from its centre, rows 150 to 250.
+        near(100f, crop.height)
+        near(150f, crop.top)
+        assertTrue(crop.top >= 50f && crop.top + crop.height <= 350f)
+    }
+
+    @Test
+    fun theLayerFadesWithItsProgress() {
         near(0f, immersiveLayerAlpha(0f))
-        near(1f, immersiveLayerAlpha(0.2f))
+        near(0.5f, immersiveLayerAlpha(0.5f))
         near(1f, immersiveLayerAlpha(1f))
-        near(1f, immersiveCardAlpha(0f))
-        near(1f, immersiveCardAlpha(0.1f))
-        near(0f, immersiveCardAlpha(0.6f))
-        near(0f, immersiveCardAlpha(1f))
-        // Art and card together always cover at least 97 percent, so the background never shows through the hand-off.
-        for (i in 0..100) {
-            val p = i / 100f
-            val covered = 1f - (1f - immersiveLayerAlpha(p)) * (1f - immersiveCardAlpha(p))
-            assertTrue(covered >= 0.97f, "p=$p covered=$covered")
-        }
+        near(1f, immersiveLayerAlpha(1.3f))
+        near(0f, immersiveLayerAlpha(-0.2f))
     }
 }
