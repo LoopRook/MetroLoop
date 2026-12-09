@@ -234,18 +234,18 @@ Merge notes: the function and the choice are in `MetroLoopSettingsRegistration.k
 
 ## Untagged changes (found by diff)
 
-These carry no `// MetroLoop:` tag, so grep alone will miss them. Verify them with `git diff upstream/main...HEAD --stat`.
+Some of these carry no `// MetroLoop:` tag, so grep alone will miss them. Verify them with `git diff upstream/main...HEAD --stat`.
 
-| File | Lines | Change |
+| File | Where | Change |
 |---|---|---|
-| `androidApp/build.gradle.kts` | 27, 196–214 | T19: `import java.util.Properties`; the `branding` block that reads `metroloop.properties` (`brand(key)`) and the `check` that the shared `app_name` equals `displayName`. |
-| `androidApp/build.gradle.kts` | 283 | `applicationId = brand("appId")` (the value is `com.metroloop.music`, from `metroloop.properties`). |
-| `androidApp/build.gradle.kts` | 294–295 | `RELEASE_APK_NAME` BuildConfig field (the updater's asset name) and the `appIcon` manifest placeholder. Tagged. |
-| `androidApp/build.gradle.kts` | 326, 349 | `appLabel` placeholders: `displayName` and `displayName + " Debug"`. |
-| `androidApp/build.gradle.kts` | 286 | `versionCode = 156`. Left as it was before the rebrand; it only ever goes up (see ci.md, Versioning). |
+| `androidApp/build.gradle.kts` | `import java.util.Properties`; the `branding` block (`brand(key)`) | T19: reads `metroloop.properties`. Followed by the `sharedAppName` check (`app_name` equals `displayName`, parsed with the DOM parser, so attribute order does not matter) and the `iconResource` existence check. Line numbers are left out on purpose: they move with every upstream edit, so search for these names. |
+| `androidApp/build.gradle.kts` | `applicationId = brand("appId")` | The value is `com.metroloop.music`, from `metroloop.properties`. Tagged. |
+| `androidApp/build.gradle.kts` | `buildConfigField("String", "RELEASE_APK_NAME", ...)` and `manifestPlaceholders["appIcon"]` | The updater's asset name and the launcher icon placeholder. Tagged. |
+| `androidApp/build.gradle.kts` | `manifestPlaceholders["appLabel"]` in `release` and `debug` | `displayName` and `displayName + " Debug"`. |
+| `androidApp/build.gradle.kts` | `versionCode = 157` and the `check(... versionCodeFloor ...)` after the `android { }` block | `versionCode` only ever goes up: the build fails below `versionCodeFloor` in `metroloop.properties`, and the release workflow fails unless it is above every earlier release's code (see ci.md, Versioning). On an upstream conflict keep the higher number. |
 | `gradle.properties` | `appVersion` | `0.1.0`, MetroLoop's own version. On an upstream conflict keep ours. |
-| `androidApp/src/main/AndroidManifest.xml` | 87 | The application's `android:icon` is `${appIcon}` (from `metroloop.properties`). |
-| `androidApp/src/main/kotlin/com/metrolist/android/update/AppUpdateManager.kt` | 1060 | `BuildConfig.RELEASE_APK_NAME` first in `PREFERRED_APK_NAMES` (tagged). |
+| `androidApp/src/main/AndroidManifest.xml` | `<application android:icon>` and the four `activity-alias` entries that used `@mipmap/ic_launcher` (`.MainActivityOriginal`, `.MainActivityDynamicBg`, `.MainActivityDefault`, `.MainActivityDynamic`) | `android:icon="${appIcon}"`, from `metroloop.properties`. The themed alternatives in the icon picker keep their own icons. After an upstream merge, check that no alias went back to `@mipmap/ic_launcher`. |
+| `androidApp/src/main/kotlin/com/metrolist/android/update/AppUpdateManager.kt` | `PREFERRED_APK_NAMES`, `GitHubRelease.versionCode`, `isNewerThanInstalled`, the release sort | Tagged. `BuildConfig.RELEASE_APK_NAME` is first in `PREFERRED_APK_NAMES`. A release is newer when its versionCode (read from the release body marker `<!-- metroloop-version-code: N -->`) is higher than `BuildConfig.VERSION_CODE`; the decision is in the fork-only `shared/.../update/MetroLoopUpdatePolicy.kt` and falls back to the version name when a release has no marker. |
 | `shared/src/commonMain/composeResources/values/strings.xml` | 11 | `app_name` = MetroLoop. |
 | `androidApp/src/main/kotlin/com/metrolist/android/update/AppUpdateManager.kt` | 133–134 | Release and nightly URLs point at `LoopRook/MetroLoop`. |
 | `desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/update/DesktopUpdateManager.kt` | 42 | `API_BASE` points at `LoopRook/MetroLoop`. |
@@ -253,7 +253,7 @@ These carry no `// MetroLoop:` tag, so grep alone will miss them. Verify them wi
 | `shared/src/commonMain/kotlin/com/metrolist/shared/ui/mobile/MobilePlayerPlatform.kt` | 111 | Adds the no-op `hideStatusBars` parameter (T14b). |
 | `shared/src/commonMain/kotlin/com/metrolist/shared/ui/player/FullscreenArtworkBleed.kt` | 155–156, 212–213, 330–345 | `sharpLayer` and `measureContrast` parameters, so the Sketch Wave effect moves the sharp cover only (T14a). |
 
-Fork-only files (no tags needed, take ours on conflict): everything under `shared/src/*/kotlin/com/metrolist/shared/ui/metroloop/`, `settings/MetroLoopSettingEnums.kt`, `constants/MetroLoopPreferenceKeys.kt`, `ui/settings/MetroLoopSettingsRegistration.kt`, `playback/automix/PlannedMixWindow.kt`, and `composeResources/values/metroloop_strings.xml`, and `metroloop.properties` (the branding config).
+Fork-only files (no tags needed, take ours on conflict): everything under `shared/src/*/kotlin/com/metrolist/shared/ui/metroloop/`, `settings/MetroLoopSettingEnums.kt`, `constants/MetroLoopPreferenceKeys.kt`, `ui/settings/MetroLoopSettingsRegistration.kt`, `playback/automix/PlannedMixWindow.kt`, and `composeResources/values/metroloop_strings.xml`, `metroloop.properties` (the branding config) and `update/MetroLoopUpdatePolicy.kt`.
 
 ## Merging upstream Metrolist
 
@@ -272,7 +272,7 @@ On conflicts:
 Then run the gate:
 
 ```powershell
-powershell -NoProfile -File C:\dev\scripts\gradle-locked.ps1 -WorkDir <dir> -LogName <name> -GradleArgs ":shared:desktopTest --rerun --tests com.metrolist.shared.ui.metroloop.* :shared:ktlintCheck :androidApp:ktlintCheck :androidApp:assembleDebug :desktopApp:compileKotlinJvm"
+powershell -NoProfile -File C:\dev\scripts\gradle-locked.ps1 -WorkDir <dir> -LogName <name> -GradleArgs ":shared:desktopTest --rerun --tests com.metrolist.shared.ui.metroloop.* --tests com.metrolist.shared.settings.MetroLoop* --tests com.metrolist.shared.update.MetroLoop* :shared:ktlintCheck :androidApp:ktlintCheck :androidApp:assembleDebug :desktopApp:compileKotlinJvm"
 ```
 
 `<dir>` is the worktree and `<name>` the log name for that run.
@@ -285,5 +285,5 @@ The `Obsidian*` identifiers were renamed to `MetroLoop*` or plain names (`Resolv
 
 - The style options are stored as **enum ordinals** (`putInt`) under fixed key strings (`metroloop_player_layout` and the rest in `MetroLoopPreferenceKeys.kt`). Backups carry the key, the type and the ordinal as text, never a name. So renaming a constant changes nothing on disk, and the enums must keep their order: `MetroLoopPlayerLayout` AUTO, METROLIST, METROLOOP; `ProgressBarStyle` AUTO, METROLIST, SQUIGGLY, LINEAR_GLOW; `MetroLoopToggle` AUTO, ON, OFF.
 - The old master switch key keeps its string, `metroloop_obsidian_master`, because installs and backups made before T19 carry it. Only the Kotlin names changed (`MetroLoopLegacyMasterKey`, `metroLoopLegacyMaster`).
-- `MetroLoopStoredValuesTest` pins the stored values of the owner's phone (layout 2, transition 3, progress 3, toggles 1) and the order above.
+- `MetroLoopStoredValuesTest` pins the stored values the T19 brief described (layout 2, transition 3, progress 3, toggles 1), covers progress 2 (the value the phone's DataStore actually had) and the order above.
 - Provenance comments ("Effect design after Obsidian Music v3.5.1 by Varun…") and `NOTICE.md` still name Obsidian on purpose.
