@@ -11,67 +11,28 @@ package com.metrolist.shared.ui.obsidian.immersive
 
 import kotlin.math.max
 
-/** The expanded art runs this far behind the title row so the title sits inside the fade. */
+/** The full-bleed art runs this far behind the title row so the title sits inside the fade. */
 const val IMMERSIVE_ART_OVERLAP_DP = 36f
 
-/** The card's corner radius while collapsed. */
-const val IMMERSIVE_CARD_RADIUS_DP = 32f
-
 /**
- * How tall the expanded art is in this layout: it ends [IMMERSIVE_ART_OVERLAP_DP] below the top of the title, which
- * is measured. Before the title has been measured the recorded `H - nav - 296 dp` is used. [minPx] is the bottom of the
- * collapsed card: expanding never makes the art shorter than the card it grows from (spec 2.1 floor `max(..., cardSide)`).
+ * How tall the full-bleed art is in this layout: it ends [IMMERSIVE_ART_OVERLAP_DP] below the top of the title, which
+ * is measured. Before the title has been measured the recorded `H - nav - 296 dp` is used. It always starts at the very top.
  */
 internal fun expandedArtHeightPx(
     titleTopPx: Float,
     overlapPx: Float,
     fallbackPx: Float,
     maxPx: Float,
-    minPx: Float = 0f,
 ): Float {
     val measured = if (titleTopPx.isNaN() || titleTopPx <= 0f) fallbackPx else titleTopPx + overlapPx
-    return measured.coerceAtLeast(minPx.coerceAtMost(maxPx)).coerceIn(0f, maxPx)
+    return measured.coerceIn(0f, maxPx)
 }
 
-/** A rectangle in pixels. A plain class so the animation does not allocate geometry objects per frame. */
-internal class ImmersiveRect(
-    var left: Float = 0f,
-    var top: Float = 0f,
-    var right: Float = 0f,
-    var bottom: Float = 0f,
-) {
-    val width: Float get() = right - left
-    val height: Float get() = bottom - top
-
-    fun set(
-        left: Float,
-        top: Float,
-        right: Float,
-        bottom: Float,
-    ) {
-        this.left = left
-        this.top = top
-        this.right = right
-        this.bottom = bottom
-    }
-}
-
-/** Writes the rectangle [fraction] of the way from [from] to [to] into [out]. */
-internal fun lerpRect(
-    from: ImmersiveRect,
-    to: ImmersiveRect,
-    fraction: Float,
-    out: ImmersiveRect,
-) {
-    out.set(
-        lerpFloat(from.left, to.left, fraction),
-        lerpFloat(from.top, to.top, fraction),
-        lerpFloat(from.right, to.right, fraction),
-        lerpFloat(from.bottom, to.bottom, fraction),
-    )
-}
-
-/** The part of an image that fills a destination without stretching: centred, cropped on one axis. Reused, so drawing allocates nothing. */
+/**
+ * The part of an image that fills a destination without stretching: centred, cropped on one axis, taken from inside the
+ * image's [ArtworkContent] (the picture without its letterbox bars) so a bar can never reach the destination.
+ * Reused, so drawing allocates nothing.
+ */
 internal class ImmersiveCrop {
     var left = 0f
         private set
@@ -87,6 +48,7 @@ internal class ImmersiveCrop {
         imageHeight: Float,
         dstWidth: Float,
         dstHeight: Float,
+        content: ArtworkContent = ArtworkContent.Full,
     ) {
         if (imageWidth <= 0f || imageHeight <= 0f || dstWidth <= 0f || dstHeight <= 0f) {
             left = 0f
@@ -95,11 +57,15 @@ internal class ImmersiveCrop {
             height = max(imageHeight, 0f)
             return
         }
-        val scale = max(dstWidth / imageWidth, dstHeight / imageHeight)
+        val contentLeft = imageWidth * content.left
+        val contentTop = imageHeight * content.top
+        val contentWidth = imageWidth * (content.right - content.left)
+        val contentHeight = imageHeight * (content.bottom - content.top)
+        val scale = max(dstWidth / contentWidth, dstHeight / contentHeight)
         width = dstWidth / scale
         height = dstHeight / scale
-        left = (imageWidth - width) / 2f
-        top = (imageHeight - height) / 2f
+        left = contentLeft + (contentWidth - width) / 2f
+        top = contentTop + (contentHeight - height) / 2f
     }
 }
 
@@ -120,15 +86,8 @@ internal fun immersiveFadeAlpha(fraction: Float): Float {
     return ImmersiveFadeAlphas.last()
 }
 
-/** The expanded art is fully opaque by the time the card has barely started to leave. */
-internal fun immersiveLayerAlpha(progress: Float): Float = (progress / LAYER_FULL_AT).coerceIn(0f, 1f)
-
-/** The card fades out on top of the already opaque art, so no background shows through during the hand-off. */
-internal fun immersiveCardAlpha(progress: Float): Float = 1f - ((progress - CARD_FADE_START) / CARD_FADE_SPAN).coerceIn(0f, 1f)
-
-private const val LAYER_FULL_AT = 0.2f
-private const val CARD_FADE_START = 0.1f
-private const val CARD_FADE_SPAN = 0.5f
+/** The art fades with its progress (lyrics open or close); the card of the earlier rounds is gone. */
+internal fun immersiveLayerAlpha(progress: Float): Float = progress.coerceIn(0f, 1f)
 
 private fun lerpFloat(
     from: Float,
