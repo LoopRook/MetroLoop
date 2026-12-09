@@ -145,6 +145,7 @@ class AutomixAnalysisScheduler(
             lastCurrent = current?.id
             lastNext = next?.id
             if (unchanged) return
+            Timber.tag(TAG).d("tracks changed current=%s next=%s", current?.id, next?.id)
             wantedIds = setOfNotNull(current?.id, next?.id)
             pending.removeAll { it.kind != Kind.DOWNLOAD && it.song.id !in wantedIds }
             val active = running
@@ -182,6 +183,7 @@ class AutomixAnalysisScheduler(
             if (kind != Kind.DOWNLOAD && song.id !in wantedIds) return
             if (pending.any { it.song.id == song.id } || running?.item?.song?.id == song.id) return
             pending += Item(song, kind, local, ++seq)
+            Timber.tag(TAG).d("queued id=%s kind=%s local=%s pending=%d", song.id, kind, local, pending.size)
             if (worker?.isActive != true) worker = scope.launch { workLoop() }
         }
         wake.trySend(Unit)
