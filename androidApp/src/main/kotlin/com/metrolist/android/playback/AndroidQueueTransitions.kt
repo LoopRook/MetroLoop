@@ -789,6 +789,20 @@ internal class AndroidQueueTransitions(
                 // the outgoing one when the audio really begins.
                 // The start latency is measured from here: the seek to the pre-rolled cue and the start call are part of it.
                 val latencyStartedAtMs = SystemClock.elapsedRealtime()
+                val usedLatencyMs = startLatency.estimateMs()
+                val outgoingAtPreRollMs = player.getRealtimePositionMs()
+                // The pre-roll without the planner's limit: when the limit cuts it, the settled error is the cut, not the latency.
+                val unclampedHoldMs =
+                    matchRun?.let {
+                        BeatPhase.preRolledCueMs(
+                            cueMs = mix?.cueMs ?: 0L,
+                            plannedStartMs = mix?.startMs ?: 0L,
+                            outgoingPositionMs = outgoingAtPreRollMs,
+                            startLatencyMs = usedLatencyMs,
+                            rate = it.baseRate,
+                            userSpeed = player.playbackSpeed.value,
+                        )
+                    } ?: 0L
                 val holdMs =
                     when {
                         mix == null -> {
@@ -803,14 +817,15 @@ internal class AndroidQueueTransitions(
                             BeatPhase.preRolledCueMs(
                                 cueMs = mix.cueMs,
                                 plannedStartMs = mix.startMs,
-                                outgoingPositionMs = player.getRealtimePositionMs(),
-                                startLatencyMs = startLatency.estimateMs(),
+                                outgoingPositionMs = outgoingAtPreRollMs,
+                                startLatencyMs = usedLatencyMs,
                                 rate = matchRun.baseRate,
                                 userSpeed = player.playbackSpeed.value,
                                 limitMs = matchRun.cueLimitMs(mix.endMs - mix.startMs),
                             )
                         }
                     }
+                val preRollClamped = matchRun != null && holdMs < unclampedHoldMs
                 if (matchRun != null) player.setNextPlaybackRate(matchRun.initialIncomingRate)
                 if (mix != null && holdMs > 0L) player.holdNextPlaybackAtStart(holdMs)
                 if (!isPreloadedPlaybackModeCurrent() || !player.startNextPlayback()) {
@@ -848,8 +863,7 @@ internal class AndroidQueueTransitions(
                     return@launch
                 }
                 val startPositionMs = player.getRealtimePositionMs()
-                // Only a matched mix (which re-seeks to the pre-rolled cue) measures the latency the pre-roll has to cover.
-                if (matchRun != null && holdMs > 0L) startLatency.record(SystemClock.elapsedRealtime() - latencyStartedAtMs)
+                val renderedAfterMs = SystemClock.elapsedRealtime() - latencyStartedAtMs
                 // MetroLoop: Automix. The fade begins where the incoming track actually started rendering (the planned start, or
                 // later when it was slow or the mix began inside the window), so the gains never jump.
                 // A start past the planned end still ramps over a short span (never a jump to the end of the fade).
@@ -876,20 +890,31 @@ internal class AndroidQueueTransitions(
                     )
                     if (matchRun != null) {
                         Timber.tag(AUTOMIX_TAG).i(
-                            "match start rate=%.4f outgoingRate=%.4f octave=%.1f bpm=%.1f->%.1f holdMs=%d startLatencyMs=%d beatOffsetMs=%s bars=%d",
+                            "match start rate=%.4f outgoingRate=%.4f octave=%.1f bpm=%.1f->%.1f holdMs=%d startLatencyMs=%d " +
+                                "beatOffsetMs=%s bars=%d " +
+                                "preRoll(cue=%d outAtPreRoll=%d behind=%d renderedAfterMs=%d incStepMs=%d clamped=%b unclampedHold=%d)",
                             matchRun.baseRate,
                             matchRun.outgoingTarget,
                             matchRun.octave,
                             matchRun.outgoingBpm,
                             matchRun.incomingBpm,
                             holdMs,
-                            startLatency.estimateMs(),
+                            usedLatencyMs,
                             matchRun.offsetNow(player)?.let { "%.1f".format(it) } ?: "n/a",
                             matchRun.longBlendBars,
+                            mix.cueMs,
+                            outgoingAtPreRollMs,
+                            outgoingAtPreRollMs - mix.startMs,
+                            renderedAfterMs,
+                            player.nextPlaybackPositionMs - holdMs,
+                            preRollClamped,
+                            unclampedHoldMs,
                         )
                     }
                 }
                 var maxGainStep = 0f
+                var maxGainStepAtProgress = 0f
+                var skippedAtProgress = -1f
                 var lastGain = 0f
                 var progress = if (crossfadeCompletionGuard.hasConsumedCompletion) 1f else 0f
                 crossfadeController.start(
@@ -933,6 +958,17 @@ internal class AndroidQueueTransitions(
                             ),
                         )
                     crossfadeSkip?.let {
+                        if (skippedAtProgress < 0f) {
+                            // B3 log: the B2 test had three mixes that ended early with a large gain step and nothing to say why.
+                            skippedAtProgress = progress
+                            if (mix != null) {
+                                Timber.tag(AUTOMIX_TAG).i(
+                                    "mix skip requested progress=%.2f elapsedMs=%d",
+                                    progress,
+                                    SystemClock.elapsedRealtime() - mixStartedAtMs,
+                                )
+                            }
+                        }
                         progress =
                             maxOf(
                                 progress,
@@ -944,12 +980,29 @@ internal class AndroidQueueTransitions(
                         mix?.gainsAt(progress)?.let { it.outgoing to it.incoming } ?: playbackCrossfadeGains(progress)
                     // A skip ramps the gains on purpose, so only the planned fade is held to the step bound.
                     if (mix != null && crossfadeSkip == null) {
+                        if (abs(incomingGain - lastGain) > maxGainStep) maxGainStepAtProgress = progress
                         maxGainStep = maxOf(maxGainStep, abs(incomingGain - lastGain))
                         lastGain = incomingGain
                     }
                     // MetroLoop: Automix phase B3 keeps the two beats together by nudging the incoming speed.
                     if (matchRun != null && crossfadeSkip == null) {
                         if (matchRun.step(player, SystemClock.elapsedRealtime(), progress)) outgoingMoved = true
+                        // B3: the first settled error says how far the pre-roll was off; the next mix pre-rolls with that.
+                        matchRun.takeSettledError()?.let { settled ->
+                            // Only a pre-roll the limit did not cut calibrates, and one mix moves the estimate by at most 80 ms: the
+                            // latency varies from mix to mix, so this is a prior; the lock does the rest on every mix.
+                            val calibration = startLatency.calibrate(usedLatencyMs, settled, player.playbackSpeed.value, preRollClamped)
+                            Timber.tag(AUTOMIX_TAG).i(
+                                "latency calibrated usedMs=%d settledErrorMs=%.1f inferredLatencyMs=%s recordedMs=%s preRollClamped=%b " +
+                                    "nextEstimateMs=%d",
+                                usedLatencyMs,
+                                settled,
+                                calibration?.inferredMs?.toString() ?: "n/a",
+                                calibration?.recordedMs?.toString() ?: "skipped",
+                                preRollClamped,
+                                startLatency.estimateMs(),
+                            )
+                        }
                     }
                     player.setCrossfadeVolumes(outgoingGain * 100f, incomingGain * 100f)
                     crossfadeController.update(
@@ -984,11 +1037,15 @@ internal class AndroidQueueTransitions(
                     nextTrackPreloadAttempt = null
                     if (mix != null) {
                         Timber.tag(AUTOMIX_TAG).i(
-                            "mix done cur=%s next=%s incomingPos=%d maxGainStep=%.4f",
+                            "mix done cur=%s next=%s incomingPos=%d maxGainStep=%.4f atProgress=%.2f elapsedMs=%d plannedMs=%d ended=%s",
                             mix.trackId,
                             mix.nextTrackId,
                             player.currentPosition.value,
                             maxGainStep,
+                            maxGainStepAtProgress,
+                            SystemClock.elapsedRealtime() - mixStartedAtMs,
+                            fadeEndMs - fadeStartMs,
+                            if (skippedAtProgress >= 0f) "skipped@%.2f".format(skippedAtProgress) else "completed",
                         )
                     }
                     if (matchRun != null) {
@@ -1016,6 +1073,9 @@ internal class AndroidQueueTransitions(
 
     // Skipping during an audible fade finishes it quickly and keeps the incoming track playing instead of restarting it.
     private fun finishCrossfadeForSkip(): Boolean {
+        // B3: a skip before the first frame (the hold, the start, the render wait) has no ramp to finish; it is logged here so
+        // that a mix which ends early always says why.
+        if (isCrossfading && !crossfadeFramesActive) Timber.tag(AUTOMIX_TAG).i("mix skip requested before the first frame (setup)")
         val state = crossfadeController.state.value ?: return false
         if (!crossfadeFramesActive || crossfadeJob?.isActive != true || !player.isPlaying.value || state.progress >= 1f) return false
         // The incoming position only advances while audio plays, so pauses and late frames cannot skew the skip ramp.
@@ -1054,6 +1114,7 @@ internal class AndroidQueueTransitions(
                 outgoingTarget = match.outgoingRate,
                 outgoingRampMs = RateEase.outgoingRampMs(mix.endMs - mix.startMs),
                 outgoingStart = outgoingStart,
+                horizonMs = PhaseLock.horizonFor(mix.endMs - mix.startMs),
             ),
             grids.incoming,
         )
@@ -1087,13 +1148,25 @@ internal class AndroidQueueTransitions(
 
         fun offsetNow(player: AndroidPlaybackPlayer): Double? = loop.errorNow(player.getRealtimePositionMs(), player.nextPlaybackPositionMs)
 
+        private var settledReported = false
+
+        /** The first settled phase error of this mix, once (null before it exists and after it was taken). */
+        fun takeSettledError(): Double? {
+            if (settledReported) return null
+            val settled = loop.settledErrorMs ?: return null
+            settledReported = true
+            return settled
+        }
+
         /** One frame; true when the outgoing track is now off its own speed (so the caller knows to give it back). */
         fun step(
             player: AndroidPlaybackPlayer,
             nowMs: Long,
             progress: Float,
         ): Boolean {
-            val tick = loop.tick(nowMs, progress, player.getRealtimePositionMs(), player.nextPlaybackPositionMs)
+            val outPositionMs = player.getRealtimePositionMs()
+            val incPositionMs = player.nextPlaybackPositionMs
+            val tick = loop.tick(nowMs, progress, outPositionMs, incPositionMs)
             if (tick == null) return loop.outgoingRate != 1f
             if (tick.incomingChanged) player.setNextPlaybackRate(tick.incomingRate)
             if (tick.outgoingChanged) player.setPrimaryPlaybackRate(tick.outgoingRate)
@@ -1101,13 +1174,16 @@ internal class AndroidQueueTransitions(
                 logged = true
                 lastLogMs = nowMs
                 Timber.tag(AUTOMIX_TAG).d(
-                    "phase err=%sms rate=%.4f outgoingRate=%.4f median=%sms corrections=%d progress=%.2f",
+                    "phase err=%sms%s rate=%.4f outgoingRate=%.4f median=%sms corrections=%d progress=%.2f outPos=%d incPos=%d",
                     tick.errorMs?.let { "%.1f".format(it) } ?: "n/a",
+                    if (tick.settling) "(settling)" else "",
                     tick.incomingRate,
                     tick.outgoingRate,
                     tick.medianMs?.let { "%.1f".format(it) } ?: "n/a",
                     loop.corrections,
                     progress,
+                    outPositionMs,
+                    incPositionMs,
                 )
             }
             return loop.outgoingRate != 1f
