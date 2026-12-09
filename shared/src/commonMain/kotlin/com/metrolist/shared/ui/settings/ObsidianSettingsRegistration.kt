@@ -9,8 +9,11 @@
 package com.metrolist.shared.ui.settings
 
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import com.metrolist.shared.generated.resources.*
 import com.metrolist.shared.settings.BetweenSongs
+import com.metrolist.shared.settings.MetroLoopDevice
 import com.metrolist.shared.settings.MetroLoopOverriddenRow
 import com.metrolist.shared.settings.MetroLoopPresets
 import com.metrolist.shared.settings.ObsidianPlayerLayout
@@ -23,6 +26,8 @@ import com.metrolist.shared.settings.applyMetroLoopStyle
 import com.metrolist.shared.settings.isOverriddenByMetroLoop
 import com.metrolist.shared.settings.metroLoopBetweenSongs
 import com.metrolist.shared.settings.metroLoopStyleOptions
+import com.metrolist.shared.ui.LocalIsTv
+import com.metrolist.shared.ui.obsidian.layout.isObsidianPhone
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -128,7 +133,7 @@ internal fun SettingsPageRegistryBuilder.obsidianStyleGroup(
         choice(
             id = "metroloopBetweenSongs",
             title = stringResource(Res.string.metroloop_between_songs),
-            description = stringResource(Res.string.metroloop_between_songs_desc),
+            description = stringResource(Res.string.metroloop_between_songs_desc, stringResource(Res.string.player_settings_title)),
             valueLabel = betweenSongsChoices.first { it.id == betweenSongs.name }.label,
             choices = betweenSongsChoices,
             selectedChoiceId = betweenSongs.name,
@@ -169,7 +174,16 @@ internal fun metroLoopRowLock(
     description: String? = null,
 ): MetroLoopRowLock {
     val available = host.platform != SettingsPlatform.DESKTOP
-    val locked = isOverriddenByMetroLoop(row, settings.metroLoopStyleOptions(), sectionAvailable = available)
+    // The same gate the player uses for the MetroLoop layout (phone, not TV), and portrait where the override is portrait-only.
+    val windowSize = LocalWindowInfo.current.containerSize
+    val density = LocalDensity.current
+    val smallestWidthDp = with(density) { minOf(windowSize.width, windowSize.height).toDp().value }
+    val device =
+        MetroLoopDevice(
+            phone = isObsidianPhone(obsidianLayout = true, isTv = LocalIsTv.current, smallestWidthDp = smallestWidthDp),
+            portrait = windowSize.width <= windowSize.height,
+        )
+    val locked = isOverriddenByMetroLoop(row, settings.metroLoopStyleOptions(), sectionAvailable = available, device = device)
     return MetroLoopRowLock(
         enabled = !locked,
         description =

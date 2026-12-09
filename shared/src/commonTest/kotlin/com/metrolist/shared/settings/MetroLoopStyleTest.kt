@@ -219,6 +219,25 @@ class MetroLoopStyleTest {
     }
 
     @Test
+    fun theOwnersExactStoredDataResolvesToTheMetroLoopPreset() {
+        // master ON, layout = 0, morph = 0, live = 1, immersive = 1, everything else missing.
+        val map =
+            storeWith(
+                true,
+                mapOf(
+                    MetroLoopPlayerLayoutKey to LEGACY_AUTO_ORDINAL,
+                    MetroLoopPlayerMorphKey to LEGACY_AUTO_ORDINAL,
+                    MetroLoopLiveBackgroundKey to ObsidianToggle.ON.ordinal,
+                    MetroLoopImmersiveArtworkKey to ObsidianToggle.ON.ordinal,
+                ),
+            )
+        val settings = Settings(map)
+        assertEquals(metroLoop, settings.metroLoopStyleOptions())
+        assertEquals(PlayerStylePreset.METROLOOP, MetroLoopPresets.detect(settings.metroLoopStyleOptions()))
+        allKeys.forEach { assertEquals(expectedOn.getValue(it), map.getInt(it, -1), it) }
+    }
+
+    @Test
     fun anOwnerWithTheMasterOffGetsTheMetrolistValues() {
         val map = storeWith(false, allKeys.associateWith { LEGACY_AUTO_ORDINAL })
         assertEquals(metrolist, Settings(map).metroLoopStyleOptions())
@@ -258,7 +277,7 @@ class MetroLoopStyleTest {
     }
 
     @Test
-    fun anOldBackupWithAutoValuesIsMigratedOnImport() {
+    fun anOldBackupsAutoValuesAreMigratedOnMergeAndMissingKeysStay() {
         val settings = Settings(MapSettings())
 
         fun entry(
@@ -275,10 +294,54 @@ class MetroLoopStyleTest {
                     ),
             ),
         )
+        // The Auto layout becomes MetroLoop (the backup's master is ON); the keys the backup lacks keep the device's values.
         assertEquals(
-            metroLoop.copy(transition = SongTransitionStyle.CLASSIC),
+            metrolist.copy(layout = ObsidianPlayerLayout.OBSIDIAN, transition = SongTransitionStyle.CLASSIC),
             settings.metroLoopStyleOptions(),
         )
+    }
+
+    @Test
+    fun mergingAnOldBackupKeepsTheDevicesExplicitChoicesTheBackupDoesNotMention() {
+        val settings = Settings(MapSettings())
+        settings.applyMetroLoopStyle(metroLoop.copy(progress = ProgressBarStyle.OBSIDIAN_SQUIGGLY, liveBackground = false))
+        // A pre-T16 backup: the old master ON, one Auto value and one explicit value. The other keys are missing.
+        settings.importBackupSettings(
+            PortableSettings(
+                entries =
+                    listOf(
+                        PortableSetting(MetroLoopObsidianMasterKey, SettingType.BOOLEAN, "true"),
+                        PortableSetting(MetroLoopPressSquishKey, SettingType.INT, LEGACY_AUTO_ORDINAL.toString()),
+                        PortableSetting(MetroLoopImmersiveArtworkKey, SettingType.INT, ObsidianToggle.OFF.ordinal.toString()),
+                    ),
+            ),
+        )
+        val options = settings.metroLoopStyleOptions()
+        // Missing keys are left alone: Squiggly and live background off survive.
+        assertEquals(ProgressBarStyle.OBSIDIAN_SQUIGGLY, options.progress)
+        assertFalse(options.liveBackground)
+        // The Auto value that the backup carries is converted with the backup's master, and the explicit value is applied.
+        assertTrue(options.pressSquish)
+        assertFalse(options.immersiveArtwork)
+    }
+
+    @Test
+    fun aFullRestoreOfAnOldSnapshotResolvesKeysItLacks() {
+        val settings = Settings(MapSettings())
+        settings.restoreBackupSettingsSnapshot(
+            PortableSettings(entries = listOf(PortableSetting(MetroLoopObsidianMasterKey, SettingType.BOOLEAN, "true"))),
+        )
+        assertEquals(metroLoop, settings.metroLoopStyleOptions())
+    }
+
+    @Test
+    fun aFullRestoreOfAPostT16SnapshotIsExact() {
+        val settings = Settings(MapSettings())
+        settings.applyMetroLoopStyle(metroLoop)
+        val snapshot = settings.exportBackupSettings()
+        settings.applyMetroLoopStyle(metrolist)
+        settings.restoreBackupSettingsSnapshot(snapshot)
+        assertEquals(metroLoop, settings.metroLoopStyleOptions())
     }
 
     @Test
@@ -300,15 +363,56 @@ class MetroLoopStyleTest {
     private fun overridden(
         options: MetroLoopStyleOptions,
         available: Boolean = true,
-    ) = MetroLoopOverriddenRow.entries.filter { isOverriddenByMetroLoop(it, options, available) }.toSet()
+        device: MetroLoopDevice = MetroLoopDevice.PhonePortrait,
+    ) = MetroLoopOverriddenRow.entries.filter { isOverriddenByMetroLoop(it, options, available, device) }.toSet()
 
     @Test
-    fun withTheMetrolistPresetOnlyTheBetweenSongsToggleIsControlled() {
-        assertEquals(setOf(MetroLoopOverriddenRow.CROSSFADE), overridden(metrolist))
+    fun withTheMetrolistPresetNoRowIsControlled() {
+        assertEquals(emptySet(), overridden(metrolist))
     }
 
     @Test
-    fun withTheMetroLoopPresetEveryOverriddenRowIsControlled() {
+    fun tabletsTvsAndLandscapeKeepTheLayoutRowsEditable() {
+        val layoutRows =
+            setOf(
+                MetroLoopOverriddenRow.PLAYER_THUMBNAIL_STYLE,
+                MetroLoopOverriddenRow.IMMERSIVE_PLAYER,
+                MetroLoopOverriddenRow.PLAYER_TYPE,
+                MetroLoopOverriddenRow.PLAYER_ACTIONS_AT_BOTTOM,
+                MetroLoopOverriddenRow.ROUNDED_PLAY_BUTTON,
+            )
+        val notPhonePortrait =
+            listOf(
+                MetroLoopDevice(phone = false, portrait = true), // tablet or TV
+                MetroLoopDevice(phone = false, portrait = false),
+                MetroLoopDevice(phone = true, portrait = false), // phone in landscape
+            )
+        for (device in notPhonePortrait) {
+            val rows = overridden(metroLoop, device = device)
+            assertEquals(emptySet(), rows.intersect(layoutRows), "$device")
+            // Live Background, the progress bar and their rows are not portrait-phone only.
+            assertEquals(
+                setOf(
+                    MetroLoopOverriddenRow.PLAYER_BACKGROUND_STYLE,
+                    MetroLoopOverriddenRow.SLIDER_STYLE,
+                    MetroLoopOverriddenRow.SLIDER_THICKNESS,
+                ),
+                rows,
+                "$device",
+            )
+        }
+        assertEquals(layoutRows, overridden(metroLoop).intersect(layoutRows))
+    }
+
+    @Test
+    fun immersiveBackgroundLockNeedsAPortraitPhone() {
+        val immersiveOnly = metrolist.copy(layout = ObsidianPlayerLayout.OBSIDIAN, immersiveArtwork = true)
+        assertTrue(MetroLoopOverriddenRow.PLAYER_BACKGROUND_STYLE in overridden(immersiveOnly))
+        assertFalse(MetroLoopOverriddenRow.PLAYER_BACKGROUND_STYLE in overridden(immersiveOnly, device = MetroLoopDevice(false, true)))
+    }
+
+    @Test
+    fun withTheMetroLoopPresetOnAPortraitPhoneEveryOverriddenRowIsControlled() {
         assertEquals(MetroLoopOverriddenRow.entries.toSet(), overridden(metroLoop))
     }
 
@@ -319,7 +423,7 @@ class MetroLoopStyleTest {
 
     @Test
     fun theProgressBarOverridesTheSliderRowsWhateverTheLayout() {
-        val rows = setOf(MetroLoopOverriddenRow.SLIDER_STYLE, MetroLoopOverriddenRow.SLIDER_THICKNESS, MetroLoopOverriddenRow.CROSSFADE)
+        val rows = setOf(MetroLoopOverriddenRow.SLIDER_STYLE, MetroLoopOverriddenRow.SLIDER_THICKNESS)
         for (progress in listOf(ProgressBarStyle.OBSIDIAN_SQUIGGLY, ProgressBarStyle.OBSIDIAN_LINEAR)) {
             assertEquals(rows, overridden(metrolist.copy(progress = progress)), "$progress")
         }
@@ -333,7 +437,6 @@ class MetroLoopStyleTest {
                 MetroLoopOverriddenRow.PLAYER_TYPE,
                 MetroLoopOverriddenRow.PLAYER_ACTIONS_AT_BOTTOM,
                 MetroLoopOverriddenRow.ROUNDED_PLAY_BUTTON,
-                MetroLoopOverriddenRow.CROSSFADE,
             ),
             overridden(options),
         )
@@ -341,10 +444,7 @@ class MetroLoopStyleTest {
 
     @Test
     fun liveBackgroundOverridesTheBackgroundStyleRowAlone() {
-        assertEquals(
-            setOf(MetroLoopOverriddenRow.PLAYER_BACKGROUND_STYLE, MetroLoopOverriddenRow.CROSSFADE),
-            overridden(metrolist.copy(liveBackground = true)),
-        )
+        assertEquals(setOf(MetroLoopOverriddenRow.PLAYER_BACKGROUND_STYLE), overridden(metrolist.copy(liveBackground = true)))
     }
 
     @Test
@@ -363,7 +463,7 @@ class MetroLoopStyleTest {
     @Test
     fun motionOptionsOverrideNoMetrolistRow() {
         val motion = metrolist.copy(transition = SongTransitionStyle.SKETCH_WAVE, morph = true, pressSquish = true, textBlurIn = true)
-        assertEquals(setOf(MetroLoopOverriddenRow.CROSSFADE), overridden(motion))
+        assertEquals(emptySet(), overridden(motion))
     }
 
     // ---- Between songs ------------------------------------------------------------------------------------------------

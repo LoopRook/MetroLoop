@@ -1234,20 +1234,21 @@ class Settings(
         validatePortableSettings(backup)
         val normalized =
             backup.copy(entries = backup.entries.map { it.copy(value = normalizeLegacyStringSetting(it.key, it.value)) })
-        importSettings(normalized, backupExcludedKeys, backupCredentialKeys + ArtistNameAliasesJsonKey)
+        importSettings(normalized, backupExcludedKeys, backupCredentialKeys + ArtistNameAliasesJsonKey, fullRestore = false)
     }
 
     fun restoreBackupSettingsSnapshot(snapshot: PortableSettings) {
         validatePortableSettings(snapshot)
         val snapshotKeys = snapshot.entries.mapTo(mutableSetOf(), PortableSetting::key)
         val removedKeys = settings.keys.filterTo(mutableSetOf()) { it in settingTypes && it !in backupExcludedKeys && it !in snapshotKeys }
-        importSettings(snapshot, backupExcludedKeys, removedKeys)
+        importSettings(snapshot, backupExcludedKeys, removedKeys, fullRestore = true)
     }
 
     private fun importSettings(
         backup: PortableSettings,
         excludedKeys: Set<String>,
         removedKeys: Set<String>,
+        fullRestore: Boolean,
     ) {
         val entries =
             backup.entries
@@ -1288,19 +1289,24 @@ class Settings(
         if (backup.entries.any { it.key == "pureBlack" && it.value == "true" }) {
             entries["themeMode"] = PortableSetting("themeMode", SettingType.INT, ThemeMode.PURE_BLACK.ordinal.toString())
         }
-        migrateMetroLoopStyleEntries(entries) // MetroLoop: an older backup may carry Auto values or none
+        migrateMetroLoopStyleEntries(entries, fullRestore) // MetroLoop: an older backup may carry Auto values or none
         settings.applyBatch(entries.values.toList(), removedKeys)
         flush()
         preferenceRefreshers.values.forEach { it() }
     }
 
-    // MetroLoop: only a backup that has the old master key, or an Auto value, can predate the explicit options.
-    private fun migrateMetroLoopStyleEntries(entries: MutableMap<String, PortableSetting>) {
+    // MetroLoop: only a backup that has the old master key, or an Auto value, can predate the explicit options. A full restore
+    // replaces everything, so a key the backup lacks was Auto. A merge keeps the device's explicit values for keys the backup
+    // does not mention, and only converts Auto values the backup does carry.
+    private fun migrateMetroLoopStyleEntries(
+        entries: MutableMap<String, PortableSetting>,
+        fullRestore: Boolean,
+    ) {
         val importedMaster = entries[MetroLoopObsidianMasterKey]?.value?.toBooleanStrictOrNull()
         val stored = METROLOOP_STYLE_KEYS.associateWith { entries[it]?.value?.toIntOrNull() }
         if (importedMaster == null && stored.values.none { it == LEGACY_AUTO_ORDINAL }) return
         val master = importedMaster ?: runCatching { settings.getBoolean(MetroLoopObsidianMasterKey, false) }.getOrDefault(false)
-        migratedMetroLoopStyleValues(master, stored).forEach { (key, ordinal) ->
+        migratedMetroLoopStyleValues(master, stored, missingIsAuto = fullRestore).forEach { (key, ordinal) ->
             entries[key] = PortableSetting(key, SettingType.INT, ordinal.toString())
         }
     }

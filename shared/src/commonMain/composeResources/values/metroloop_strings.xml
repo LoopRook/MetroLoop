@@ -3,8 +3,8 @@
     <!-- MetroLoop strings: use via shared Res.string only; androidApp's R.string generator (androidApp/build.gradle.kts) does not read this file. -->
     <!-- The style name lives here; user-facing labels reference it so a future rename is a one-line edit. -->
     <string name="metroloop_style_name">MetroLoop style</string>
-    <string name="metroloop_player_style">Player style</string>
-    <string name="metroloop_player_style_desc">Pick a preset to set every option below. Each option can still be changed on its own.</string>
+    <string name="metroloop_player_style">Player preset</string>
+    <string name="metroloop_player_style_desc">Pick a preset to set the layout, background, motion and progress bar options below. Each option can still be changed on its own.</string>
     <string name="metroloop_group_layout">Layout</string>
     <string name="metroloop_group_background">Background</string>
     <string name="metroloop_group_motion">Motion</string>
@@ -19,7 +19,7 @@
     <string name="metroloop_live_background">Live Background</string>
     <string name="metroloop_immersive_artwork">Immersive artwork</string>
     <string name="metroloop_between_songs">Between songs</string>
-    <string name="metroloop_between_songs_desc">Crossfade length and gapless playback are under Playback.</string>
+    <string name="metroloop_between_songs_desc">Crossfade length and gapless playback are in %1$s.</string>
     <string name="metroloop_controlled_by">Controlled by %1$s player</string>
     <string name="metroloop_option_metrolist">Metrolist</string>
     <string name="metroloop_option_obsidian">%1$s</string>

@@ -17,7 +17,6 @@ import androidx.compose.runtime.Composable
 import com.metrolist.shared.generated.resources.*
 import com.metrolist.shared.settings.KeepScreenOnMode
 import com.metrolist.shared.settings.LoudnessLevel
-import com.metrolist.shared.settings.MetroLoopOverriddenRow
 import com.metrolist.shared.settings.ResumeOnOpenMode
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.ui.icons.MetrolistIcons
@@ -256,19 +255,11 @@ internal fun SettingsUiRegistryBuilder.registerPlaybackSettings(host: SharedSett
                     description = stringResource(Res.string.settings_equalizer_overview),
                 )
             }
-            val crossfadeLock =
-                metroLoopRowLock(
-                    settings,
-                    host,
-                    MetroLoopOverriddenRow.CROSSFADE,
-                    stringResource(Res.string.track_transition_fade_desc),
-                ) // MetroLoop:
             switch(
                 id = "crossfadeEnabled",
                 title = stringResource(Res.string.crossfade),
-                description = crossfadeLock.description, // MetroLoop:
+                description = stringResource(Res.string.track_transition_fade_desc),
                 checked = settings.crossfadeEnabled,
-                enabled = crossfadeLock.enabled, // MetroLoop: Between songs owns it
             ) {
                 settings.crossfadeEnabled = it
                 host.onSettingChanged(SettingsChangeEffect.AUDIO, null)

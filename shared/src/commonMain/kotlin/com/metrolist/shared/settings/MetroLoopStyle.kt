@@ -137,20 +137,23 @@ internal val METROLOOP_STYLE_KEYS: List<String> =
 internal fun migratedMetroLoopStyleValues(
     master: Boolean,
     stored: Map<String, Int?>,
+    missingIsAuto: Boolean = true,
 ): Map<String, Int> {
     val autoValues = (if (master) MetroLoopPresets.MetroLoop else MetroLoopPresets.Metrolist).toStoredOrdinals()
-    return autoValues.filter { (key, _) -> stored[key].let { it == null || it == LEGACY_AUTO_ORDINAL } }
+    return autoValues.filter { (key, _) -> stored[key].let { (it == null && missingIsAuto) || it == LEGACY_AUTO_ORDINAL } }
 }
 
 // ---- Between songs --------------------------------------------------------------------------------------------------
 
 /**
- * What plays between two songs. OFF and CROSSFADE are Metrolist's own `crossfadeEnabled`; length and gapless stay on the
- * Playback page.
+ * What plays between two songs. OFF and CROSSFADE are Metrolist's own `crossfadeEnabled`, so Metrolist's crossfade toggle and
+ * this choice are one key and cannot disagree. Length and gapless stay on the Player and audio page.
  *
- * EXTENSION POINT (Automix): add `AUTOMIX` here, then the compiler points at the three places to finish: [betweenSongsOf]
- * and [BetweenSongs.crossfadeEnabled] below, and the label `when` in ObsidianSettingsRegistration.kt. Automix has its own
- * setting key: read it in [betweenSongsOf], write it in the Settings extension below. Do not add the key before that branch lands.
+ * EXTENSION POINT (Automix): add `AUTOMIX` here. The compiler then fails in two places: [BetweenSongs.crossfadeEnabled] below
+ * and the label `when` in ObsidianSettingsRegistration.kt. A third step is manual and does not fail the build: read Automix's own
+ * setting key in [betweenSongsOf] and write it in the `metroLoopBetweenSongs` setter. Do not add the key before that branch lands.
+ * At that point Metrolist's crossfade toggle is really overridden by Automix, so add a CROSSFADE row to [MetroLoopOverriddenRow]
+ * and lock it only while Automix is chosen.
  */
 enum class BetweenSongs { OFF, CROSSFADE }
 
@@ -180,12 +183,26 @@ enum class MetroLoopOverriddenRow {
     PLAYER_TYPE,
     PLAYER_ACTIONS_AT_BOTTOM,
     ROUNDED_PLAY_BUTTON,
-    CROSSFADE,
+}
+
+/**
+ * The device the settings are shown on, as far as the player's MetroLoop layout cares. The MetroLoop layout and Immersive are
+ * portrait phone only (`obsidianPhone && !isLandscape` in PlayerScreen.kt), so elsewhere the Metrolist rows still take effect.
+ * [phone] is the player's own gate: smallest width under 600 dp and not a TV.
+ */
+data class MetroLoopDevice(
+    val phone: Boolean,
+    val portrait: Boolean,
+) {
+    companion object {
+        val PhonePortrait = MetroLoopDevice(phone = true, portrait = true)
+    }
 }
 
 /**
  * True when the MetroLoop value wins over the Metrolist row at runtime, so the row is shown disabled.
  * [sectionAvailable] is false where the MetroLoop options are not shown (desktop): nothing can be unlocked there.
+ * [device] keeps the rows that depend on the portrait-phone layout editable on tablets, TVs and in landscape.
  *
  * The conditions mirror the player code. Immersive artwork only applies with the MetroLoop layout, because it needs the
  * MetroLoop phone layout (see `immersiveCapable` in PlayerScreen.kt).
@@ -194,12 +211,12 @@ fun isOverriddenByMetroLoop(
     row: MetroLoopOverriddenRow,
     options: MetroLoopStyleOptions,
     sectionAvailable: Boolean = true,
+    device: MetroLoopDevice = MetroLoopDevice.PhonePortrait,
 ): Boolean {
     if (!sectionAvailable) return false
-    val layout = options.layout == ObsidianPlayerLayout.OBSIDIAN
+    val layout = options.layout == ObsidianPlayerLayout.OBSIDIAN && device.phone && device.portrait
     val immersive = layout && options.immersiveArtwork
     val ownProgressBar = options.progress != ProgressBarStyle.METROLIST
-    // CROSSFADE: Between songs is the one place to change it; with Automix added, this is where the Metrolist toggle would defer.
     return when (row) {
         MetroLoopOverriddenRow.PLAYER_THUMBNAIL_STYLE -> immersive
         MetroLoopOverriddenRow.PLAYER_BACKGROUND_STYLE -> options.liveBackground || immersive
@@ -209,6 +226,5 @@ fun isOverriddenByMetroLoop(
         MetroLoopOverriddenRow.PLAYER_TYPE -> layout
         MetroLoopOverriddenRow.PLAYER_ACTIONS_AT_BOTTOM -> layout
         MetroLoopOverriddenRow.ROUNDED_PLAY_BUTTON -> layout
-        MetroLoopOverriddenRow.CROSSFADE -> true
     }
 }
