@@ -39,7 +39,7 @@ internal object TempoEstimator {
     fun estimate(
         envelope: FloatArray,
         count: Int,
-        frameRate: Double = AnalysisParams.FRAME_RATE,
+        frameRate: Double,
     ): TempoEstimate? {
         if (count < MIN_SECONDS * frameRate) return null
         val x = DoubleArray(count)

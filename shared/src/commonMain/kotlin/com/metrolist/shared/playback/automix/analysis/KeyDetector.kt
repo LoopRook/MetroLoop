@@ -30,7 +30,7 @@ import kotlin.math.sqrt
  */
 internal class ChromaExtractor(
     expectedFrames: Int,
-    sampleRate: Int = AnalysisParams.SAMPLE_RATE,
+    sampleRate: Int,
     private val fftSize: Int = AnalysisParams.FRAME_SIZE,
 ) : PowerFrameSink {
     private val bandCount = OCTAVES * 12
@@ -102,7 +102,7 @@ internal class ChromaExtractor(
      */
     fun noveltyAtBeats(
         beatTimesSec: DoubleArray,
-        frameRate: Double = AnalysisParams.FRAME_RATE,
+        frameRate: Double,
     ): FloatArray {
         val n = beatTimesSec.size
         val out = FloatArray(n)

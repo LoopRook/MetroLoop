@@ -11,6 +11,7 @@
 package com.metrolist.shared.playback.automix.dsp
 
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.pow
@@ -22,6 +23,11 @@ import kotlin.math.sqrt
  * two Nyquist frequencies within a fraction of a dB and attenuates everything from the lower Nyquist upwards by
  * at least [stopbandDb], so content above the new Nyquist does not fold back into the band.
  *
+ * With [halfband] the transition band is centred on the lower Nyquist (80% to 120% of it) instead of ending there.
+ * For a 2:1 ratio that makes the prototype a half-band filter, half of whose taps are exactly zero and are skipped,
+ * which is about four times cheaper. The price is that content between 100% and 120% of the new Nyquist is only
+ * partly attenuated and folds into the top 20% of the band, which the analysis does not use.
+ *
  * Usage: call [process] for each input block, then [finish] once. The caller supplies output arrays at least
  * [maxOutputLength] (or [maxFinishLength]) long. Output sample `n` is aligned in time with input position
  * `n * inRate / outRate`: the filter is zero-phase, so there is no delay to compensate. Nothing is allocated
@@ -31,13 +37,14 @@ class Resampler(
     val inRate: Int,
     val outRate: Int,
     stopbandDb: Double = 72.0,
+    halfband: Boolean = false,
 ) {
     private val up: Int
     private val down: Int
 
-    // Per output phase: tap values for input offsets rLow[phase] .. rLow[phase] + coefficients[phase].size - 1.
-    private val coefficients: Array<FloatArray>
-    private val rLow: IntArray
+    // Per output phase: the non-zero taps and the input offsets (relative to the output's base sample) they apply to.
+    private val taps: Array<FloatArray>
+    private val tapOffsets: Array<IntArray>
     private val lookBack: Int
     private val lookAhead: Int
 
@@ -57,10 +64,11 @@ class Resampler(
         val highRate = inRate.toDouble() * up
         val limit = minOf(inRate, outRate) / 2.0
         val passEdge = limit * PASS_FRACTION
-        val cutoff = (passEdge + limit) / 2.0
-        val transition = (limit - passEdge) / highRate * 2.0 * PI
-        val taps = ceil((stopbandDb - 7.95) / (2.285 * transition)).toInt()
-        val halfLength = (taps + 1) / 2
+        val stopEdge = if (halfband) limit * (2.0 - PASS_FRACTION) else limit
+        val cutoff = (passEdge + stopEdge) / 2.0
+        val transition = (stopEdge - passEdge) / highRate * 2.0 * PI
+        val order = ceil((stopbandDb - 7.95) / (2.285 * transition)).toInt()
+        val halfLength = (order + 1) / 2
         val beta = kaiserBeta(stopbandDb)
         val bessel0Beta = bessel0(beta)
         val normalisedCutoff = 2.0 * cutoff / highRate
@@ -72,7 +80,7 @@ class Resampler(
                 sinc(normalisedCutoff * j) * normalisedCutoff * window
             }
 
-        rLow = IntArray(up)
+        val rLow = IntArray(up)
         var minR = 0
         var maxR = 0
         val rHigh = IntArray(up)
@@ -82,13 +90,9 @@ class Resampler(
             minR = minOf(minR, rLow[p])
             maxR = maxOf(maxR, rHigh[p])
         }
-        coefficients =
-            Array(up) { p ->
-                val count = rHigh[p] - rLow[p] + 1
-                val c = DoubleArray(count) { prototype[halfLength + p - (rLow[p] + it) * up] }
-                val sum = c.sum()
-                FloatArray(count) { (c[it] / sum).toFloat() }
-            }
+        val kept = Array(up) { p -> keptTaps(prototype, halfLength, up, p, rLow[p], rHigh[p]) }
+        taps = Array(up) { p -> kept[p].first }
+        tapOffsets = Array(up) { p -> kept[p].second }
         lookBack = -minR
         lookAhead = maxR
         resetState()
@@ -162,10 +166,11 @@ class Resampler(
             val base = position / up
             val phase = (position - base * up).toInt()
             if (!flushing && base + lookAhead >= bufferEnd) break
-            val c = coefficients[phase]
-            var index = (base + rLow[phase] - bufferStart).toInt()
+            val c = taps[phase]
+            val offsets = tapOffsets[phase]
+            val index = (base - bufferStart).toInt()
             var acc = 0f
-            for (k in c.indices) acc += c[k] * buffer[index++]
+            for (k in c.indices) acc += c[k] * buffer[index + offsets[k]]
             output[outOffset + written++] = acc
             nextOutput++
         }
@@ -187,6 +192,25 @@ class Resampler(
     private companion object {
         const val CHUNK = 8192
         const val PASS_FRACTION = 0.8
+        const val ZERO_TAP = 1e-9
+
+        /** The taps of one output phase, normalised to unit DC gain, with the (numerically) zero ones left out. */
+        fun keptTaps(
+            prototype: DoubleArray,
+            halfLength: Int,
+            up: Int,
+            phase: Int,
+            rLow: Int,
+            rHigh: Int,
+        ): Pair<FloatArray, IntArray> {
+            val count = rHigh - rLow + 1
+            val c = DoubleArray(count) { prototype[halfLength + phase - (rLow + it) * up] }
+            var largest = 0.0
+            for (v in c) largest = maxOf(largest, abs(v))
+            val keep = (0 until count).filter { abs(c[it]) > ZERO_TAP * largest }
+            val sum = keep.sumOf { c[it] }
+            return Pair(FloatArray(keep.size) { (c[keep[it]] / sum).toFloat() }, IntArray(keep.size) { rLow + keep[it] })
+        }
 
         fun gcd(
             a: Int,

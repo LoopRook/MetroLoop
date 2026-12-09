@@ -13,8 +13,9 @@ class ResamplerTest {
         inRate: Int,
         outRate: Int,
         chunk: Int = 4096,
+        halfband: Boolean = false,
     ): FloatArray {
-        val resampler = Resampler(inRate, outRate)
+        val resampler = Resampler(inRate, outRate, halfband = halfband)
         val out = FloatArray(resampler.maxOutputLength(x.size) + resampler.maxFinishLength)
         var written = 0
         var pos = 0
@@ -31,9 +32,10 @@ class ResamplerTest {
         hz: Double,
         inRate: Int,
         outRate: Int,
+        halfband: Boolean = false,
     ): Double {
         val x = Signals.sine(inRate, 3.0, hz)
-        val y = convert(x, inRate, outRate)
+        val y = convert(x, inRate, outRate, halfband = halfband)
         val margin = outRate / 10
         return Signals.db(Signals.rms(y, margin, y.size - margin) / Signals.rms(x, inRate / 10, x.size - inRate / 10))
     }
@@ -91,5 +93,38 @@ class ResamplerTest {
         val x = FloatArray(10_000) { 0.25f }
         val y = convert(x, 44_100, 22_050)
         assertEquals(0.25f, y[y.size / 2], 1e-4f)
+    }
+
+    @Test
+    fun halfBandReductionKeepsThePassbandAndRejectsFifteenKilohertz() {
+        for ((inRate, outRate) in listOf(44_100 to 22_050, 48_000 to 24_000, 96_000 to 48_000)) {
+            val pass = gainDb(1_000.0, inRate, outRate, halfband = true)
+            val edge = gainDb(0.78 * outRate / 2, inRate, outRate, halfband = true)
+            val stop = gainDb(15_000.0, inRate, outRate, halfband = true)
+            println(
+                "automix-metric: half-band $inRate->$outRate gain at 1 kHz = $pass dB, at ${0.78 * outRate / 2} Hz = $edge dB, at 15 kHz = $stop dB",
+            )
+            assertTrue(abs(pass) <= 0.1, "$inRate->$outRate gain at 1 kHz $pass dB")
+            assertTrue(abs(edge) <= 0.1, "$inRate->$outRate gain at the edge of the pass band $edge dB")
+            // The stop band starts at 120% of the output's Nyquist; for 96 kHz -> 48 kHz, 15 kHz is still in the pass band.
+            if (15_000.0 >= 1.2 * outRate / 2) assertTrue(stop < -60.0, "15 kHz gain $stop dB")
+        }
+    }
+
+    @Test
+    fun halfBandReductionIsZeroPhaseAndBlockSizeIndependent() {
+        val impulse = FloatArray(48_000).also { it[24_000] = 1f }
+        val y = convert(impulse, 48_000, 24_000, halfband = true)
+        assertEquals(24_000, y.size)
+        assertEquals(12_000, y.indices.maxByOrNull { y[it] })
+        val x = Signals.noise(48_000, 1.5)
+        val whole = convert(x, 48_000, 24_000, x.size, halfband = true)
+        for (chunk in intArrayOf(
+            1,
+            333,
+            8192,
+        )) {
+            assertContentEquals(whole, convert(x, 48_000, 24_000, chunk, halfband = true), "chunk $chunk")
+        }
     }
 }

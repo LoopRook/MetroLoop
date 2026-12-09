@@ -10,15 +10,20 @@
 package com.metrolist.shared.playback.automix.analysis
 
 import com.metrolist.shared.playback.automix.EnergyCurve
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /**
- * Streams the resampled signal into mean-square levels of 100 ms blocks (2,205 samples). The structure analysis
- * works on these; the stored 0.5 s curves are five blocks each.
+ * Streams the analysis-rate signal into mean-square levels of 100 ms blocks (2,205 samples at 22,050 Hz). The
+ * structure analysis works on these; the stored 0.5 s curves are five blocks each.
  */
 internal class FineEnergy(
     expectedSeconds: Double,
+    sampleRate: Int,
 ) {
+    /** Samples per 100 ms block. */
+    val blockSamples: Int = (sampleRate / 10.0).roundToInt()
+
     private val meanSquares = GrowableFloats((expectedSeconds * 10).toInt() + 8)
     private var sum = 0.0
     private var inBlock = 0
@@ -36,8 +41,8 @@ internal class FineEnergy(
         for (i in offset until offset + length) {
             val v = samples[i].toDouble()
             acc += v * v
-            if (++n == BLOCK) {
-                meanSquares.add((acc / BLOCK).toFloat())
+            if (++n == blockSamples) {
+                meanSquares.add((acc / blockSamples).toFloat())
                 acc = 0.0
                 n = 0
             }
@@ -54,10 +59,6 @@ internal class FineEnergy(
             inBlock = 0
         }
     }
-
-    companion object {
-        const val BLOCK = AnalysisParams.SAMPLE_RATE / 10
-    }
 }
 
 internal object EnergyCurves {
@@ -70,11 +71,12 @@ internal object EnergyCurves {
         lowMeanSquare: FloatArray,
         frames: Int,
         blocks: Int,
+        blockSamples: Int,
     ): FloatArray {
         val sums = FloatArray(blocks)
         val counts = IntArray(blocks)
         for (f in 0 until frames) {
-            val block = (f.toLong() * AnalysisParams.HOP / FineEnergy.BLOCK).toInt()
+            val block = (f.toLong() * AnalysisParams.HOP / blockSamples).toInt()
             if (block < blocks) {
                 sums[block] += lowMeanSquare[f]
                 counts[block]++

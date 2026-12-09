@@ -38,7 +38,7 @@ internal object DownbeatPicker {
         beatTimesSec: DoubleArray,
         lowFlux: FloatArray,
         frameCount: Int,
-        frameRate: Double = AnalysisParams.FRAME_RATE,
+        frameRate: Double,
         chromaNovelty: FloatArray? = null,
     ): DownbeatResult {
         val n = beatTimesSec.size

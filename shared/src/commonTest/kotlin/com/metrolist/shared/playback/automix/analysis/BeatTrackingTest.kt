@@ -147,4 +147,23 @@ class BeatTrackingTest {
             assertTrue(abs(analysis.bpm - 124f) <= 0.5, "bpm ${analysis.bpm}")
             assertTrue(f >= 0.9, "F-measure $f")
         }
+
+    @Test
+    fun everySourceRateGivesTheSameAccuracy() =
+        runTest {
+            for (rate in intArrayOf(16_000, 32_000, 44_100, 48_000, 96_000)) {
+                val fixture = Fixtures.clickTrack(124.0, seconds = 60.0, sampleRate = rate)
+                val analysis = analyse(fixture)
+                val beats = beatsSec(analysis)
+                val f = Fixtures.fMeasure(beats, fixture.beatTimesSec)
+                val mae = Fixtures.meanAbsoluteError(beats, fixture.beatTimesSec) * 1000
+                val downbeatF = Fixtures.fMeasure(downbeatsSec(analysis), fixture.downbeatTimesSec)
+                println(
+                    "automix-metric: source $rate Hz click 124 BPM -> bpm=${analysis.bpm}, F=$f, MAE=$mae ms, downbeatF=$downbeatF, beatConfidence=${analysis.beatConfidence}",
+                )
+                assertTrue(abs(analysis.bpm - 124f) <= 0.5, "bpm ${analysis.bpm} at $rate Hz")
+                assertTrue(f >= 0.95 && mae <= 15.0, "F $f MAE $mae at $rate Hz")
+                assertTrue(downbeatF >= 0.95, "downbeat F $downbeatF at $rate Hz")
+            }
+        }
 }

@@ -17,7 +17,7 @@ import kotlin.math.roundToInt
 const val ANALYSIS_SCHEMA_VERSION = 1
 
 /** Version of the analysis algorithms. Bump it whenever a change would alter results for the same audio. */
-const val ANALYZER_VERSION = 1
+const val ANALYZER_VERSION = 2
 
 /**
  * What the analysis core learned about one track. Times are integer milliseconds from the start of the file.

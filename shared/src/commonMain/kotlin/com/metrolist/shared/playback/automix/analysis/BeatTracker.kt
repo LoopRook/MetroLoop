@@ -48,7 +48,7 @@ internal object BeatTracker {
         envelope: FloatArray,
         count: Int,
         bpm: Double,
-        frameRate: Double = AnalysisParams.FRAME_RATE,
+        frameRate: Double,
     ): IntArray {
         if (count < 4 || bpm <= 0.0) return IntArray(0)
         val period = frameRate * 60.0 / bpm
@@ -117,7 +117,7 @@ internal object BeatTracker {
         attack: FloatArray,
         attackBlocks: Int,
         blockSize: Int = AnalysisParams.ATTACK_BLOCK,
-        sampleRate: Int = AnalysisParams.SAMPLE_RATE,
+        sampleRate: Int,
         hop: Int = AnalysisParams.HOP,
     ): DoubleArray {
         val blockSec = blockSize.toDouble() / sampleRate

@@ -24,7 +24,7 @@ import kotlin.math.sqrt
  */
 internal class OnsetEnvelope(
     expectedFrames: Int,
-    sampleRate: Int = AnalysisParams.SAMPLE_RATE,
+    sampleRate: Int,
     private val fftSize: Int = AnalysisParams.FRAME_SIZE,
     private val bands: Int = AnalysisParams.MEL_BANDS,
 ) : PowerFrameSink {
