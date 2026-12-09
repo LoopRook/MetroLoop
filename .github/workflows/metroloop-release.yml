@@ -2,7 +2,7 @@ name: MetroLoop release
 
 # MetroLoop: a pushed vX.Y.Z tag builds a signed release APK and publishes it as a
 # GitHub release. The in-app updater reads LoopRook/MetroLoop releases and downloads
-# the asset named Metrolist.apk, which scripts/collect_android_apks.py produces.
+# the asset named by releaseApkName in metroloop.properties (MetroLoop.apk).
 on:
   push:
     tags:
@@ -108,14 +108,20 @@ jobs:
           APP_VERSION: ${{ steps.version.outputs.value }}
         run: |
           set -euo pipefail
-          # Produces dist/Metrolist.apk, the first name the updater prefers.
+          # The asset name is releaseApkName in metroloop.properties, the same value the updater gets as BuildConfig.RELEASE_APK_NAME.
+          apk_name="$(sed -n 's/^releaseApkName=//p' metroloop.properties | tr -d '[:space:]')"
+          test -n "$apk_name" || { echo "releaseApkName is missing from metroloop.properties" >&2; exit 1; }
+          echo "APK_NAME=$apk_name" >> "$GITHUB_ENV"
+          # scripts/collect_android_apks.py is upstream's and always writes Metrolist.apk; keep it untouched and rename here.
           python3 scripts/collect_android_apks.py \
-            androidApp/build/outputs/apk/release dist "$APP_VERSION" release
-          test -s dist/Metrolist.apk || { echo "Release APK is missing or empty" >&2; exit 1; }
+            androidApp/build/outputs/apk/release dist-collect "$APP_VERSION" release
+          mkdir -p dist
+          mv dist-collect/Metrolist.apk "dist/$apk_name"
+          test -s "dist/$apk_name" || { echo "Release APK is missing or empty" >&2; exit 1; }
           apksigners=("$ANDROID_HOME"/build-tools/*/apksigner)
           test -x "${apksigners[-1]}" || { echo "apksigner was not found" >&2; exit 1; }
-          "${apksigners[-1]}" verify --verbose --print-certs dist/Metrolist.apk
-          (cd dist && sha256sum -- Metrolist.apk > SHA256SUMS)
+          "${apksigners[-1]}" verify --verbose --print-certs "dist/$apk_name"
+          (cd dist && sha256sum -- "$apk_name" > SHA256SUMS)
 
       - name: Publish the GitHub release
         shell: bash
@@ -132,6 +138,6 @@ jobs:
               --title "$tag" --generate-notes --draft
           fi
           gh release upload "$tag" --repo "$GITHUB_REPOSITORY" \
-            dist/Metrolist.apk dist/SHA256SUMS --clobber
+            "dist/$APK_NAME" dist/SHA256SUMS --clobber
           gh release edit "$tag" --repo "$GITHUB_REPOSITORY" \
             --draft=false --prerelease=false --latest

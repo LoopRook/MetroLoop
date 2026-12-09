@@ -25,6 +25,7 @@ import org.objectweb.asm.Opcodes
 import org.w3c.dom.Element
 import org.w3c.dom.Node
 import java.util.Locale
+import java.util.Properties
 import java.util.zip.ZipFile
 import javax.xml.parsers.DocumentBuilderFactory
 import javax.xml.transform.TransformerFactory
@@ -193,6 +194,25 @@ java {
 
 val sentryAuthToken = providers.environmentVariable("SENTRY_AUTH_TOKEN").filter(String::isNotBlank)
 val appVersion = providers.gradleProperty("appVersion").get()
+// MetroLoop: app ID, display name, launcher icon and release asset name come from metroloop.properties (one place).
+val branding =
+    providers
+        .fileContents(rootProject.layout.projectDirectory.file("metroloop.properties"))
+        .asText
+        .map { text -> Properties().apply { load(text.reader()) } }
+        .get()
+
+fun brand(key: String): String = branding.getProperty(key) ?: error("metroloop.properties is missing $key")
+// The shared app_name string (a Compose resource, also shown on desktop) cannot read the file, so a mismatch fails the build instead.
+val sharedAppName =
+    providers
+        .fileContents(rootProject.layout.projectDirectory.file("shared/src/commonMain/composeResources/values/strings.xml"))
+        .asText
+        .map { Regex("""<string name="app_name"[^>]*>([^<]*)</string>""").find(it)?.groupValues?.get(1) ?: "" }
+        .get()
+check(sharedAppName == brand("displayName")) {
+    "app_name in shared/.../values/strings.xml is \"$sharedAppName\" but metroloop.properties displayName is \"${brand("displayName")}\""
+}
 val bundledLanguageParser =
     DocumentBuilderFactory
         .newInstance()
@@ -261,7 +281,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.metroloop.music"
+        applicationId = brand("appId") // MetroLoop: metroloop.properties
         minSdk = 24
         targetSdk = 37
         versionCode = 156
@@ -272,6 +292,8 @@ android {
 
         buildConfigField("Long", "DISCORD_APP_ID", "1447278780795064401L")
         buildConfigField("Boolean", "UPDATER_ENABLED", "true")
+        buildConfigField("String", "RELEASE_APK_NAME", "\"${brand("releaseApkName")}\"") // MetroLoop: the updater's asset name
+        manifestPlaceholders["appIcon"] = "@" + brand("iconResource") // MetroLoop: metroloop.properties
         buildConfigField("String", "BUNDLED_LANGUAGE_TAGS", "\"${bundledLanguageTags.joinToString(",")}\"")
     }
 
@@ -302,7 +324,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             ndk.debugSymbolLevel = "FULL"
-            manifestPlaceholders["appLabel"] = "MetroLoop"
+            manifestPlaceholders["appLabel"] = brand("displayName")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
@@ -325,7 +347,7 @@ android {
         }
         debug {
             applicationIdSuffix = ".debug"
-            manifestPlaceholders["appLabel"] = "MetroLoop Debug"
+            manifestPlaceholders["appLabel"] = brand("displayName") + " Debug"
         }
     }
 
