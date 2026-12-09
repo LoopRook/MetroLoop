@@ -26,12 +26,12 @@ import com.metrolist.android.playback.directMediaChunkSize
 import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.model.isLive
 import com.metrolist.shared.model.isPodcast
+import com.metrolist.shared.playback.automix.AnalysisSchedulePolicy
 import com.metrolist.shared.playback.automix.AnalysisStore
 import com.metrolist.shared.playback.automix.AutomixChange
 import com.metrolist.shared.playback.automix.AutomixJob
 import com.metrolist.shared.playback.automix.AutomixKind
 import com.metrolist.shared.playback.automix.AutomixOutcome
-import com.metrolist.shared.playback.automix.AutomixPlanner
 import com.metrolist.shared.playback.automix.AutomixSourcePolicy
 import com.metrolist.shared.playback.automix.AutomixTrack
 import com.metrolist.shared.playback.automix.MonoPcmSource
@@ -62,7 +62,7 @@ import java.util.concurrent.Executors
 
 /**
  * Decides which tracks get analysed, in what order, and runs the analysis off the playback path. The policy (order,
- * retries, the Wi-Fi rule, the switch) lives in [AutomixPlanner]; this class runs what the planner hands out.
+ * retries, the Wi-Fi rule, the switch) lives in [AnalysisSchedulePolicy]; this class runs what the policy hands out.
  *
  * - **Triggers.** [onTracksChanged] (the current and next track when playback moves), [onDownloadCompleted], and
  *   [onEnabledChanged] (the Automix switch). Network changes come from a connectivity callback that exists only while
@@ -92,7 +92,7 @@ class AutomixAnalysisScheduler(
     private val analyzer: TrackAnalyzer = TrackAnalyzer(),
 ) {
     private val lock = Any()
-    private val planner = AutomixPlanner<SongItem>(clock, isEnabled)
+    private val policy = AnalysisSchedulePolicy<SongItem>(clock, isEnabled)
     private var runningTask: Job? = null
     private val wake = Channel<Unit>(Channel.CONFLATED)
     private var worker: Job? = null
@@ -146,13 +146,13 @@ class AutomixAnalysisScheduler(
         current: SongItem?,
         next: SongItem?,
     ) {
-        val change = synchronized(lock) { planner.tracksChanged(current?.toTrack(), next?.toTrack()).also(::cancelRunning) }
+        val change = synchronized(lock) { policy.tracksChanged(current?.toTrack(), next?.toTrack()).also(::cancelRunning) }
         afterChange(change)
     }
 
     /** The Automix switch changed: off drops the queue and stops the running analysis; on queues the latest current and next track. */
     fun onEnabledChanged() {
-        val change = synchronized(lock) { planner.enabledChanged().also(::cancelRunning) }
+        val change = synchronized(lock) { policy.enabledChanged().also(::cancelRunning) }
         afterChange(change)
     }
 
@@ -192,7 +192,7 @@ class AutomixAnalysisScheduler(
             synchronized(lock) {
                 if (lastNetwork == (connected to unmetered)) return
                 lastNetwork = connected to unmetered
-                val effect = planner.networkChanged(connected, unmetered)
+                val effect = policy.networkChanged(connected, unmetered)
                 if (effect.pause != null) {
                     Timber.tag(TAG).d("pause analysis id=%s (network connected=%s unmetered=%s)", effect.pause?.id, connected, unmetered)
                     runningTask?.cancel()
@@ -212,12 +212,12 @@ class AutomixAnalysisScheduler(
     ) {
         val song = track.payload
         if (!isEnabled() || !isAnalysable(song)) return
-        if (!synchronized(lock) { planner.canOffer(song.id, kind) }) return
+        if (!synchronized(lock) { policy.canOffer(song.id, kind) }) return
         if (store.get(song.id, song.durationMs()) != null) return
         val local = kind == AutomixKind.DOWNLOAD || audioCacheManager.isCached(song.id)
         val queued =
             synchronized(lock) {
-                val job = planner.offer(track, kind, local)
+                val job = policy.offer(track, kind, local)
                 if (job != null) ensureWorker()
                 job != null
             }
@@ -233,7 +233,7 @@ class AutomixAnalysisScheduler(
 
     private fun isAnalysable(song: SongItem): Boolean = !song.isLive && !song.isPodcast
 
-    /** One job in flight: the planner's job, the coroutine running it and how it ended (cancelled until it says otherwise). */
+    /** One job in flight: the policy's job, the coroutine running it and how it ended (cancelled until it says otherwise). */
     private class Run(
         val job: AutomixJob<SongItem>,
     ) {
@@ -248,7 +248,7 @@ class AutomixAnalysisScheduler(
             // Picking and publishing the running task in one step keeps a track change from missing it.
             val run =
                 synchronized(lock) {
-                    val job = planner.take() ?: return@synchronized null
+                    val job = policy.take() ?: return@synchronized null
                     Run(job).also { run ->
                         run.task = scope.launch(start = CoroutineStart.LAZY) { process(run) }
                         runningTask = run.task
@@ -261,7 +261,7 @@ class AutomixAnalysisScheduler(
             run.task.start()
             run.task.join()
             synchronized(lock) {
-                planner.finish(run.job, run.outcome)
+                policy.finish(run.job, run.outcome)
                 runningTask = null
             }
         }

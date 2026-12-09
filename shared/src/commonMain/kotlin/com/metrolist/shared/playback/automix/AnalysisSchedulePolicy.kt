@@ -10,7 +10,7 @@ package com.metrolist.shared.playback.automix
 /** Why a track is analysed. The order is the priority order: the playing track, the one after it, then the download backlog. */
 enum class AutomixKind { CURRENT, NEXT, DOWNLOAD }
 
-/** A track the planner may be asked to analyse; [payload] is whatever the caller needs to run it (the song). */
+/** A track the policy may be asked to analyse; [payload] is whatever the caller needs to run it (the song). */
 class AutomixTrack<T>(
     val id: String,
     val payload: T,
@@ -28,7 +28,7 @@ class AutomixJob<T> internal constructor(
         internal set
 }
 
-/** How one job ended; see [AutomixPlanner.finish]. */
+/** How one job ended; see [AnalysisSchedulePolicy.finish]. */
 enum class AutomixOutcome {
     /** Analysed, or already cached. */
     DONE,
@@ -51,7 +51,7 @@ enum class AutomixOutcome {
 
 /** What the caller has to do after the tracks or the switch changed. */
 class AutomixChange<T>(
-    /** The running job to cancel, or null. The planner has already queued it again when it should run later. */
+    /** The running job to cancel, or null. The policy has already queued it again when it should run later. */
     val cancel: AutomixJob<T>?,
     /** Tracks to offer (after checking the analysis cache), in the order given. */
     val offer: List<Pair<AutomixTrack<T>, AutomixKind>>,
@@ -71,7 +71,7 @@ class AutomixChange<T>(
  *
  * Not thread safe: the caller serialises calls. [clock] is any monotonic millisecond clock.
  */
-class AutomixPlanner<T>(
+class AnalysisSchedulePolicy<T>(
     private val clock: () -> Long,
     private val isEnabled: () -> Boolean,
     private val maxDownloadBacklog: Int = MAX_DOWNLOAD_BACKLOG,
