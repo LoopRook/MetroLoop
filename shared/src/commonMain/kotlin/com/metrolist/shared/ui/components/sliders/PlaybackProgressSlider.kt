@@ -77,7 +77,7 @@ fun PlaybackProgressSlider(
     valueProvider: () -> Float = { value },
     obsidianSquiggly: Boolean = false, // MetroLoop: H9 opt-in Obsidian squiggly track
     obsidianLinear: Boolean = false, // MetroLoop: H9 opt-in Obsidian linear glow track
-    mixWindow: ClosedFloatingPointRange<Float>? = null, // MetroLoop: H9 mix marker span (0..1), linear track only
+    mixWindow: ClosedFloatingPointRange<Float>? = null, // MetroLoop: H9 mix marker span (0..1), Obsidian linear and squiggly tracks
 ) {
     val interactionSource = remember { MutableInteractionSource() }
 
@@ -141,6 +141,7 @@ fun PlaybackProgressSlider(
                         isPlaying = isPlaying,
                         animate = animate && motionScale > 0f,
                         showThumb = showThumb,
+                        mixWindow = mixWindow, // MetroLoop: T20
                     )
                 }
             },
