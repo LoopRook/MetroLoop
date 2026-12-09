@@ -151,15 +151,17 @@ Merge note: upstream's native repeat-one (`setRepeatOne`, `repeatLoopCount`) nee
 
 ### `shared/src/commonMain/kotlin/com/metrolist/shared/ui/player/PlayerLayout.kt` (T22, lyrics style)
 
-One hook in `LyricsViewWithPosition`, tagged `// MetroLoop: lyrics style` (find it with `git grep -n "MetroLoop: lyrics style"`; no line numbers, they move). The call is one statement, placed first in the function:
+One hook in `LyricsViewWithPosition`, placed first in the function (find it with `git grep -n "MetroLoop: lyrics style"`; no line numbers, they move):
 
 | Hook | Purpose |
 |---|---|
-| Two imports | `LyricsHostParams` and `MetroLoopLyricsHost`. |
+| Import of `MetroLoopLyricsHost` | One tagged import. |
 | `hostIsPhonePortrait: Boolean = false` | A new defaulted parameter. Only the phone player's call in `PlayerScreen.kt` sets it, so landscape, tablets, the fullscreen sheet and every other caller keep Metrolist's view. |
-| `if (MetroLoopLyricsHost(hostIsPhonePortrait, LyricsHostParams(...))) { return }` | Asks the host. It draws a fork lyrics style and returns true, or returns false having drawn nothing, and then the rest of the function (Metrolist's `LyricsView` call) runs untouched. With the style at Metrolist the host answers false before it looks at the lyrics. |
+| `@Suppress("ktlint:standard:max-line-length", "ktlint:standard:argument-list-wrapping") // MetroLoop: lyrics style` and the `if (MetroLoopLyricsHost(hostIsPhonePortrait, viewModel, lyrics, ...)) return` below it | One call, one line. The suppression is needed: 13 arguments do not fit 140 columns, and ktlint then demands one argument per line (20 lines). The host draws a fork lyrics style and returns true, or returns false having drawn nothing, and then the rest of the function (Metrolist's `LyricsView` call) runs untouched. With the style at Metrolist, or a style whose renderer has not landed, the host reads one setting and returns false before it looks at the lyrics. |
 
-The host file is `shared/src/commonMain/kotlin/com/metrolist/shared/ui/metroloop/lyrics/MetroLoopLyricsHost.kt`. If upstream changes the parameters of `LyricsViewWithPosition`, add the new one to `LyricsHostParams` only if a style needs it; the stubs call `LyricsViewWithPosition` itself (with `hostIsPhonePortrait = false`) as their fallback, so a changed signature shows up as a compile error in `MetrolistLyricsFallback`, in one place.
+The host file is `shared/src/commonMain/kotlin/com/metrolist/shared/ui/metroloop/lyrics/MetroLoopLyricsHost.kt`.
+
+Merge note: the hook passes the parameters of `LyricsViewWithPosition` by position into `MetroLoopLyricsHost`, which copies them into `LyricsHostParams`. If upstream adds a parameter **with a default** to `LyricsViewWithPosition`, nothing fails to compile and a fork style would not receive it. Add it to the hook call, `MetroLoopLyricsHost` and `LyricsHostParams` when a style needs it. A parameter without a default, or a renamed one, fails to compile in the hook.
 
 ### `shared/src/commonMain/kotlin/com/metrolist/shared/ui/player/PlayerPlatform.kt` (T12, T14b)
 
@@ -211,7 +213,7 @@ Hook calls in the body (find them with `git grep -nE "mlScene|mlStyle|ml\." -- s
 | `ml.immersiveCapable` in the title `modifier`, `mlScene.titleBlurIn`, `titleStyle`, `titleWeight` | Title measurement for Immersive, blur-in, MetroLoop text styles. |
 | `like = mlScene.like(isLiked, toggleDisplayedLike)` inside the `titleActions` call (T21) | The title-row heart while the top bar is not on screen (Immersive, or open lyrics). One tagged line; the call and the host rule (`metroLoopLikeHost`) live in `MetroLoopScene.kt`. |
 | `mlScene.titleActions(...)`, `mlScene.codecBadge(...)`, `mlScene.controls(...)`, `mlScene.actionRow(...)`, `mlScene.menuActions(...)` | MetroLoop title-row menu, codec label, transport controls, action row and menu actions. |
-| `hostIsPhonePortrait = rememberLyricsPhonePortraitHost()` on the `LyricsViewWithPosition` call, plus its import (T22, `// MetroLoop: lyrics style`) | Tells the lyrics hook this is the portrait phone player (smallest width under 600 dp, not a TV, portrait window). This is the only call that sets it; see the `PlayerLayout.kt` section. T31 edits this file next, for the lyrics backdrop. |
+| `hostIsPhonePortrait = rememberLyricsPhonePortraitHost()` on the `LyricsViewWithPosition` call, plus its import (T22, `// MetroLoop: lyrics style`) | Tells the lyrics hook this is the portrait phone player (smallest width under 600 dp, not a TV, portrait window). This is the only call that sets it; see the `PlayerLayout.kt` section. T31 edits this file next, for the lyrics backdrop: it must hide the mesh and scrim through `lyricsOwnsBackdropNow(...)` (true only while a fork style really draws here), not through `traitsOf(...).ownsBackdrop` alone. |
 
 `ArtworkSwipeBox` (top of the file) keeps about 14 tagged edits inside the gesture code: `slideEnabled` and `onSwipeNavigate` parameters, and the places that skip the pane slide. They cannot move without copying Metrolist's gesture code, so they stay.
 
@@ -228,22 +230,23 @@ Merge notes:
 
 ### `shared/src/commonMain/kotlin/com/metrolist/shared/ui/settings/LyricsSettingsRegistration.kt` (T22, lyrics style)
 
-Ten Metrolist rows are locked while a fork lyrics style is on, and only the rows that style does not read (`isLyricsRowOverridden`, plan §5.3 in `plans/piece2-lyrics.md`). Each locked row has the same three tagged lines: a `val xLock = metroLoopRowLock(settings, host, MetroLoopOverriddenRow.LYRICS_…, <its own description>)` before the row, then `description = xLock.description` and `enabled = xLock.enabled` inside it. One import is tagged too. Find them with `git grep -n "MetroLoop: lyrics style" -- shared/src/commonMain/kotlin/com/metrolist/shared/ui/settings/LyricsSettingsRegistration.kt`.
+Eight Metrolist rows are locked while a fork lyrics style is **drawing** and does not read them (`isLyricsRowOverridden`, which takes the host's readiness set, so nothing locks while a style is still a stub). Each locked row has the same three tagged lines: a `val xLock = metroLoopRowLock(settings, host, MetroLoopOverriddenRow.LYRICS_…, <its own description>)` before the row, then `description = xLock.description` and `enabled = xLock.enabled` inside it. One import is tagged too. Find them with `git grep -n "MetroLoop: lyrics style" -- shared/src/commonMain/kotlin/com/metrolist/shared/ui/settings/LyricsSettingsRegistration.kt`. The lock text is "Not used by the <Style> lyrics style".
 
-| Row id | `MetroLoopOverriddenRow` |
-|---|---|
-| `lyricsPosition`, `activeLyricsPosition` (one shared lock) | `LYRICS_TEXT_POSITION` |
-| `respectAgentPositioning` | `LYRICS_AGENT_POSITIONING` |
-| `lyricsAutoScroll` | `LYRICS_AUTO_SCROLL` |
-| `lyricsColor` | `LYRICS_COLOR` |
-| `lyricsAnimation` | `LYRICS_ANIMATION_STYLE` |
-| `lyricsAlwaysShowBackgroundLines` | `LYRICS_BACKGROUND_LINES` |
-| `lyricsLineSpacing` | `LYRICS_LINE_SPACING` |
-| `lyricsActiveByRealTiming` | `LYRICS_REAL_TIMING` |
-| `lyricsProgressiveBlur` | `LYRICS_PROGRESSIVE_BLUR` |
-| `lyricsPlusLighter` | `LYRICS_PLUS_LIGHTER` |
+| Row id | `MetroLoopOverriddenRow` | Other readers of the value (why it is or is not lockable) |
+|---|---|---|
+| `lyricsPosition` | `LYRICS_TEXT_POSITION` | `LyricsView`; `LyricsShareDialog` (opened only from the view's selection); the default alignment of `ActiveLyricsLineContent`, which every caller overrides with `activeLyricsTextPosition`. |
+| `respectAgentPositioning` | `LYRICS_AGENT_POSITIONING` | `LyricsView` (`assignLineAlignments`); the desktop player menu (desktop has no lock). Live under Fluid. |
+| `lyricsAutoScroll` | `LYRICS_AUTO_SCROLL` | `LyricsView` only. Live under Fluid. |
+| `lyricsAlwaysShowBackgroundLines` | `LYRICS_BACKGROUND_LINES` | `LyricsView` / `InlineLyricsLine` only. |
+| `lyricsLineSpacing` | `LYRICS_LINE_SPACING` | `InlineLyricsLine` only. |
+| `lyricsActiveByRealTiming` | `LYRICS_REAL_TIMING` | `LyricsView` only. |
+| `lyricsProgressiveBlur` | `LYRICS_PROGRESSIVE_BLUR` | `LyricsView` only. |
+| `lyricsPlusLighter` | `LYRICS_PLUS_LIGHTER` | `LyricsView` only. |
+| `lyricsAnimation` (never locked) | none | `ActiveLyricsLineContent` (the one-line caption in `PlayerLayout.kt` and `FullscreenPlayer.kt`) and the caption's clock (`rememberCaptionLyricsPositionState`). |
+| `lyricsColor` (never locked) | none | `resolveLyricsTextColor`: the caption and `LyricsContrastScrim`. |
+| `activeLyricsPosition` (never locked) | none | The caption, in `PlayerLayout.kt`, `FullscreenPlayer.kt` and the desktop player. |
 
-If upstream adds a lyrics row, no lock is needed unless a fork style does not read it. The stored Metrolist values are never written by the lock; switching the style back to Metrolist unlocks them as they were.
+If upstream adds a reader of a locked value outside `LyricsView` (a new caption, a widget), unlock that row. The stored Metrolist values are never written by a lock.
 
 ### `shared/src/commonMain/kotlin/com/metrolist/shared/ui/settings/PlaybackSettingsRegistration.kt` (Between songs)
 

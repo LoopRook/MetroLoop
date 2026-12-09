@@ -51,3 +51,29 @@ fun isLyricsPhonePortraitHost(
     smallestWidthDp: Float,
     isPortrait: Boolean,
 ): Boolean = isPortrait && isMetroLoopPhone(metroLoopLayout = true, isTv = isTv, smallestWidthDp = smallestWidthDp)
+
+/** The fork style that actually draws, or null while Metrolist's own view does (any gate above says no). */
+fun drawnForkStyle(
+    style: MetroLoopLyricsStyle,
+    hostIsPhonePortrait: Boolean,
+    hasSyncedLyrics: Boolean,
+    rendererReady: Set<MetroLoopLyricsStyle>,
+): MetroLoopLyricsStyle? =
+    when (resolveLyricsRenderer(style, hostIsPhonePortrait, hasSyncedLyrics, rendererReady)) {
+        LyricsRenderer.METROLIST -> null
+        LyricsRenderer.FLUID -> MetroLoopLyricsStyle.FLUID
+        LyricsRenderer.KINETIC -> MetroLoopLyricsStyle.KINETIC
+        LyricsRenderer.TIMELINE -> MetroLoopLyricsStyle.TIMELINE
+    }
+
+/**
+ * Whether the player's own backdrop (mesh and contrast scrim) must be hidden because a fork style draws its own. True only for a
+ * style that is really drawing here ([drawnForkStyle]), so a stub, landscape, a tablet, unsynced lyrics or the Metrolist style
+ * never hide the backdrop. T31 reads this, not `traitsOf(...).ownsBackdrop` on its own, which is look data only.
+ */
+fun lyricsOwnsBackdrop(
+    style: MetroLoopLyricsStyle,
+    hostIsPhonePortrait: Boolean,
+    hasSyncedLyrics: Boolean,
+    rendererReady: Set<MetroLoopLyricsStyle>,
+): Boolean = drawnForkStyle(style, hostIsPhonePortrait, hasSyncedLyrics, rendererReady)?.let { traitsOf(it).ownsBackdrop } ?: false

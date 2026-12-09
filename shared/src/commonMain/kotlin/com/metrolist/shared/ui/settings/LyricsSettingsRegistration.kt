@@ -64,7 +64,6 @@ internal fun SettingsUiRegistryBuilder.registerLyricsSettings(host: SharedSettin
         tone = SettingsTone.ROSE,
     ) {
         group("alignment", stringResource(Res.string.lyrics_alignment)) {
-            // Both alignment rows share one lock: a fork style fixes its own alignment, so neither value is read.
             val positionLock = metroLoopRowLock(settings, host, MetroLoopOverriddenRow.LYRICS_TEXT_POSITION) // MetroLoop: lyrics style
             choice(
                 id = "lyricsPosition",
@@ -78,11 +77,9 @@ internal fun SettingsUiRegistryBuilder.registerLyricsSettings(host: SharedSettin
             choice(
                 id = "activeLyricsPosition",
                 title = stringResource(Res.string.active_lyrics_alignment),
-                description = positionLock.description, // MetroLoop: lyrics style
                 valueLabel = lyricsPositionChoices.firstOrNull { it.id == settings.activeLyricsTextPosition.uppercase() }?.label,
                 choices = lyricsPositionChoices,
                 selectedChoiceId = settings.activeLyricsTextPosition.uppercase(),
-                enabled = positionLock.enabled, // MetroLoop: lyrics style
             ) { settings.activeLyricsTextPosition = it }
             val agentLock =
                 metroLoopRowLock(
@@ -179,25 +176,19 @@ internal fun SettingsUiRegistryBuilder.registerLyricsSettings(host: SharedSettin
                     SettingsChoice("Neutral", stringResource(Res.string.theme_palette_neutral)),
                 )
             val colorChoice = if (settings.lyricsNeutralColor) "Neutral" else "Theme"
-            val colorLock = metroLoopRowLock(settings, host, MetroLoopOverriddenRow.LYRICS_COLOR) // MetroLoop: lyrics style
             choice(
                 id = "lyricsColor",
                 title = stringResource(Res.string.lyrics_text_color),
-                description = colorLock.description, // MetroLoop: lyrics style
                 valueLabel = colorChoices.first { it.id == colorChoice }.label,
                 choices = colorChoices,
                 selectedChoiceId = colorChoice,
-                enabled = colorLock.enabled, // MetroLoop: lyrics style
             ) { settings.lyricsNeutralColor = it == "Neutral" }
-            val animationLock = metroLoopRowLock(settings, host, MetroLoopOverriddenRow.LYRICS_ANIMATION_STYLE) // MetroLoop: lyrics style
             choice(
                 id = "lyricsAnimation",
                 title = stringResource(Res.string.lyrics_animation_style),
-                description = animationLock.description, // MetroLoop: lyrics style
                 valueLabel = lyricsAnimationChoices.firstOrNull { it.id == settings.lyricsAnimationStyle }?.label,
                 choices = lyricsAnimationChoices,
                 selectedChoiceId = settings.lyricsAnimationStyle,
-                enabled = animationLock.enabled, // MetroLoop: lyrics style
             ) { settings.lyricsAnimationStyle = it }
             inlineSlider(
                 id = "lyricsTextSize",

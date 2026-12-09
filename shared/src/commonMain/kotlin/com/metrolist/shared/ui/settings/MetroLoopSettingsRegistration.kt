@@ -32,6 +32,7 @@ import com.metrolist.shared.settings.metroLoopStyleOptions
 import com.metrolist.shared.settings.setMetroLoopCrossfadeSwitch
 import com.metrolist.shared.ui.LocalIsTv
 import com.metrolist.shared.ui.metroloop.layout.isMetroLoopPhone
+import com.metrolist.shared.ui.metroloop.lyrics.readyLyricsStyles
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -123,18 +124,7 @@ internal fun SettingsPageRegistryBuilder.metroLoopStyleGroup(
     }
     // The lyrics style is its own option, outside the presets: choosing a preset never changes it (plan 5.2).
     group("metroloopLyrics", stringResource(Res.string.metroloop_group_lyrics)) {
-        val lyricsChoices =
-            MetroLoopLyricsStyle.entries.map { style ->
-                SettingsChoice(
-                    style.name,
-                    when (style) {
-                        MetroLoopLyricsStyle.METROLIST -> metrolist
-                        MetroLoopLyricsStyle.FLUID -> stringResource(Res.string.metroloop_lyrics_fluid)
-                        MetroLoopLyricsStyle.KINETIC -> stringResource(Res.string.metroloop_lyrics_kinetic)
-                        MetroLoopLyricsStyle.TIMELINE -> stringResource(Res.string.metroloop_lyrics_timeline)
-                    },
-                )
-            }
+        val lyricsChoices = MetroLoopLyricsStyle.entries.map { SettingsChoice(it.name, lyricsStyleLabel(it)) }
         val lyricsStyle = settings.metroLoopLyricsStyle
         choice(
             id = "metroloopLyricsStyle",
@@ -224,6 +214,16 @@ private fun SettingsGroupRegistryBuilder.toggle(
     }
 }
 
+/** The display name of a lyrics style, as the choice row and the lock text show it. */
+@Composable
+internal fun lyricsStyleLabel(style: MetroLoopLyricsStyle): String =
+    when (style) {
+        MetroLoopLyricsStyle.METROLIST -> stringResource(Res.string.metroloop_option_metrolist)
+        MetroLoopLyricsStyle.FLUID -> stringResource(Res.string.metroloop_lyrics_fluid)
+        MetroLoopLyricsStyle.KINETIC -> stringResource(Res.string.metroloop_lyrics_kinetic)
+        MetroLoopLyricsStyle.TIMELINE -> stringResource(Res.string.metroloop_lyrics_timeline)
+    }
+
 /** What a Metrolist row shows while a MetroLoop option overrides it. */
 internal class MetroLoopRowLock(
     val enabled: Boolean,
@@ -231,7 +231,8 @@ internal class MetroLoopRowLock(
 )
 
 /**
- * One helper for every overridden Metrolist row: disabled, with "Controlled by <style name> player" as the supporting text,
+ * One helper for every overridden Metrolist row: disabled, with "Controlled by <style name> player" (player rows) or "Not used by
+ * the <style> lyrics style" (lyrics rows) as the supporting text,
  * while the MetroLoop value wins at runtime. Otherwise the row keeps its own [description]. See [isOverriddenByMetroLoop].
  */
 @Composable
@@ -251,13 +252,17 @@ internal fun metroLoopRowLock(
             phone = isMetroLoopPhone(metroLoopLayout = true, isTv = LocalIsTv.current, smallestWidthDp = smallestWidthDp),
             portrait = windowSize.width <= windowSize.height,
         )
-    val locked =
-        if (row.isLyricsRow) {
-            // The lyrics rows follow the lyrics style and ignore the device: the setting is global (plan 5.3).
-            isLyricsRowOverridden(row, settings.metroLoopLyricsStyle, sectionAvailable = available)
-        } else {
-            isOverriddenByMetroLoop(row, settings.metroLoopStyleOptions(), sectionAvailable = available, device = device)
-        }
+    if (row.isLyricsRow) {
+        // The lyrics rows follow the lyrics style, not the player options, and ignore the device: the style is one global setting.
+        // They lock only for a style whose renderer has landed (the host's own readiness set).
+        val style = settings.metroLoopLyricsStyle
+        val locked = isLyricsRowOverridden(row, style, readyLyricsStyles(), sectionAvailable = available)
+        return MetroLoopRowLock(
+            enabled = !locked,
+            description = if (locked) stringResource(Res.string.metroloop_lyrics_not_used_by, lyricsStyleLabel(style)) else description,
+        )
+    }
+    val locked = isOverriddenByMetroLoop(row, settings.metroLoopStyleOptions(), sectionAvailable = available, device = device)
     return MetroLoopRowLock(
         enabled = !locked,
         description =

@@ -88,6 +88,37 @@ class LyricsHostGateTest {
         assertFalse(lyricsCanUseForkStyle(listOf(line(0, "a"), line(4000, "b")), isLoading = true))
     }
 
+    // ---- the backdrop: only a style that really draws owns it -----------------------------------------------------------
+
+    private fun ownsBackdrop(
+        style: MetroLoopLyricsStyle,
+        portraitPhone: Boolean = true,
+        synced: Boolean = true,
+        ready: Set<MetroLoopLyricsStyle> = allReady,
+    ) = lyricsOwnsBackdrop(style, portraitPhone, synced, ready)
+
+    @Test
+    fun aDrawingKineticOrTimelineOwnsTheBackdropFluidDoesNot() {
+        assertTrue(ownsBackdrop(MetroLoopLyricsStyle.KINETIC))
+        assertTrue(ownsBackdrop(MetroLoopLyricsStyle.TIMELINE))
+        assertFalse(ownsBackdrop(MetroLoopLyricsStyle.FLUID))
+    }
+
+    @Test
+    fun aStubOrAnyFallbackNeverHidesTheBackdrop() {
+        assertFalse(ownsBackdrop(MetroLoopLyricsStyle.KINETIC, ready = emptySet()))
+        assertFalse(ownsBackdrop(MetroLoopLyricsStyle.KINETIC, portraitPhone = false))
+        assertFalse(ownsBackdrop(MetroLoopLyricsStyle.KINETIC, synced = false))
+        assertFalse(ownsBackdrop(MetroLoopLyricsStyle.METROLIST))
+    }
+
+    @Test
+    fun theDrawnStyleIsNullWhereMetrolistDraws() {
+        assertEquals(MetroLoopLyricsStyle.FLUID, drawnForkStyle(MetroLoopLyricsStyle.FLUID, true, true, allReady))
+        assertEquals(null, drawnForkStyle(MetroLoopLyricsStyle.FLUID, true, true, emptySet()))
+        assertEquals(null, drawnForkStyle(MetroLoopLyricsStyle.FLUID, false, true, allReady))
+    }
+
     // ---- the portrait phone host ---------------------------------------------------------------------------------------
 
     @Test
