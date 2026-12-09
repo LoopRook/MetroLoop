@@ -109,6 +109,47 @@ class PhaseLockTest {
         assertEquals(105L, t.estimateMs())
     }
 
+    // ---- B3: calibrating the start latency from the settled error --------------------------------------------------------
+
+    @Test
+    fun anEarlyBeatShrinksTheStartLatencyALateBeatGrowsIt() {
+        // The B2 test: the pre-roll assumed 120 ms and the settled beat was 124 ms late, so 244 ms would have been right.
+        assertEquals(244L, BeatPhase.calibratedLatencyMs(120, -124.0))
+        // An early beat (the pre-roll went too far) shortens it.
+        assertEquals(70L, BeatPhase.calibratedLatencyMs(120, 50.0))
+        assertEquals(0L, BeatPhase.calibratedLatencyMs(40, 90.0))
+    }
+
+    @Test
+    fun theCalibrationConvertsMediaMillisecondsToClockMillisecondsWithTheUserSpeed() {
+        // At 1.25x the outgoing track moves 125 media ms in 100 clock ms, so a 125 ms error is 100 ms of latency.
+        assertEquals(200L, BeatPhase.calibratedLatencyMs(100, -125.0, userSpeed = 1.25f))
+    }
+
+    @Test
+    fun aCalibratedLatencyPutsTheBeatOnTheBeatAtTheNextStart() {
+        // Model: the incoming beat really starts after 250 ms. With the pre-roll set from a 120 ms estimate the settled error is
+        // -130 ms (late). Calibrating from it gives 250, and a pre-roll with 250 leaves nothing.
+        val trueLatency = 250L
+        val used = 120L
+        val settled = -(trueLatency - used).toDouble()
+        val next = BeatPhase.calibratedLatencyMs(used, settled)
+        assertEquals(trueLatency, next)
+        val cue = BeatPhase.preRolledCueMs(5_000, 100_000, 100_000, next, 1f)
+        // Played for trueLatency of clock time the incoming track reaches cue + 0; the outgoing track is trueLatency past start.
+        assertEquals(5_000 + trueLatency, cue)
+    }
+
+    @Test
+    fun theHorizonOfAShortBlendIsShorter() {
+        assertEquals(1_000.0, PhaseLock.horizonFor(3_000))
+        assertEquals(1_200.0, PhaseLock.horizonFor(4_800))
+        assertEquals(2_000.0, PhaseLock.horizonFor(8_000))
+        assertEquals(1_700.0, PhaseLock.horizonFor(6_800))
+        assertEquals(2_000.0, PhaseLock.horizonFor(30_000))
+        assertEquals(1_000.0, PhaseLock.horizonFor(0))
+    }
+
     // ---- the lock --------------------------------------------------------------------------------------------------------------
 
     /** Feeds [n] equal samples 100 ms apart starting at [from]; returns the last rate and the clock after. */
@@ -129,9 +170,9 @@ class PhaseLockTest {
     }
 
     @Test
-    fun nothingHappensBeforeFiveSamples() {
+    fun nothingHappensBeforeThreeSamples() {
         val lock = PhaseLock(1.05f)
-        val (rate, _) = feed(lock, 0, 4, 50.0)
+        val (rate, _) = feed(lock, 0, 2, 50.0)
         assertEquals(1.05f, rate)
         assertEquals(0, lock.corrections)
         assertNull(lock.lastMedianMs)
@@ -165,14 +206,15 @@ class PhaseLockTest {
     }
 
     @Test
-    fun theCorrectionIsBoundedAtThreePercent() {
+    fun theCorrectionIsBoundedAtFivePercent() {
         assertEquals(1.03f, feed(PhaseLock(1.0f), 0, 5, -60.0).first, 0.0005f)
-        assertEquals(1.03f, feed(PhaseLock(1.0f), 0, 5, -900.0).first, 0.0005f)
-        assertEquals(0.97f, feed(PhaseLock(1.0f), 0, 5, 900.0).first, 0.0005f)
+        assertEquals(1.05f, feed(PhaseLock(1.0f), 0, 5, -100.0).first, 0.0005f)
+        assertEquals(1.05f, feed(PhaseLock(1.0f), 0, 5, -900.0).first, 0.0005f)
+        assertEquals(0.95f, feed(PhaseLock(1.0f), 0, 5, 900.0).first, 0.0005f)
         // A bigger error never asks for more than a smaller one that already hits the bound.
-        val small = feed(PhaseLock(1.0f), 0, 5, 59.0).first
+        val small = feed(PhaseLock(1.0f), 0, 5, 99.0).first
         val big = feed(PhaseLock(1.0f), 0, 5, 59_000.0).first
-        assertTrue(big <= small && big >= 0.97f)
+        assertTrue(big <= small && big >= 0.9499f)
     }
 
     @Test
@@ -406,9 +448,11 @@ class PhaseLockTest {
         assertEquals(0.005f, PhaseLock.EASE_STEP)
         assertEquals(100L, PhaseLock.EASE_INTERVAL_MS)
         assertEquals(8.0, PhaseLock.DEADBAND_MS)
-        assertEquals(0.03f, PhaseLock.MAX_CORRECTION)
+        assertEquals(0.05f, PhaseLock.MAX_CORRECTION)
         assertEquals(2_000.0, PhaseLock.HORIZON_MS)
-        assertEquals(5, PhaseLock.SAMPLES)
+        assertEquals(1_000.0, PhaseLock.MIN_HORIZON_MS)
+        assertEquals(3, PhaseLock.SAMPLES)
+        assertEquals(400L, PhaseLockLoop.SETTLE_MS)
         assertEquals(0.9f, PhaseLock.ACTIVE_UNTIL_PROGRESS)
         assertEquals(0.9f, PhaseLock.MIN_RATE)
         assertEquals(1.1f, PhaseLock.MAX_RATE)

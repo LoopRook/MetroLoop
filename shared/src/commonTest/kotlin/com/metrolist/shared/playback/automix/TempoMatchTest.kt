@@ -337,23 +337,36 @@ class TempoMatchTest {
         fun lumpy(ms: Long) = EnergyCurve(500, 0.3f, List((ms / 500).toInt() + 1) { if (it % 2 == 0) 100 else 900 })
         val out = matchAnalysis("o", outMs, bpm = 128f, introEndMs = 16_000, outroStartMs = 180_000, energy = lumpy(outMs))
         val inc = matchAnalysis("n", incMs, bpm = 128f, introEndMs = 60_000, outroStartMs = 180_000, energy = flatEnergy(incMs))
+        // B3: the steady incoming intro alone is a calm side, so the lumpy outro only costs the 16-bar blend.
         val p = AutomixPlanner.plan(PlannerTrack("o", outMs), PlannerTrack("n", incMs), out, inc, 0L, on)
-        assertEquals(0, p.match?.longBlendBars)
+        assertEquals(8, p.match?.longBlendBars)
+        // With both stretches lumpy there is no calm side at all.
+        val bothLumpy = inc.copy(energyCurve = lumpy(incMs))
+        assertEquals(
+            0,
+            AutomixPlanner.plan(PlannerTrack("o", outMs), PlannerTrack("n", incMs), out, bothLumpy, 0L, on).match?.longBlendBars,
+        )
     }
 
     @Test
-    fun aLongBlendNeedsTheOutgoingOutroAndTheIncomingIntro() {
+    fun aLongBlendNeedsACalmEdgeOnOneSideAndTwoForTheLongest() {
         val outMs = 240_000L
         val incMs = 220_000L
         val out = matchAnalysis("o", outMs, bpm = 128f, introEndMs = 16_000, outroStartMs = 232_000, energy = flatEnergy(outMs))
         val inc = matchAnalysis("n", incMs, bpm = 128f, introEndMs = 60_000, outroStartMs = 180_000, energy = flatEnergy(incMs))
-        assertEquals(0, AutomixPlanner.plan(PlannerTrack("o", outMs), PlannerTrack("n", incMs), out, inc, 0L, on).match?.longBlendBars)
-        val shortIntro = inc.copy(introEndMs = 8_000)
-        val longOutro = out.copy(outroStartMs = 180_000)
-        assertEquals(
-            0,
-            AutomixPlanner.plan(PlannerTrack("o", outMs), PlannerTrack("n", incMs), longOutro, shortIntro, 0L, on).match?.longBlendBars,
-        )
+
+        fun bars(
+            o: TrackAnalysis,
+            i: TrackAnalysis,
+        ) = AutomixPlanner.plan(PlannerTrack("o", outMs), PlannerTrack("n", incMs), o, i, 0L, on).match?.longBlendBars
+        // A short outro but a long intro: one calm side, 8 bars (B2 asked for both and no pair of the owner's songs had both).
+        assertEquals(8, bars(out, inc))
+        // A long outro but a short intro: the same from the other side.
+        assertEquals(8, bars(out.copy(outroStartMs = 180_000), inc.copy(introEndMs = 8_000)))
+        // Neither side: the ordinary blend.
+        assertEquals(0, bars(out, inc.copy(introEndMs = 8_000)))
+        // Both: the longest.
+        assertEquals(16, bars(out.copy(outroStartMs = 150_000), inc.copy(introEndMs = 100_000)))
     }
 
     @Test

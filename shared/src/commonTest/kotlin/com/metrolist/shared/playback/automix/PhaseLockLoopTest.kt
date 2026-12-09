@@ -42,10 +42,12 @@ class PhaseLockLoopTest {
         outgoingTarget: Float = 1f,
         outgoingRampMs: Long = 0L,
         outgoingStart: Float = 1f,
+        horizonMs: Double = PhaseLock.HORIZON_MS,
+        reportBias: (Long) -> Double = { 0.0 },
     ): Run {
         val outBeats = grid(outBpm)
         val incBeats = grid(incBpm)
-        val loop = PhaseLockLoop(baseRate, outBeats, incBeats, 60_000.0 / outBpm, outgoingTarget, outgoingRampMs, outgoingStart)
+        val loop = PhaseLockLoop(baseRate, outBeats, incBeats, 60_000.0 / outBpm, outgoingTarget, outgoingRampMs, outgoingStart, horizonMs)
         var outPos = outBeats[200].toDouble()
         var incPos = incBeats[100] + startErrorMs * baseRate
         val errors = ArrayList<Pair<Long, Double>>()
@@ -55,7 +57,8 @@ class PhaseLockLoopTest {
         var t = 0L
         while (t <= durationMs) {
             val progress = (t.toFloat() / durationMs).coerceAtMost(1f)
-            val tick = loop.tick(startAt + t, progress, outPos.toLong(), incPos.toLong())
+            // The incoming player's reported position may be off for a while after it starts (reportBias, by time).
+            val tick = loop.tick(startAt + t, progress, outPos.toLong(), (incPos + reportBias(t)).toLong())
             if (tick != null) {
                 tick.errorMs?.let { errors += t to it }
                 rates += tick.rate
@@ -291,5 +294,128 @@ class PhaseLockLoopTest {
         assertTrue(run.outgoingRates.all { it == 1f })
         assertEquals(1f, run.loop.outgoingRate)
         assertEquals(run.loop.rate, run.loop.incomingRate, 1e-6f)
+    }
+
+    // ---- B3: the position of a fresh player cannot be trusted -------------------------------------------------------------------
+
+    /** What the B2 test saw: a position that is +40 ms off at the start, then -165 ms 200 ms later, and settled after 300 ms. */
+    private fun freshPlayerBias(t: Long): Double =
+        when {
+            t < 100 -> 165.0
+            t < 400 -> 165.0 * (400 - t) / 300.0
+            else -> 0.0
+        }
+
+    @Test
+    fun theFirstMomentsOfAFreshPlayerAreIgnored() {
+        // The beats are exactly together; only the reported position is wrong at first. Nothing may react to it.
+        val run = simulate(startErrorMs = 0.0, durationMs = 6_000, reportBias = ::freshPlayerBias)
+        assertEquals(0, run.loop.corrections, "a bogus start moved the rate")
+        assertTrue(run.rates.all { it == 1f }, "rates ${run.rates.take(10)}")
+        // Ticks inside the settle time are not counted as samples.
+        val settlingTicks = run.errors.count { it.first < PhaseLockLoop.SETTLE_MS }
+        assertTrue(settlingTicks in 4..9, "settling ticks $settlingTicks")
+        assertEquals(run.errors.size - settlingTicks, run.loop.samples)
+        assertTrue(run.loop.withinTwentyMs == run.loop.samples, run.loop.summary())
+    }
+
+    @Test
+    fun theTickSaysWhenItIsSettling() {
+        val outBeats = grid(120.0)
+        val incBeats = grid(120.0)
+        val loop = PhaseLockLoop(1f, outBeats, incBeats, 500.0)
+        val outPos = outBeats[200].toLong()
+        val incPos = incBeats[100].toLong()
+        val early = loop.tick(5_000_000L, 0.0f, outPos, incPos)
+        assertNotNull(early)
+        assertTrue(early.settling)
+        assertNotNull(loop.tick(5_000_300L, 0.1f, outPos + 300, incPos + 300)).let { assertTrue(it.settling) }
+        assertFalse(assertNotNull(loop.tick(5_000_400L, 0.1f, outPos + 400, incPos + 400)).settling)
+    }
+
+    @Test
+    fun theSettledErrorIsTheFirstMedianAfterTheSettleTimeAndBeforeAnyCorrection() {
+        // A late incoming beat (-120 ms) behind a fresh player's bogus first reading.
+        val run = simulate(startErrorMs = -120.0, durationMs = 8_000, reportBias = ::freshPlayerBias)
+        val settled = assertNotNull(run.loop.settledErrorMs)
+        assertTrue(abs(settled + 120.0) < 6.0, "settled $settled")
+        // And it stays the first one while the lock closes the error.
+        assertEquals(settled, run.loop.settledErrorMs)
+        assertTrue(abs(run.finalError!!) < 40.0, "final ${run.finalError}")
+    }
+
+    @Test
+    fun noSettledErrorBeforeThreeSettledSamples() {
+        val outBeats = grid(120.0)
+        val incBeats = grid(120.0)
+        val loop = PhaseLockLoop(1f, outBeats, incBeats, 500.0)
+        var outPos = outBeats[200].toLong()
+        var incPos = incBeats[100].toLong() - 60
+        // 400 ms settling plus two samples: not yet.
+        for (i in 0..5) {
+            loop.tick(5_000_000L + i * 100L, 0.1f, outPos, incPos)
+            outPos += 100
+            incPos += 100
+        }
+        assertEquals(null, loop.settledErrorMs)
+        loop.tick(5_000_600L, 0.1f, outPos, incPos)
+        assertNotNull(loop.settledErrorMs)
+    }
+
+    @Test
+    fun aShortBlendWithAModestStartErrorCloses() {
+        // 4.8 s at about 97 BPM, a 50 ms late start, the B2 test's trouble case: it must hold the beats inside 20 ms for the last
+        // third of the blend.
+        val run =
+            simulate(
+                outBpm = 97.0,
+                incBpm = 97.0,
+                startErrorMs = -50.0,
+                durationMs = 4_800,
+                horizonMs = PhaseLock.horizonFor(4_800),
+                reportBias = ::freshPlayerBias,
+            )
+        val tail = run.errors.filter { it.first >= 3_200 }
+        assertTrue(tail.isNotEmpty())
+        assertTrue(tail.all { abs(it.second) <= 20.0 }, "tail $tail")
+    }
+
+    @Test
+    fun theShortHorizonClosesFasterThanTheLongOne() {
+        val short = simulate(startErrorMs = -60.0, durationMs = 6_000, horizonMs = PhaseLock.horizonFor(4_800))
+        val long = simulate(startErrorMs = -60.0, durationMs = 6_000, horizonMs = PhaseLock.HORIZON_MS)
+
+        fun firstWithin(run: Run) = run.errors.firstOrNull { it.first > 1_000 && abs(it.second) <= 20.0 }?.first ?: Long.MAX_VALUE
+        assertTrue(firstWithin(short) <= firstWithin(long), "short ${firstWithin(short)} long ${firstWithin(long)}")
+    }
+
+    @Test
+    fun thePreRollLeavesExactlyTheLatencyItGotWrong() {
+        // The measurement chain end to end: pre-roll (preRolledCueMs) -> the incoming player starts after the real latency ->
+        // the phase error (errorMs). The error is how much the latency was misjudged: the pre-roll used [used], the real one was
+        // [truth]; positive when the pre-roll went too far (the incoming beat is early). This is the B2 test's constant 40-124 ms.
+        val outBeats = grid(120.0)
+        for (rate in listOf(0.943f, 1.0f, 1.048f)) {
+            // The incoming track is analysed at 120 / rate BPM, so that played at [rate] it beats at 120.
+            val incBeats = grid(120.0 / rate)
+            for ((used, truth) in listOf(120L to 120L, 120L to 250L, 180L to 100L, 60L to 60L)) {
+                val plannedStart = outBeats[200].toLong()
+                val cue = incBeats[100].toLong()
+                val outAtPreRoll = plannedStart + 130
+                val hold = BeatPhase.preRolledCueMs(cue, plannedStart, outAtPreRoll, used, rate)
+                // The incoming audio begins [truth] after the command, from the held position; the outgoing track moved on meanwhile.
+                val out = outAtPreRoll + truth
+                val error = BeatPhase.errorMs(outBeats, out, incBeats, hold, rate, 500.0)
+                assertNotNull(error)
+                assertEquals((used - truth).toDouble(), error, 2.5, "rate $rate used $used truth $truth")
+                // And calibrating from that error recovers the real latency.
+                assertEquals(
+                    truth.toDouble(),
+                    BeatPhase.calibratedLatencyMs(used, error).toDouble(),
+                    2.5,
+                    "rate $rate used $used truth $truth",
+                )
+            }
+        }
     }
 }

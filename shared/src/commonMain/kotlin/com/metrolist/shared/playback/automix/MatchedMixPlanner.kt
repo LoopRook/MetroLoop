@@ -11,6 +11,7 @@
 package com.metrolist.shared.playback.automix
 
 import kotlin.math.abs
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToLong
@@ -131,12 +132,20 @@ internal object MatchedMixPlanner {
             }
         }
 
+        // B3: an ordinary matched blend is at least 16 beats (see C.MATCHED_MIN_BEATS), when the tracks and the 40% rule allow it.
+        fun matchedLength(): Int {
+            val wanted = min(C.MATCHED_MIN_BEATS, floor(C.MATCHED_MAX_MS / period).toInt())
+            val share = C.MAX_FADE_TRACK_FRACTION * min(outBeats[shortEndIndex].toDouble(), nextDuration.toDouble())
+            return if (wanted > originalBeats && wanted * period <= share && shortEndIndex - wanted >= 0) wanted else originalBeats
+        }
+
         // A long blend that does not fit falls back to the ordinary length instead of giving the match up.
         fun backToNormalLength() {
             endIndex = shortEndIndex
-            count = originalBeats
+            count = matchedLength()
             bars = 0
         }
+        if (bars == 0) count = matchedLength()
         if (bars != 0 && endIndex - count < 0) backToNormalLength()
         if (endIndex - count < 0) return null
 
@@ -181,8 +190,9 @@ internal object MatchedMixPlanner {
     }
 
     /**
-     * 16 or 8 bars when both tracks carry a long, steady stretch for it: the outgoing outro covers the whole blend, the
-     * incoming intro covers everything the incoming track plays during it, both stretches are steady, the keys do not clash
+     * 16 bars when both tracks carry a long, steady stretch for it (the outgoing outro covers the whole blend and the incoming
+     * intro covers everything the incoming track plays during it, both stretches steady), 8 bars when one of them does (B3: the
+     * B2 test found no pair with both). The keys must not clash
      * (Camelot, see [KeyCompat]), and the blend fits the limits (32 s, 40% of either track). Else 0, and the phase A length
      * stays (which, since B2, is itself sized from the same edges).
      */
@@ -198,12 +208,15 @@ internal object MatchedMixPlanner {
         contentEnd: Long,
         barBeats: Int,
     ): Int {
-        val outroStart = out.outroStartMs?.toLong() ?: return 0
-        val introEnd = inc.introEndMs?.toLong() ?: return 0
+        // B3: one calm side is enough for 8 bars (a bare intro under a full outgoing song, or a full incoming song over an outro).
+        val outroStart = out.outroStartMs?.toLong()
+        val introEnd = inc.introEndMs?.toLong()
+        if (outroStart == null && introEnd == null) return 0
         // Keys are a weak hint (B2): an unknown or untrusted key never blocks, a clash on the Camelot wheel keeps the blend short.
         if (KeyCompat.verdict(out, inc) == KeyVerdict.CLASH) return 0
         val endMs = outBeats[endIndex].toDouble()
-        if (endMs < contentEnd - C.LEAD_EXTRA_MS) return 0
+        // The window may end before the content end by the ring-out that has no beat (see C.BEAT_ONLY_END_SNAP_MAX_MS).
+        if (endMs < contentEnd - max(C.LEAD_EXTRA_MS, C.BEAT_ONLY_END_SNAP_MAX_MS)) return 0
         val edge = C.LONG_BLEND_EDGE_BEATS * period
         for (bars in intArrayOf(C.BLEND_LONGEST_BARS, C.BLEND_LONG_BARS)) {
             val fade = bars * barBeats * period
@@ -211,9 +224,10 @@ internal object MatchedMixPlanner {
             if (fade > C.MAX_FADE_TRACK_FRACTION * endMs || fade > C.MAX_FADE_TRACK_FRACTION * nextDuration) continue
             val outFrom = endMs - fade
             val incTo = cueMs + fade * rate
-            if (outroStart > outFrom + edge || introEnd < incTo - edge) continue
-            if (!steady(out.energyCurve, outFrom, endMs) || !steady(inc.energyCurve, cueMs.toDouble(), incTo)) continue
-            return bars
+            val outCalm = outroStart != null && outroStart <= outFrom + edge && steady(out.energyCurve, outFrom, endMs)
+            val incCalm = introEnd != null && introEnd >= incTo - edge && steady(inc.energyCurve, cueMs.toDouble(), incTo)
+            // The longest blend needs both sides calm.
+            if (if (bars == C.BLEND_LONGEST_BARS) outCalm && incCalm else outCalm || incCalm) return bars
         }
         return 0
     }

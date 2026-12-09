@@ -200,7 +200,11 @@ object AutomixPlanner {
                 GridTrust.BEATS -> beatOnlyMix(current.id, duration, position, nextDuration, out, inc, settings, beatsPerBar(out))
                 GridTrust.BARS -> smartMix(current.id, duration, position, nextDuration, out, inc, settings, beatsPerBar(out))
             }
-        if (mix == null) return noted(rescueMix(current.id, duration, position, nextDuration, "invalid-window"))
+        if (mix == null) {
+            return noted(
+                rescueMix(current.id, duration, position, nextDuration, "invalid-window").copy(note = noWindowNote(trust, out, duration)),
+            )
+        }
         // MetroLoop phase B: with Match tempo off this line does nothing, so the plan above is phase A's, untouched.
         return noted(mix)
     }
@@ -561,7 +565,7 @@ object AutomixPlanner {
         val beats = out.beatTimesMs()
         val contentEnd = resolveContentEnd(out, duration)
         val endIndex = beats.indexOfLast { it <= contentEnd }
-        if (beat <= 0.0 || endIndex < 0 || contentEnd - beats[endIndex] > C.BEAT_ONLY_END_SNAP_BEATS * beat) return null
+        if (beat <= 0.0 || endIndex < 0 || contentEnd - beats[endIndex] > endSnapLimitMs(beat)) return null
         val endMs = beats[endIndex].toLong()
 
         val minFade = (C.MIN_FADE_BEATS * beat).coerceIn(C.MIN_FADE_FLOOR_MS, C.MIN_FADE_CEIL_MS)
@@ -600,6 +604,24 @@ object AutomixPlanner {
             style = PlanStyle.MIX,
             reason = REASON_BEAT_ONLY,
         )
+    }
+
+    /** How far before the content end the last beat of the outgoing grid may be and still end a beat-only window (see the constants). */
+    internal fun endSnapLimitMs(beat: Double): Double = max(C.BEAT_ONLY_END_SNAP_BEATS * beat, C.BEAT_ONLY_END_SNAP_MAX_MS.toDouble())
+
+    /** The numbers behind a plan that found no window, for the `note=` of the log line. */
+    private fun noWindowNote(
+        trust: GridTrust,
+        out: TrackAnalysis,
+        duration: Long,
+    ): String {
+        val beats = out.beatTimesMs()
+        val contentEnd = resolveContentEnd(out, duration)
+        val beat = beatMs(out)
+        val lastBeat = beats.lastOrNull { it <= contentEnd }
+        val tail = lastBeat?.let { contentEnd - it }
+        return "no window: trust=$trust beats=${beats.size} beatMs=${beat.toLong()} contentEnd=$contentEnd " +
+            "lastBeat=${lastBeat ?: "none"} tailMs=${tail ?: "n/a"} snapLimitMs=${endSnapLimitMs(beat).toLong()}"
     }
 
     /**

@@ -3,11 +3,14 @@
  * Licensed under GPL-3.0 | See git history for contributors
  *
  * MetroLoop (Metrolist fork), GPL-3.0. Automix phase B3: keeping the beats of a tempo-matched mix together. The sampling
- * (median of five phase samples, an 8 ms deadband, active until progress 0.9) follows the loop recorded from Obsidian Music
+ * (a median of a few phase samples, an 8 ms deadband, active until progress 0.9) follows the loop recorded from Obsidian Music
  * v3.5.1 by Varun (github.com/Varun7009), plans/piece3-automix.md section 1.4 ("Phase lock"). B2 tuning departs from it where
  * Obsidian's rule was crude: the correction is proportional to the error (bounded, slewed) instead of a fixed 3% nudge with a
- * settle. The code is original and pure: time is passed in, so every rule runs in the JVM tests. The Android side only measures
- * the two playback positions, calls this, and applies the rates it returns.
+ * settle. The listening test of B2 departs further (B3): a freshly started player reports a wrong position for its first moments,
+ * so those samples are ignored ([PhaseLockLoop.SETTLE_MS]); the first settled error calibrates the start latency of the next
+ * mix ([BeatPhase.calibratedLatencyMs]); and short blends get a shorter correction horizon ([PhaseLock.horizonFor]). The code is
+ * original and pure: time is passed in, so every rule runs in the JVM tests. The Android side only measures the two playback
+ * positions, calls this, and applies the rates it returns.
  */
 
 package com.metrolist.shared.playback.automix
@@ -71,6 +74,19 @@ object BeatPhase {
     }
 
     /**
+     * The start latency that would have put the incoming beat exactly on the outgoing one. The pre-roll assumed [usedLatencyMs];
+     * the first settled phase error ([settledErrorMs], in ms of the outgoing track's media time, which is [userSpeed] times the
+     * clock) says how far that was off. An early incoming beat (positive error) means the cue was pre-rolled too far: the
+     * latency was overestimated, so the next one is smaller. A late beat (negative error) means it was underestimated, so the
+     * next one is larger. Never below 0.
+     */
+    fun calibratedLatencyMs(
+        usedLatencyMs: Long,
+        settledErrorMs: Double,
+        userSpeed: Float = 1f,
+    ): Long = round(usedLatencyMs - settledErrorMs / userSpeed.coerceAtLeast(0.1f)).toLong().coerceAtLeast(0L)
+
+    /**
      * The furthest the pre-rolled cue of [inc] may go: the planner's own limit (25% of the track, at most 45 s past the audible
      * start), and early enough that the incoming track still has [fadeMs] x [rate] of music left to play during the blend.
      */
@@ -81,7 +97,12 @@ object BeatPhase {
     ): Long = minOf(AutomixPlanner.incomingSkipLimit(inc.durationMs, inc), inc.durationMs - (fadeMs * rate).toLong())
 }
 
-/** The measured time between the start command and the first rendered audio of the incoming track: the median of the last five. */
+/**
+ * The start latency the pre-roll has to cover: the time from the start command until the incoming beat really sounds where the
+ * plan put it. B2 measured the time to the first "playing" report, which turned out to be the wrong event (the player reports
+ * a position before it renders, and corrects it after), so B3 calibrates it from the first settled phase error of each matched
+ * mix instead ([BeatPhase.calibratedLatencyMs]). The estimate is the median of the last five.
+ */
 class StartLatencyTracker(
     private val initialMs: Long = DEFAULT_MS,
 ) {
@@ -101,17 +122,18 @@ class StartLatencyTracker(
     }
 
     companion object {
-        const val DEFAULT_MS = 80L
+        /** Before anything was measured: the first B2 listening test settled at 150-250 ms on the owner's phone. */
+        const val DEFAULT_MS = 180L
         const val WINDOW = 5
-        const val MAX_PLAUSIBLE_MS = 600L
+        const val MAX_PLAUSIBLE_MS = 800L
     }
 }
 
 /**
  * The phase lock of one matched mix. [baseRate] is the matched incoming rate (relative to the outgoing track). Every call to
  * [update] gets the clock, the mix progress and the latest phase error ([BeatPhase.errorMs]) and returns the rate the incoming
- * track should be heard at: [baseRate] while the median of the last five errors is inside the deadband, else [baseRate] moved
- * in proportion to that median: the speed change that would close the error in [HORIZON_MS], at most [MAX_CORRECTION] (3%)
+ * track should be heard at: [baseRate] while the median of the last [SAMPLES] errors is inside the deadband, else [baseRate]
+ * moved in proportion to that median: the speed change that would close the error in [horizonMs], at most [MAX_CORRECTION] (5%)
  * either way. The result is kept within [minRate]..[maxRate] (0.9 and 1.1). The caller slews it (see [RateSlew]), so the
  * applied rate moves in small steps. The loop is closed on the measurement itself: nothing assumes how far a correction moved
  * the phase, and the median window slides, so a correction is always judged by the newest samples.
@@ -120,6 +142,7 @@ class PhaseLock(
     private val baseRate: Float,
     private val minRate: Float = MIN_RATE,
     private val maxRate: Float = MAX_RATE,
+    private val horizonMs: Double = HORIZON_MS,
 ) {
     private val window = DoubleArray(SAMPLES)
     private var filled = 0
@@ -128,6 +151,10 @@ class PhaseLock(
 
     /** The last median error in ms (what the log shows), null before the first five samples. */
     var lastMedianMs: Double? = null
+        private set
+
+    /** The first median ever taken: the error before any correction acted (null until [SAMPLES] samples came in). */
+    var firstMedianMs: Double? = null
         private set
 
     /** How many times a correction has started (the error left the deadband). */
@@ -155,8 +182,9 @@ class PhaseLock(
         if (filled < SAMPLES) return baseRate
         val median = window.sorted()[SAMPLES / 2]
         lastMedianMs = median
+        if (firstMedianMs == null) firstMedianMs = median
         // Positive error: the incoming beat is early, slow it; negative: it is late, speed it up.
-        val wanted = if (abs(median) <= DEADBAND_MS) 0f else (-median / HORIZON_MS).toFloat().coerceIn(-MAX_CORRECTION, MAX_CORRECTION)
+        val wanted = if (abs(median) <= DEADBAND_MS) 0f else (-median / horizonMs).toFloat().coerceIn(-MAX_CORRECTION, MAX_CORRECTION)
         val rate = (baseRate * (1f + wanted)).coerceIn(minRate, maxRate)
         // Clamped to nothing (the base is at the limit): no room to move the phase this way.
         correction = if (rate == baseRate) 0f else (rate - baseRate) / baseRate
@@ -176,12 +204,20 @@ class PhaseLock(
     }
 
     companion object {
-        const val SAMPLES = 5
+        /** The correction horizon for a blend of [blendMs]: a quarter of it, between [MIN_HORIZON_MS] and [HORIZON_MS]. */
+        fun horizonFor(blendMs: Long): Double = (blendMs / 4.0).coerceIn(MIN_HORIZON_MS, HORIZON_MS)
+
+        const val SAMPLES = 3
         const val DEADBAND_MS = 8.0
 
-        /** The correction closes an error in about this long: a 40 ms error asks for 2%, 60 ms or more for the 3% bound. */
+        /** The correction closes an error in about this long: a 40 ms error asks for 2%, 100 ms or more for the 5% bound. */
         const val HORIZON_MS = 2_000.0
-        const val MAX_CORRECTION = 0.03f
+
+        /** A short blend has no time for the long horizon: a quarter of the blend, but at least a second (see [horizonFor]). */
+        const val MIN_HORIZON_MS = 1_000.0
+
+        /** The most the correction moves the rate either way (B3: 5%, up from 3%, so a 100 ms error closes inside a short blend). */
+        const val MAX_CORRECTION = 0.05f
         const val ACTIVE_UNTIL_PROGRESS = 0.9f
 
         /** The matched rate of a mix is never more than 10% away from the user's own speed, either way. */
@@ -292,9 +328,10 @@ class PhaseLockLoop(
     private val outgoingTarget: Float = 1f,
     private val outgoingRampMs: Long = 0L,
     private val outgoingStart: Float = 1f,
+    horizonMs: Double = PhaseLock.HORIZON_MS,
 ) {
     private val gate = TickGate(PhaseLock.EASE_INTERVAL_MS)
-    private val lock = PhaseLock(baseRate)
+    private val lock = PhaseLock(baseRate, horizonMs = horizonMs)
     private var startedAtMs = 0L
     private var started = false
 
@@ -320,6 +357,13 @@ class PhaseLockLoop(
         private set
     val corrections: Int get() = lock.corrections
 
+    /**
+     * The phase error of the mix once the incoming player's position had settled and before any correction acted (the median of
+     * the first [PhaseLock.SAMPLES] settled samples), or null until then. Positive: the incoming beat started early. The
+     * engine turns it into the next mix's start latency ([BeatPhase.calibratedLatencyMs]).
+     */
+    val settledErrorMs: Double? get() = lock.firstMedianMs
+
     class Tick(
         val errorMs: Double?,
         /** The locked relative rate (what [PhaseLock] asked for after the slew). */
@@ -330,6 +374,8 @@ class PhaseLockLoop(
         val outgoingChanged: Boolean,
         val correctionStarted: Boolean,
         val medianMs: Double?,
+        /** True while the position of the incoming player cannot be trusted yet (its first [SETTLE_MS]): no sample was used. */
+        val settling: Boolean = false,
     )
 
     /** The beat offset right now (positive: the incoming beat is early), or null without a grid around the positions. */
@@ -351,13 +397,17 @@ class PhaseLockLoop(
             startedAtMs = nowMs
         }
         val error = errorNow(outPositionMs, incPositionMs)
-        if (error != null) {
+        // A player that has just started reports a position that is off by up to a few hundred ms for its first moments (the
+        // B2 test showed +40 ms at the start and -124 ms 200 ms later, for a beat that had not moved). Neither the lock nor the
+        // statistics use those samples.
+        val settling = nowMs - startedAtMs < SETTLE_MS
+        if (error != null && !settling) {
             samples++
             if (abs(error) <= WITHIN_MS) withinTwentyMs++
             maxAbsErrorMs = max(maxAbsErrorMs, abs(error))
         }
         val correctionsBefore = lock.corrections
-        val target = lock.update(nowMs, progress, error)
+        val target = lock.update(nowMs, progress, if (settling) null else error)
         val nextRate = RateSlew.step(rate, target)
         val incomingBefore = incomingRate
         val outgoingBefore = outgoingRate
@@ -372,6 +422,7 @@ class PhaseLockLoop(
             outgoingRate != outgoingBefore,
             lock.corrections != correctionsBefore,
             lock.lastMedianMs,
+            settling,
         )
     }
 
@@ -384,6 +435,9 @@ class PhaseLockLoop(
 
     companion object {
         const val WITHIN_MS = 20.0
+
+        /** The first part of a mix in which the incoming player's reported position is not used (see [tick]). */
+        const val SETTLE_MS = 400L
 
         fun tenth(value: Double): Double = round(value * 10.0) / 10.0
 

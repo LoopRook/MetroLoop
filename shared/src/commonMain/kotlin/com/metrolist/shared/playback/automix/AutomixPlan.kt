@@ -114,6 +114,8 @@ data class AutomixPlan(
      * analysed mix. Only a [MatchTier.BEATMATCHED] value changes how the mix is played.
      */
     val match: MixMatch? = null,
+    /** Why the planner ended up with this plan when that is not obvious (the numbers behind a fallback), for the log only. */
+    val note: String = "",
 ) {
     val isGapless: Boolean get() = style == PlanStyle.GAPLESS
 
