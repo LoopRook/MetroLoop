@@ -76,6 +76,7 @@ import com.metrolist.shared.ui.metroloop.layout.metroLoopTitleTextStyle
 import com.metrolist.shared.ui.metroloop.layout.planMetroLoopActions
 import com.metrolist.shared.ui.metroloop.layout.planMetroLoopTitleActions
 import com.metrolist.shared.ui.metroloop.layout.useMetroLoopPortraitLayout
+import com.metrolist.shared.ui.metroloop.lyrics.timeline.MetroLoopLyricsBackdropSwap
 import com.metrolist.shared.ui.metroloop.motion.metroLoopBlurIn
 import com.metrolist.shared.ui.metroloop.title.metroLoopTitleTransform
 import com.metrolist.shared.ui.metroloop.transition.ArtworkChangeTracker
@@ -156,7 +157,10 @@ internal class MetroLoopScene(
     /** Blur-in for the title and artist line; visual only, the marquee is untouched. */
     fun titleBlurIn(songId: String?): Modifier = Modifier.metroLoopBlurIn(key = songId, enabled = portrait && style.textBlurIn)
 
-    /** Live Background: the mesh that replaces the background style chain while [MetroLoopPlayer.liveBackgroundVisible]. */
+    /**
+     * Live Background: the mesh that replaces the background style chain while [MetroLoopPlayer.liveBackgroundVisible]. While a
+     * lyrics style that owns its backdrop is drawing (Timeline, T29), that backdrop replaces the mesh, crossfaded.
+     */
     @Composable
     fun background(
         artworkUrl: String?,
@@ -166,15 +170,17 @@ internal class MetroLoopScene(
         occluded: Boolean,
         sheetProgress: () -> Float,
     ) {
-        MetroLoopMeshBackground(
-            artworkUrl = artworkUrl,
-            nextArtworkUrl = crossfade.nextArtworkUrl,
-            crossfadeProgress = crossfade.progressProvider,
-            playing = playing,
-            visible = visible,
-            occluded = occluded,
-            sheetProgress = sheetProgress,
-        )
+        MetroLoopLyricsBackdropSwap(artworkUrl) {
+            MetroLoopMeshBackground(
+                artworkUrl = artworkUrl,
+                nextArtworkUrl = crossfade.nextArtworkUrl,
+                crossfadeProgress = crossfade.progressProvider,
+                playing = playing,
+                visible = visible,
+                occluded = occluded,
+                sheetProgress = sheetProgress,
+            )
+        }
     }
 
     /**
