@@ -22,7 +22,7 @@ import java.util.concurrent.TimeUnit
  * the delegate.
  */
 internal class PrefetchingPcmSource(
-    private val delegate: MediaCodecPcmSource,
+    private val delegate: AnalysisPcmSource,
     private val priority: Int,
 ) : MonoPcmSource,
     AutoCloseable {

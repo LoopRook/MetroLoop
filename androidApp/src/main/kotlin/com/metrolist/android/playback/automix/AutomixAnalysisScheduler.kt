@@ -361,7 +361,7 @@ class AutomixAnalysisScheduler(
         val wallStart = System.nanoTime()
         val source =
             try {
-                MediaCodecPcmSource.open(input.abortable, input.configure)
+                openAnalysisSource(input.abortable, input.configure)
             } catch (e: Throwable) {
                 currentCoroutineContext().ensureActive()
                 throw e
@@ -375,6 +375,7 @@ class AutomixAnalysisScheduler(
             val analysis = analyzer.analyze(trackId, pcm, durationMs)
             val wallNanos = System.nanoTime() - wallStart
             val decodeNanos = source.decodeNanos
+            Timber.tag(TAG).d("decode detail id=%s %s", trackId, source.stats())
             val setupNanos = (openedAt - wallStart) - source.primeNanos
             val waitNanos = prefetch?.waitNanos ?: decodeNanos
             val analyseNanos = wallNanos - setupNanos - waitNanos

@@ -12,12 +12,11 @@ import android.media.MediaDataSource
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import com.metrolist.shared.playback.SeekableMediaSource
-import com.metrolist.shared.playback.automix.MonoPcmSource
 import java.io.IOException
 import java.nio.ByteOrder
 
 /**
- * Streams one audio track of a container (opus in ogg or webm, aac in m4a, mp3) as mono float PCM at the
+ * Streams one audio track through the platform decoder (aac in m4a, mp3, and opus when libopus is missing) as mono float PCM at the
  * decoder's native rate, the form [com.metrolist.shared.playback.automix.TrackAnalyzer] reads.
  *
  * Nothing is resampled here. Memory stays at one decoder output buffer plus a few kilobytes: input is fed
@@ -27,15 +26,14 @@ import java.nio.ByteOrder
  * [abort] may be called from any thread. It closes the underlying data source so that a read blocked on
  * the network fails promptly; the owner must still call [close] from the reading thread.
  */
-class MediaCodecPcmSource private constructor(
+internal class MediaCodecPcmSource private constructor(
     private val extractor: MediaExtractor,
     private val codec: MediaCodec,
     private val dataSource: AutoCloseable?,
     /** Duration the container reports, or 0 when it does not say. */
-    val containerDurationMs: Long,
-    val mime: String,
-) : MonoPcmSource,
-    AutoCloseable {
+    override val containerDurationMs: Long,
+    override val mime: String,
+) : AnalysisPcmSource {
     private val info = MediaCodec.BufferInfo()
     private var channels = 1
     private var float = false
@@ -55,15 +53,27 @@ class MediaCodecPcmSource private constructor(
         private set
 
     /** Wall time spent inside the codec and extractor (everything except the caller's own work), in nanoseconds. */
-    var decodeNanos: Long = 0L
+    override var decodeNanos: Long = 0L
         private set
 
     /** The part of [decodeNanos] spent before the first sample was available. */
-    var primeNanos: Long = 0L
+    override var primeNanos: Long = 0L
         private set
 
+    private var feedNanos = 0L
+    private var dequeueNanos = 0L
+    private var convertNanos = 0L
+    private var inputs = 0
+    private var outputs = 0
+    private var idle = 0
+
+    /** Where the decode time went, for the log: codec name, access units, and the split between feeding, waiting and converting. */
+    override fun stats(): String =
+        "codec=${codec.name} inputs=$inputs outputs=$outputs idle=$idle feedMs=${feedNanos / 1_000_000} " +
+            "dequeueMs=${dequeueNanos / 1_000_000} convertMs=${convertNanos / 1_000_000}"
+
     /** PCM frames delivered so far, at the native rate. */
-    var framesRead: Long = 0L
+    override var framesRead: Long = 0L
         private set
 
     /** Decodes until the output format is known, because HE-AAC and similar can differ from the container's header. */
@@ -112,18 +122,25 @@ class MediaCodecPcmSource private constructor(
         while (pendingEnd == 0) {
             if (outputDone) return false
             // Keep every input buffer full: one frame per round trip would leave the codec idle between binder calls.
+            val fed = System.nanoTime()
             while (!inputDone && feed()) {
                 // queued one access unit; try the next
             }
+            val fedEnd = System.nanoTime()
+            feedNanos += fedEnd - fed
             val index = codec.dequeueOutputBuffer(info, DEQUEUE_TIMEOUT_US)
+            dequeueNanos += System.nanoTime() - fedEnd
             when {
                 index >= 0 -> {
+                    val convertStart = System.nanoTime()
+                    outputs++
                     try {
                         if (info.size > 0) convert(index)
                         if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) outputDone = true
                     } finally {
                         codec.releaseOutputBuffer(index, false)
                     }
+                    convertNanos += System.nanoTime() - convertStart
                     idleRounds = 0
                 }
 
@@ -134,6 +151,7 @@ class MediaCodecPcmSource private constructor(
                 index == MediaCodec.INFO_TRY_AGAIN_LATER -> {
                     if (aborted) throw IOException("Analysis source aborted")
                     // A healthy codec answers well inside this; a stuck one must not hang the worker.
+                    idle++
                     if (++idleRounds > MAX_IDLE_ROUNDS) throw IOException("Decoder stalled")
                 }
             }
@@ -154,6 +172,7 @@ class MediaCodecPcmSource private constructor(
         }
         codec.queueInputBuffer(index, 0, size, extractor.sampleTime.coerceAtLeast(0L), 0)
         extractor.advance()
+        inputs++
         return true
     }
 
@@ -207,7 +226,7 @@ class MediaCodecPcmSource private constructor(
     }
 
     /** Safe from any thread: makes a read that is blocked on the data source fail, and later reads throw. */
-    fun abort() {
+    override fun abort() {
         aborted = true
         runCatching { dataSource?.close() }
     }
@@ -229,27 +248,16 @@ class MediaCodecPcmSource private constructor(
         private const val ENCODING_PCM_16BIT = 2
         private const val ENCODING_PCM_FLOAT = 4
 
-        /**
-         * Opens the first audio track found by [configure], which must call one of `MediaExtractor.setDataSource`.
-         * [dataSource] is closed with the source (and by [abort]). Throws [IOException] when no audio is decodable;
-         * everything already opened is released in that case.
-         */
-        fun open(
+        /** Wraps [extractor] (already positioned on [format]'s track) in a platform decoder. Releases everything on failure. */
+        fun create(
+            extractor: MediaExtractor,
+            format: MediaFormat,
+            mime: String,
             dataSource: AutoCloseable?,
-            configure: (MediaExtractor) -> Unit,
+            durationMs: Long,
         ): MediaCodecPcmSource {
-            val extractor = MediaExtractor()
             var codec: MediaCodec? = null
             try {
-                configure(extractor)
-                val track =
-                    (0 until extractor.trackCount).firstOrNull {
-                        extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
-                    } ?: throw IOException("No audio track")
-                val format = extractor.getTrackFormat(track)
-                val mime = checkNotNull(format.getString(MediaFormat.KEY_MIME))
-                extractor.selectTrack(track)
-                val durationMs = if (format.containsKey(MediaFormat.KEY_DURATION)) format.getLong(MediaFormat.KEY_DURATION) / 1000L else 0L
                 val created = MediaCodec.createDecoderByType(mime)
                 codec = created
                 created.configure(format, null, null, 0)
