@@ -20,7 +20,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -32,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import com.metrolist.shared.ui.components.LocalVisualWorkActive
 import com.metrolist.shared.ui.components.sliders.rememberWavePhase
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.min
 import kotlin.math.sin
@@ -95,6 +98,19 @@ internal fun obsidianSquigglySampleY(
     phase: Float,
 ): Float = midY + sin(xPx / OBSIDIAN_SQUIGGLY_WAVELENGTH_PX + phase) * amplitudePx
 
+/** The squiggly bar draws its wave across the full canvas width, so the marker has no end inset. */
+internal const val OBSIDIAN_SQUIGGLY_INSET_PX = 0f
+
+/**
+ * Marker span on the squiggly bar, before RTL mirroring, or null when there is no window or it has no width.
+ * Same window-to-x mapping as the linear bar, with the squiggly bar's own (zero) inset so the span lines up
+ * with the x-range the wave covers.
+ */
+internal fun obsidianSquigglyMarker(
+    window: ClosedFloatingPointRange<Float>?,
+    widthPx: Float,
+): ObsidianMixMarker? = obsidianMixMarker(window, widthPx, OBSIDIAN_SQUIGGLY_INSET_PX)
+
 /** Rewrites [path] with the played polyline. The caller owns and reuses the Path. */
 internal fun buildObsidianSquigglyPath(
     path: Path,
@@ -125,6 +141,8 @@ internal fun ObsidianSquigglyTrack(
     isPlaying: Boolean,
     animate: Boolean,
     showThumb: Boolean,
+    mixWindow: ClosedFloatingPointRange<Float>? = null,
+    markerColor: Color = color,
 ) {
     val visible by LocalVisualWorkActive.current.collectAsState()
     val waveFraction by animateFloatAsState(
@@ -148,6 +166,7 @@ internal fun ObsidianSquigglyTrack(
             Stroke(width = strokeWidthPx, cap = StrokeCap.Round, join = StrokeJoin.Round)
         }
     val inactiveColor = color.copy(alpha = color.alpha * (77f / 255f))
+    val markerFill = markerColor.copy(alpha = markerColor.alpha * OBSIDIAN_LINEAR_MARKER_ALPHA)
     val wavePath = remember { Path() }
 
     Canvas(Modifier.fillMaxWidth().height(ObsidianSquigglyTrackHeight)) {
@@ -168,6 +187,17 @@ internal fun ObsidianSquigglyTrack(
             phase = obsidianSquigglyPhase(phaseFraction.value),
             rtl = rtl,
         )
+        // Mix marker: above the unplayed line, below the played wave. Same look as the linear bar's marker.
+        obsidianSquigglyMarker(mixWindow, fullWidth)?.let { marker ->
+            val x0 = obsidianLinearMirror(marker.startX, fullWidth, rtl)
+            val x1 = obsidianLinearMirror(marker.endX, fullWidth, rtl)
+            drawRoundRect(
+                color = markerFill,
+                topLeft = Offset(min(x0, x1), midY - strokeWidthPx / 2f),
+                size = Size(abs(x1 - x0), strokeWidthPx),
+                cornerRadius = CornerRadius(strokeWidthPx / 2f),
+            )
+        }
         if (playedLength > 0f) drawPath(wavePath, color, style = stroke)
         if (remainingEnd != playedX) {
             drawLine(inactiveColor, Offset(playedX, midY), Offset(remainingEnd, midY), strokeWidthPx, StrokeCap.Round)
