@@ -37,7 +37,9 @@ internal class MediaCodecPcmSource private constructor(
 ) : AnalysisPcmSource {
     private val codecName: String = codec.name
     private val info = MediaCodec.BufferInfo()
-    private var channels = 1
+
+    /** The decoder's own channel count; the source always delivers mono ([MonoPcmSource.channels] stays 1). */
+    private var codecChannels = 1
     private var float = false
     private var inputDone = false
     private var outputDone = false
@@ -193,7 +195,7 @@ internal class MediaCodecPcmSource private constructor(
         // The rate the analyser was told stays; a codec that changes rate later (some HE-AAC streams) is resampled to it.
         if (sampleRate == 0) sampleRate = rate
         codecRate = rate
-        channels = count.coerceAtLeast(1)
+        codecChannels = count.coerceAtLeast(1)
         val encoding = if (format.containsKey(KEY_PCM_ENCODING)) format.getInteger(KEY_PCM_ENCODING) else ENCODING_PCM_16BIT
         float = encoding == ENCODING_PCM_FLOAT
         if (!float && encoding != ENCODING_PCM_16BIT) throw IOException("Unsupported PCM encoding $encoding")
@@ -206,30 +208,30 @@ internal class MediaCodecPcmSource private constructor(
         out.position(info.offset)
         out.limit(info.offset + info.size)
         out.order(ByteOrder.nativeOrder())
-        val frames = info.size / ((if (float) 4 else 2) * channels)
+        val frames = info.size / ((if (float) 4 else 2) * codecChannels)
         if (frames <= 0) return
         if (pending.size < frames) pending = FloatArray(frames)
-        val samples = frames * channels
+        val samples = frames * codecChannels
         if (float) {
             val floats = out.asFloatBuffer()
             for (frame in 0 until frames) {
                 var sum = 0f
-                for (c in 0 until channels) sum += floats.get()
-                pending[frame] = sum / channels
+                for (c in 0 until codecChannels) sum += floats.get()
+                pending[frame] = sum / codecChannels
             }
         } else {
             if (shorts.size < samples) shorts = ShortArray(samples)
             out.asShortBuffer().get(shorts, 0, samples)
-            val scale = 1f / (32768f * channels)
-            if (channels == 1) {
+            val scale = 1f / (32768f * codecChannels)
+            if (codecChannels == 1) {
                 for (frame in 0 until frames) pending[frame] = shorts[frame] * scale
-            } else if (channels == 2) {
+            } else if (codecChannels == 2) {
                 for (frame in 0 until frames) pending[frame] = (shorts[2 * frame] + shorts[2 * frame + 1]) * scale
             } else {
                 var at = 0
                 for (frame in 0 until frames) {
                     var sum = 0
-                    for (c in 0 until channels) sum += shorts[at++]
+                    for (c in 0 until codecChannels) sum += shorts[at++]
                     pending[frame] = sum * scale
                 }
             }

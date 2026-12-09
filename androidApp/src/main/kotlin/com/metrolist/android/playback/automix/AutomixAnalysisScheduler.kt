@@ -301,8 +301,8 @@ class AutomixAnalysisScheduler(
                 resolver?.invoke(song)
             }
         if (resource == null) return if (job.kind == AutomixKind.DOWNLOAD) AutomixOutcome.FAILED else AutomixOutcome.NO_RESOURCE
+        // A complete analysis that could not be written would be decoded again at every track change: count it as a failure.
         return when (val outcome = analyzeResource(song.id, resource, durationMs, job.kind.name)) {
-            // A complete analysis that could not be written would be decoded again at every track change: count it as a failure.
             is AnalysisOutcome.Done -> if (outcome.report.stored) AutomixOutcome.DONE else AutomixOutcome.FAILED
             is AnalysisOutcome.Incomplete -> AutomixOutcome.INCOMPLETE
             AnalysisOutcome.Unsupported -> AutomixOutcome.UNSUPPORTED
@@ -410,7 +410,17 @@ class AutomixAnalysisScheduler(
             complete: Boolean,
             stored: Boolean,
         ) = AnalysisReport(
-            analysis, mime, sampleRate, decodeMs, analyseMs, setupMs, totalMs, cpuMs, complete, analysis.decodedDurationMs, stored,
+            analysis = analysis,
+            mime = mime,
+            sampleRate = sampleRate,
+            decodeMs = decodeMs,
+            analyseMs = analyseMs,
+            setupMs = setupMs,
+            totalMs = totalMs,
+            cpuMs = cpuMs,
+            complete = complete,
+            decodedDurationMs = analysis.decodedDurationMs,
+            stored = stored,
         )
     }
 
