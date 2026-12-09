@@ -13,7 +13,8 @@
  * http(s) stream; add `--el size <bytes>`); `id` (cache key, default "debug"); `dur` (seconds, default 0); `repeat`
  * (default 1); `prio` (thread priority, default 10); `pipe` (decode on a second thread, default true); `unknownlen` and
  * `remote` (booleans) make a content: URI act as one with no reported length, or as one from a cloud provider. An analysis
- * ignores the Automix switch, never reads or writes the analysis cache, and logs on tag MetroLoopAutomix.
+ * ignores the Automix switch, never reads the analysis cache, writes it only with `cache` (a boolean, default false), and logs on
+ * tag MetroLoopAutomix.
  *
  * The broadcast receiver (`am broadcast -n .../AutomixDebugReceiver`) takes the same extras but does not keep the
  * process alive. It also accepts `list` (a document id; logs its children) and `setting` (a boolean that sets the
@@ -126,7 +127,8 @@ private suspend fun runDebugAnalysis(intent: Intent) {
     scheduler.debugRemoteContent = intent.getBooleanExtra("remote", false)
     repeat(intent.getIntExtra("repeat", 1)) { run ->
         val label = "DEBUG#${run + 1}"
-        val outcome = scheduler.analyzeResource(id, resource, durationMs, label, useCache = false, respectSetting = false)
+        val cache = intent.getBooleanExtra("cache", false)
+        val outcome = scheduler.analyzeResource(id, resource, durationMs, label, useCache = cache, respectSetting = false)
         if (outcome !is AnalysisOutcome.Done) Timber.tag(AutomixAnalysisScheduler.TAG).w("debug analysis: %s", outcome)
     }
 }
