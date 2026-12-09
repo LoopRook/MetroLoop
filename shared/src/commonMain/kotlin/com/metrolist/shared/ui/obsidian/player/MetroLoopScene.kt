@@ -64,11 +64,13 @@ import com.metrolist.shared.ui.obsidian.immersive.swipeCompactSlot
 import com.metrolist.shared.ui.obsidian.layout.ObsidianActionPlan
 import com.metrolist.shared.ui.obsidian.layout.ObsidianActionRow
 import com.metrolist.shared.ui.obsidian.layout.ObsidianCodecBadge
+import com.metrolist.shared.ui.obsidian.layout.ObsidianLikeHost
 import com.metrolist.shared.ui.obsidian.layout.ObsidianPlayerControls
 import com.metrolist.shared.ui.obsidian.layout.ObsidianTitleActions
 import com.metrolist.shared.ui.obsidian.layout.ObsidianTopBar
 import com.metrolist.shared.ui.obsidian.layout.obsidianArtworkBottomFade
 import com.metrolist.shared.ui.obsidian.layout.obsidianCodecLabel
+import com.metrolist.shared.ui.obsidian.layout.obsidianLikeHost
 import com.metrolist.shared.ui.obsidian.layout.obsidianMenuActions
 import com.metrolist.shared.ui.obsidian.layout.obsidianTitleTextStyle
 import com.metrolist.shared.ui.obsidian.layout.planObsidianActions
@@ -104,6 +106,12 @@ internal class MetroLoopSwipe(
     val boxFillsSlot: Boolean,
     /** Marks the change source and the gesture direction just before a swipe navigates. Takes the settle direction. */
     val onNavigate: (settleDirection: Int) -> Unit,
+)
+
+/** The like state of the displayed song, handed over as one value so the player screen needs a single line for it. */
+internal class MetroLoopLike(
+    val isLiked: Boolean,
+    val onToggle: () -> Unit,
 )
 
 /**
@@ -355,22 +363,35 @@ internal class MetroLoopScene(
     /** Immersive lets the full-bleed layer be the only host of the animated cover, so the card never plays it. */
     val cardPlaysCover: Boolean get() = !player.immersiveCapable
 
-    /** The title row's menu button; like moves to the top bar and share into the menu. */
+    /** Packs the displayed song's like state for [titleActions]; a function so the player screen imports nothing new. */
+    fun like(
+        isLiked: Boolean,
+        onToggle: () -> Unit,
+    ): MetroLoopLike = MetroLoopLike(isLiked, onToggle)
+
+    /**
+     * The title row's menu button; share moves into the menu. Like lives in the top bar, and comes here beside the menu
+     * whenever the top bar is not on screen (Immersive's full-bleed art, or open lyrics): see [obsidianLikeHost].
+     */
     @Composable
     fun titleActions(
         isLyricsVisible: Boolean,
+        like: MetroLoopLike,
         isLyricsExpanded: Boolean,
         onToggleLyricsExpanded: () -> Unit,
         onShowLyricsMenu: () -> Unit,
         onShowPlayerMenu: () -> Unit,
     ) {
+        val likeHost = obsidianLikeHost(portrait, player.immersiveCapable, isLyricsVisible)
         ObsidianTitleActions(
-            actions = planObsidianTitleActions(isLyricsVisible),
+            actions = planObsidianTitleActions(isLyricsVisible, likeInTitleRow = likeHost == ObsidianLikeHost.TITLE_ROW),
             isLyricsExpanded = isLyricsExpanded,
             onToggleLyricsExpanded = onToggleLyricsExpanded,
             onShowLyricsMenu = onShowLyricsMenu,
             onShowPlayerMenu = onShowPlayerMenu,
             squish = style.pressSquish,
+            isLiked = like.isLiked,
+            onToggleLike = like.onToggle,
         )
     }
 
@@ -515,7 +536,10 @@ internal fun MetroLoopPlayer.scene(
     }
 }
 
-/** The Obsidian top bar; cast and the audio/video switch move into the player menu. Hidden by Immersive's full-bleed art. */
+/**
+ * The Obsidian top bar; cast and the audio/video switch move into the player menu. Hidden by Immersive's full-bleed art,
+ * and only composed in the cover branch, so then the title row carries the heart ([obsidianLikeHost]).
+ */
 @Composable
 internal fun ColumnScope.MetroLoopTopBar(
     scene: MetroLoopScene,

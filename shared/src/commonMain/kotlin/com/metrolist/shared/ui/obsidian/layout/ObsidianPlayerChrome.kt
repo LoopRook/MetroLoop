@@ -189,18 +189,35 @@ fun ObsidianTopBar(
                     .align(Alignment.Center)
                     .padding(horizontal = ObsidianRoundButtonSize + 8.dp),
         )
-        ObsidianRoundButton(
-            onClick = {
-                haptics.toggle(!isLiked)
-                onToggleLike()
-            },
-            icon = if (isLiked) MetrolistIcons.Rounded.Favorite else MetrolistIcons.Rounded.FavoriteBorder,
-            contentDescription = stringResource(if (isLiked) Res.string.unlike else Res.string.action_like),
+        ObsidianLikeButton(
+            isLiked = isLiked,
+            onToggleLike = onToggleLike,
             squish = squish,
-            active = isLiked,
             modifier = Modifier.align(Alignment.CenterEnd),
         )
     }
+}
+
+/** The heart toggle, one component for both hosts (the top bar, and the title row when the top bar is hidden). */
+@Composable
+private fun ObsidianLikeButton(
+    isLiked: Boolean,
+    onToggleLike: () -> Unit,
+    squish: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val haptics = rememberMetrolistHaptics()
+    ObsidianRoundButton(
+        onClick = {
+            haptics.toggle(!isLiked)
+            onToggleLike()
+        },
+        icon = if (isLiked) MetrolistIcons.Rounded.Favorite else MetrolistIcons.Rounded.FavoriteBorder,
+        contentDescription = stringResource(if (isLiked) Res.string.unlike else Res.string.action_like),
+        squish = squish,
+        active = isLiked,
+        modifier = modifier,
+    )
 }
 
 private fun Int.toRepeatMode(): RepeatMode =
@@ -472,6 +489,8 @@ fun ObsidianTitleActions(
     onShowPlayerMenu: () -> Unit,
     squish: Boolean,
     modifier: Modifier = Modifier,
+    isLiked: Boolean = false,
+    onToggleLike: () -> Unit = {},
 ) {
     val haptics = rememberMetrolistHaptics()
     Row(
@@ -504,6 +523,10 @@ fun ObsidianTitleActions(
                         squish = squish,
                         modifier = Modifier.navigationPopupSource(),
                     )
+                }
+
+                ObsidianTitleAction.LIKE -> {
+                    ObsidianLikeButton(isLiked = isLiked, onToggleLike = onToggleLike, squish = squish)
                 }
 
                 ObsidianTitleAction.PLAYER_MENU -> {

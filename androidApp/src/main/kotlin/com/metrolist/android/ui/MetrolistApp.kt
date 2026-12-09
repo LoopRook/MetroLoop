@@ -1947,6 +1947,7 @@ fun MetrolistApp(
                                 if (shouldRenderMiniPlayer) {
                                     MiniPlayer(
                                         useDesktopLayout = useDesktopMiniPlayer,
+                                        isVisible = !immersiveContent.value && !playerBottomSheetState.isDismissed,
                                         onExpand = {
                                             focusManager.clearFocus(force = true)
                                             keyboardController?.hide()
@@ -2952,6 +2953,8 @@ fun getEntryProvider(
         entry<Screen.Statistics>(metadata = navTabMetadata) {
             StatsScreen(
                 onNavigateBack = { navigator.goBack() },
+                onOpenAlbum = { navigator.navigateFrom(Screen.Statistics, Screen.Album(it)) },
+                onOpenArtist = { navigator.navigateFrom(Screen.Statistics, Screen.Artist(it)) },
                 onOpenDetail = {
                     detail,
                     period,
@@ -2974,6 +2977,8 @@ fun getEntryProvider(
                 dateRange = detail.dateRange,
                 mode = detail.mode,
                 onNavigateBack = { navigator.goBack() },
+                onOpenAlbum = { navigator.navigateFrom(detail, Screen.Album(it)) },
+                onOpenArtist = { navigator.navigateFrom(detail, Screen.Artist(it)) },
             )
         }
 

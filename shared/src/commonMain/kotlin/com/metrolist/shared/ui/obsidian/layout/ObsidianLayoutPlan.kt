@@ -72,15 +72,52 @@ fun planObsidianActions(
 enum class ObsidianTitleAction {
     LYRICS_EXPAND,
     LYRICS_MENU,
+    LIKE,
     PLAYER_MENU,
 }
 
-/** While lyrics show, the lyrics-only buttons Metrolist has in that spot stay reachable next to the menu. */
-fun planObsidianTitleActions(isLyricsVisible: Boolean): List<ObsidianTitleAction> =
-    if (isLyricsVisible) {
-        listOf(ObsidianTitleAction.LYRICS_EXPAND, ObsidianTitleAction.LYRICS_MENU, ObsidianTitleAction.PLAYER_MENU)
-    } else {
-        listOf(ObsidianTitleAction.PLAYER_MENU)
+/** Where the like button of the Obsidian layout lives. Exactly one host at a time, so there are never two hearts. */
+enum class ObsidianLikeHost {
+    /** The round button at the end of the top bar. */
+    TOP_BAR,
+
+    /** The title/artist row, next to the player menu. */
+    TITLE_ROW,
+
+    /** Not the Obsidian layout: Metrolist's own like button stays. */
+    NONE,
+}
+
+/**
+ * The top bar is drawn in the cover branch of the lyrics toggle and is hidden by Immersive's full-bleed art. Whenever it
+ * is not on screen the title row carries the heart, so a song can always be liked from the player.
+ */
+fun obsidianLikeHost(
+    portrait: Boolean,
+    immersiveCapable: Boolean,
+    lyricsVisible: Boolean,
+): ObsidianLikeHost =
+    when {
+        !portrait -> ObsidianLikeHost.NONE
+        immersiveCapable || lyricsVisible -> ObsidianLikeHost.TITLE_ROW
+        else -> ObsidianLikeHost.TOP_BAR
+    }
+
+/**
+ * While lyrics show, the lyrics-only buttons Metrolist has in that spot stay reachable next to the menu. [likeInTitleRow]
+ * adds the heart beside the player menu when the top bar is not there to hold it.
+ */
+fun planObsidianTitleActions(
+    isLyricsVisible: Boolean,
+    likeInTitleRow: Boolean = false,
+): List<ObsidianTitleAction> =
+    buildList {
+        if (isLyricsVisible) {
+            add(ObsidianTitleAction.LYRICS_EXPAND)
+            add(ObsidianTitleAction.LYRICS_MENU)
+        }
+        if (likeInTitleRow) add(ObsidianTitleAction.LIKE)
+        add(ObsidianTitleAction.PLAYER_MENU)
     }
 
 data class ObsidianCodecLabel(
