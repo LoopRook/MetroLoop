@@ -200,15 +200,40 @@ class TimelinePlannerTest {
         val p =
             plan(evenRow(0, 20_000, line), evenRow(20_000, 24_000, "$longWord end"), evenRow(24_000, 25_000, longWord)).phrases
         assertTrue(p.size >= 3)
-        assertTrue(p.any { it.words.any { w -> w.text == longWord } })
+        assertEquals(longWord, p.last().words.joinToString("") { it.text }, "the pieces still spell the word")
     }
 
     @Test
-    fun aSingleHugeWordIsNeverSplit() {
-        val word = "y".repeat(200)
-        val p = plan(evenRow(0, 5000, word)).phrases
-        assertEquals(1, p.size)
-        assertEquals(word, p[0].words.single().text)
+    fun aWordWiderThanTheLimitIsCutIntoBalancedPiecesThatShareItsTime() {
+        val word = "y".repeat(100)
+        val p =
+            plan(lineRow(1000, 5000, word, listOf(sw(word, 1000, 5000, space = false))), config = TimelinePlannerConfig(maxPhraseUnits = 0))
+                .phrases
+                .single()
+        assertEquals(3, p.words.size, "100 cells over a 36 cell limit")
+        assertEquals(word, p.words.joinToString("") { it.text })
+        assertTrue(p.words.all { it.text.length <= 36 })
+        assertTrue(p.words.maxOf { it.text.length } - p.words.minOf { it.text.length } <= 1)
+        p.words.zipWithNext().forEach { (a, b) -> assertEquals(a.endMs, b.startMs) }
+        assertEquals(1000L, p.words.first().startMs)
+        assertEquals(5000L, p.words.last().endMs)
+    }
+
+    @Test
+    fun aWordAtTheLimitIsLeftAloneAndOneOverIsCut() {
+        val at = "z".repeat(36)
+        val over = "z".repeat(37)
+        assertEquals(1, plan(evenRow(0, 3000, at)).phrases.single().words.size)
+        assertEquals(2, plan(evenRow(0, 3000, over)).phrases.single().words.size)
+        assertEquals(1, plan(evenRow(0, 3000, over), config = TimelinePlannerConfig(maxWordUnits = 0)).phrases.single().words.size)
+    }
+
+    @Test
+    fun cuttingALongLineHappensAtExactlyTheLimit() {
+        val sixty = (1..30).joinToString(" ") { "a" }
+        val sixtyOne = (1..31).joinToString(" ") { "a" }
+        assertEquals(1, plan(evenRow(0, 30_000, sixty)).phrases.size, "30 words of 2 cells is 60")
+        assertEquals(2, plan(evenRow(0, 31_000, sixtyOne)).phrases.size, "31 words is 62")
     }
 
     @Test
@@ -231,6 +256,47 @@ class TimelinePlannerTest {
     fun emojiAndCombiningMarksSurvive() {
         val p = plan(evenRow(0, 3000, "hi 😀😀 café"), evenRow(3000, 5000, "नमस्ते दुनिया")).phrases
         assertEquals(2, p.size)
+    }
+
+    @Test
+    fun everyPhraseLastsAtLeastTheMinimumIncludingInstrumentals() {
+        val p =
+            plan(
+                evenRow(1000, 1050, "a b"),
+                gapRow(1050, 1100),
+                evenRow(1100, 1160, "c d"),
+                gapRow(1160, 1200),
+                evenRow(1200, 4000, "e f"),
+                gapRow(4000, 4100),
+                gapRow(4100, 9000),
+                evenRow(9000, 9500, "g h"),
+            ).phrases
+        p.forEach { assertTrue(it.durationMs >= TimelinePlanner.MIN_PHRASE_MS, "phrase ${it.index} lasts ${it.durationMs}") }
+        assertTrue(p.none { it.isInstrumental && it.durationMs < 1000 }, "the 50 ms and 40 ms gap rows are dropped")
+    }
+
+    @Test
+    fun aZeroOrNegativeGapThresholdMeansNoInstrumentalsAtAll() {
+        val rows = arrayOf(gapRow(0, 6000), evenRow(6000, 8000, "a b"), gapRow(8000, 20_000), evenRow(20_000, 22_000, "c d"))
+        for (min in listOf(0L, -1L)) {
+            val p = plan(*rows, config = TimelinePlannerConfig(minGapMs = min)).phrases
+            assertTrue(p.none { it.isInstrumental }, "minGapMs=$min")
+            assertEquals(2, p.size)
+        }
+    }
+
+    @Test
+    fun aLoneEllipsisIsALyricButSeveralDotsAreNot() {
+        assertEquals(1, plan(evenRow(0, 3000, "…")).phrases.count { !it.isInstrumental })
+        assertEquals(0, plan(lineRow(0, 3000, "..")).phrases.count { !it.isInstrumental })
+        assertEquals(0, plan(lineRow(0, 3000, ". . .")).phrases.count { !it.isInstrumental })
+    }
+
+    @Test
+    fun aLineWhoseProviderWordsAreAllBlankIsEstimatedFromItsText() {
+        val p = plan(lineRow(1000, 4000, "hello big world", listOf(sw(" ", 1000, 2000), sw("  ", 2000, 3000)))).phrases.single()
+        assertEquals(LineTiming.ESTIMATED, p.timing)
+        assertEquals(listOf("hello", "big", "world"), p.words.map { it.text })
     }
 
     @Test

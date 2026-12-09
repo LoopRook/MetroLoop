@@ -2,6 +2,7 @@
 // Behaviour after Obsidian Music v3.5.1 by Varun (github.com/Varun7009): playback position to ring state.
 package com.metrolist.shared.ui.metroloop.lyrics.timeline
 
+import kotlin.math.abs
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -69,7 +70,7 @@ class TimelineInterpolatorTest {
     fun theRailCountsWordsAndRunsOnDuringAConnector() {
         val i = interpolator(lyric(0, 0, 3000), lyric(1, 3000, 6000))
         assertEquals((1 + 0.5f) / 3f, i.sample(1500).phraseRailFraction, eps)
-        assertEquals(1f, i.sample(2990).phraseRailFraction, eps)
+        assertEquals(1f, i.sample(2990).phraseRailFraction, 0.01f)
     }
 
     @Test
@@ -131,11 +132,78 @@ class TimelineInterpolatorTest {
     }
 
     @Test
-    fun aShortLastWordStillGetsAWindowToTravelIn() {
+    fun aShortLastWordKeepsItsDwellAndTheConnectorIsCompressed() {
         val words = listOf(tword("a", 0, 200, 0))
         val i = interpolator(lyric(0, 0, 200).copy(words = words), lyric(1, 200, 2000))
-        assertEquals(0f, i.sample(0).connectorFraction)
-        assertTrue(i.sample(100).connectorFraction in 0.4f..0.6f)
+        // the ring stays on the word for the first 70% (140 ms) and only then travels, over the last 60 ms
+        assertEquals(0f, i.sample(139).connectorFraction)
+        assertEquals(0.5f, i.sample(170).connectorFraction, 0.02f)
+        assertEquals(1f, i.sample(199).connectorFraction, 0.02f)
+    }
+
+    @Test
+    fun aMediumLastWordGivesTheConnectorItsMinimumWindowWithoutLeavingEarly() {
+        // 500 ms word: 30% is 150 ms, less than 180, so the travel takes 150 ms and starts at 350
+        val words = listOf(tword("a", 0, 500, 0))
+        val i = interpolator(lyric(0, 0, 500).copy(words = words), lyric(1, 500, 2000))
+        assertEquals(0f, i.sample(349).connectorFraction)
+        assertEquals(0.5f, i.sample(425).connectorFraction, 0.02f)
+    }
+
+    @Test
+    fun aLineEndLongAfterItsLastWordDoesNotMakeTheRingWaitForTheTail() {
+        // the word ends at 1000, the provider's line end is at 2500 and the next line follows at once
+        val words = listOf(tword("a", 0, 1000, 0))
+        val phrase = lyric(0, 0, 2500).copy(words = words)
+        val i = interpolator(phrase, lyric(1, 2500, 4000))
+        assertEquals(0f, i.sample(899).connectorFraction)
+        assertTrue(i.sample(1200).connectorFraction > 0.15f, "the ring is already on its way 200 ms after the word ended")
+        assertEquals(1f, i.sample(2499).connectorFraction, 0.01f)
+    }
+
+    @Test
+    fun theRailRunsOnIntoTheConnectorWithoutAJump() {
+        val words = listOf(tword("a", 0, 333, 0), tword("b", 333, 666, 1), tword("c", 666, 1000, 2))
+        val i = interpolator(lyric(0, 0, 1000).copy(words = words), lyric(1, 1000, 2000))
+        var previous = i.sample(0).phraseRailFraction
+        for (pos in 1L..999L) {
+            val rail = i.sample(pos).phraseRailFraction
+            assertTrue(abs(rail - previous) < 0.01f, "rail jumped from $previous to $rail at $pos")
+            assertTrue(rail >= previous - 1e-6f)
+            previous = rail
+        }
+        assertEquals(1f, i.sample(999).phraseRailFraction, 0.02f)
+        // the old behaviour jumped from about 0.91 to 1 as the connector began
+        assertTrue(i.sample(720).phraseRailFraction < 0.95f)
+    }
+
+    @Test
+    fun zeroLengthAndOverlappingWordsGiveFiniteFractionsInRange() {
+        val words =
+            listOf(
+                tword("a", 100, 100, 0),
+                tword("b", 100, 100, 1),
+                tword("c", 90, 900, 2),
+                tword("d", 500, 600, 3),
+            )
+        val phrase = lyric(0, 0, 1000).copy(words = words)
+        val i = interpolator(phrase, lyric(1, 1000, 2000))
+        for (pos in -10L..1200L) {
+            val s = i.sample(pos)
+            for (f in listOf(s.activeWordFraction, s.wordGlideFraction, s.phraseRailFraction, s.connectorFraction)) {
+                assertTrue(f.isFinite() && f in 0f..1f, "fraction $f at $pos")
+            }
+            assertTrue(s.activeWordIndex in 0..3)
+        }
+    }
+
+    @Test
+    fun aPhraseOfOneMillisecondAndAnEmptyGapAreHandled() {
+        val i = interpolator(lyric(0, 0, 1, wordCount = 1), lyric(1, 1, 1000, wordCount = 1))
+        for (pos in 0L..1200L) {
+            val s = i.sample(pos)
+            assertTrue(s.connectorFraction in 0f..1f && s.wordGlideFraction in 0f..1f)
+        }
     }
 
     @Test

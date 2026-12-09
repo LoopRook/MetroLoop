@@ -3,6 +3,7 @@
 package com.metrolist.shared.ui.metroloop.lyrics.timeline
 
 import kotlin.math.abs
+import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -26,20 +27,6 @@ class TimelineCameraTest {
         a: WorldPoint,
         b: WorldPoint,
     ) = hypot(a.x - b.x, a.y - b.y)
-
-    /** A plan with every awkward join: tight phrases, one-word lines, short and long gaps, instrumentals, a right-to-left line. */
-    private fun awkwardPlan() =
-        planOf(
-            lyric(0, 1000, 4000),
-            lyric(1, 4000, 4300, wordCount = 1),
-            lyric(2, 4300, 4500, wordCount = 1),
-            lyric(3, 5400, 8000),
-            lyric(4, 10_500, 12_000, rtl = true),
-            instrumental(5, 12_000, 20_000),
-            lyric(6, 20_000, 23_000),
-            lyric(7, 29_000, 31_000, rtl = true),
-            instrumental(8, 31_000, 36_000),
-        )
 
     // --- ring ---
 
@@ -178,46 +165,152 @@ class TimelineCameraTest {
         assertEquals(w.nodes[1].y, t.y, 1e-9)
     }
 
-    // --- no jumps while playing ---
+    // --- no jumps while playing (the raw target; the follower is tested below) ---
 
-    @Test
-    fun theRingAndTheCameraNeverJumpBetweenTwoMilliseconds() {
-        val plan = awkwardPlan()
+    /** Realistic timing: every phrase's last word lasts at least 600 ms, gaps of several lengths, instrumentals, RTL lines. */
+    private fun relaxedPlan() =
+        planOf(
+            lyric(0, 1000, 5000),
+            lyric(1, 5000, 7400, wordCount = 2),
+            lyric(2, 8000, 11_000),
+            lyric(3, 12_500, 15_000, wordCount = 4),
+            lyric(4, 17_500, 20_000, rtl = true),
+            instrumental(5, 20_000, 28_000),
+            lyric(6, 28_000, 31_000),
+            lyric(7, 37_000, 40_000, rtl = true),
+            instrumental(8, 40_000, 45_000),
+        )
+
+    /** Phrases of 120 to 400 ms that abut, one-word lines, and a last word of 90 ms. */
+    private fun shortPlan() =
+        planOf(
+            lyric(0, 1000, 4000),
+            lyric(1, 4000, 4300, wordCount = 1),
+            lyric(2, 4300, 4420, wordCount = 1),
+            lyric(3, 4420, 4600, wordCount = 2),
+            lyric(4, 4600, 5200, wordCount = 3),
+            lyric(5, 5200, 7000),
+        )
+
+    private class Scan(
+        val maxRingSpeed: Double,
+        val maxRingAt: Long,
+        val maxCameraSpeed: Double,
+        val maxCameraAt: Long,
+    )
+
+    private fun scan(plan: TimelinePlan): Scan {
         val w = world(plan)
         val interp = TimelineInterpolator(plan.phrases)
         var previousRing: WorldPoint? = null
         var previousCam: WorldPoint? = null
-        var worst = 0.0
-        var worstAt = 0L
-        for (pos in 0L..40_000L) {
+        var ring = 0.0
+        var ringAt = 0L
+        var cam = 0.0
+        var camAt = 0L
+        for (pos in 0L..plan.phrases.last().endMs + 2000) {
             val s = interp.sample(pos)
-            val ring = TimelineCamera.ringPose(w, s).point
-            val cam = TimelineCamera.cameraTarget(w, s, ring, viewport)
+            val r = TimelineCamera.ringPose(w, s).point
+            val c = TimelineCamera.cameraTarget(w, s, r, viewport)
             previousRing?.let {
-                val d = maxOf(dist(it, ring), dist(previousCam!!, cam))
-                if (d > worst) {
-                    worst = d
-                    worstAt = pos
+                if (dist(it, r) > ring) {
+                    ring = dist(it, r)
+                    ringAt = pos
                 }
             }
-            previousRing = ring
-            previousCam = cam
+            previousCam?.let {
+                if (dist(it, c) > cam) {
+                    cam = dist(it, c)
+                    camAt = pos
+                }
+            }
+            previousRing = r
+            previousCam = c
         }
-        assertTrue(worst < 6.0, "largest step between two milliseconds was $worst dp at $worstAt ms")
+        return Scan(ring, ringAt, cam, camAt)
+    }
+
+    @Test
+    fun theRingAndTheCameraTargetMoveSmoothlyEveryMillisecondOfARealisticSong() {
+        val r = scan(relaxedPlan())
+        // a connector crosses about 240 dp; at its fastest the eased ring moves a little over 2 dp per ms
+        assertTrue(r.maxRingSpeed < 3.0, "ring moved ${r.maxRingSpeed} dp in 1 ms at ${r.maxRingAt} ms")
+        assertTrue(r.maxCameraSpeed < 3.0, "camera target moved ${r.maxCameraSpeed} dp in 1 ms at ${r.maxCameraAt} ms")
+        // and it actually travels: a bound that is never reached would prove nothing
+        assertTrue(r.maxRingSpeed > 0.3)
+    }
+
+    @Test
+    fun shortPhrasesCompressTheConnectorButStayContinuous() {
+        // a last word of 90 ms keeps its dwell, so the connector is squeezed into 27 ms: fast (about 20 dp per ms) but never a teleport
+        val r = scan(shortPlan())
+        assertTrue(r.maxRingSpeed < 30.0, "ring moved ${r.maxRingSpeed} dp in 1 ms at ${r.maxRingAt} ms")
+        assertTrue(r.maxCameraSpeed < 30.0, "camera target moved ${r.maxCameraSpeed} dp in 1 ms at ${r.maxCameraAt} ms")
+        assertTrue(r.maxRingSpeed > 3.0, "the compression is real: this fixture is the fast case")
+    }
+
+    @Test
+    fun aShortLastWordKeepsTheRingForMostOfItsTime() {
+        val plan = shortPlan()
+        val interp = TimelineInterpolator(plan.phrases)
+        for (index in 1..4) {
+            val p = plan.phrases[index]
+            val word = p.words.last()
+            val seventy = word.startMs + 0.7 * (word.endMs - word.startMs)
+            var pos = word.startMs.toDouble()
+            while (pos < seventy - 1) {
+                val s = interp.sample(pos)
+                assertTrue(s.activePhraseIndex == index && s.connectorFraction == 0f, "phrase $index left its last word early at $pos")
+                pos += 1.0
+            }
+        }
+    }
+
+    @Test
+    fun noRailOrConnectorFieldJumpsInsideAPhrase() {
+        val plan = relaxedPlan()
+        val interp = TimelineInterpolator(plan.phrases)
+        var previous = interp.sample(0)
+        for (pos in 1L..plan.phrases.last().endMs + 1000) {
+            val s = interp.sample(pos)
+            if (s.activePhraseIndex == previous.activePhraseIndex && !s.isLeadInBeforeStart) {
+                assertTrue(abs(s.phraseRailFraction - previous.phraseRailFraction) < 0.02f, "rail jumped at $pos ms")
+                assertTrue(abs(s.connectorFraction - previous.connectorFraction) < 0.02f, "connector jumped at $pos ms")
+                assertTrue(s.phraseRailFraction >= previous.phraseRailFraction - 1e-6f, "rail went back at $pos ms")
+            }
+            previous = s
+        }
     }
 
     @Test
     fun noJumpAtTheBoundariesOfVeryShortPhrases() {
-        val first = lyric(0, 0, 1000)
-        val zero = lyric(1, 1000, 1000 + 120, wordCount = 3)
-        val plan = planOf(first, zero, lyric(2, 1120, 3000))
+        val plan = shortPlan()
         val w = world(plan)
         val interp = TimelineInterpolator(plan.phrases)
-        for (boundary in listOf(1000L, 1120L)) {
+        for (boundary in plan.phrases.drop(1).map { it.startMs }) {
             val before = TimelineCamera.ringPose(w, interp.sample(boundary - 1)).point
             val after = TimelineCamera.ringPose(w, interp.sample(boundary)).point
-            assertTrue(dist(before, after) < 6.0, "jump of ${dist(before, after)} at $boundary")
+            assertTrue(dist(before, after) < 30.0, "jump of ${dist(before, after)} at $boundary")
         }
+    }
+
+    @Test
+    fun anEmptyWorldAndOddSamplesNeverCrash() {
+        val empty = TimelineWorld(emptyList(), m)
+        val pose = TimelineCamera.ringPose(empty, TimelinePlaybackSample.LeadIn)
+        assertEquals(WorldPoint(0.0, 0.0), pose.point)
+        assertEquals(pose.point, TimelineCamera.cameraTarget(empty, TimelinePlaybackSample.LeadIn, pose.point, viewport))
+        val w = world(planOf(lyric(0, 0, 1000)))
+        val wild = sample(99, 99, glide = 5f, connector = 3f)
+        val p = TimelineCamera.ringPose(w, wild)
+        assertTrue(p.point.x.isFinite() && p.point.y.isFinite())
+        assertTrue(TimelineCamera.cameraTarget(w, wild, p.point, 0.0).x.isFinite())
+    }
+
+    @Test
+    fun browsingMovesTheCameraOppositeToTheFinger() {
+        assertEquals(400.0, TimelineCamera.browseCameraX(500.0, 100.0))
+        assertEquals(600.0, TimelineCamera.browseCameraX(500.0, -100.0))
     }
 
     // --- cubic curve ---
@@ -265,15 +358,21 @@ class TimelineCameraTest {
         f: TimelineCameraFollower,
         from: Int,
         frames: Int,
-        speedPerFrame: Double = 1.0,
     ): WorldPoint {
         var out = WorldPoint(0.0, 0.0)
         for (i in from until from + frames) {
-            val pos = 1000.0 + 16.0 * i
-            out = f.step(1000L + 16L * i, pos, WorldPoint(i * speedPerFrame, -i * 0.5), planVersion = 1)
+            out = f.step(1000L + 16L * i, 1000.0 + 16.0 * i, WorldPoint(i * 1.0, -i * 0.5), planVersion = 1)
         }
         return out
     }
+
+    /** The frame after [last] at a position that jumped: [shift] away from where the camera was. */
+    private fun jumpFrame(
+        f: TimelineCameraFollower,
+        last: WorldPoint,
+        shift: WorldPoint,
+        planVersion: Int = 1,
+    ): WorldPoint = f.step(1000L + 16L * 50, 31_000.0, WorldPoint(last.x + shift.x, last.y + shift.y), planVersion)
 
     @Test
     fun whilePlayingTheCameraIsExactlyTheTarget() {
@@ -282,7 +381,7 @@ class TimelineCameraTest {
             val target = WorldPoint(i * 1.5, -i * 0.7)
             val out = f.step(1000L + 16L * i, 1000.0 + 16.0 * i, target, 1)
             assertEquals(target, out)
-            assertFalse(f.glidingFromJump)
+            assertEquals(TimelineCameraStep.TRACKING, f.lastStep)
         }
     }
 
@@ -290,9 +389,11 @@ class TimelineCameraTest {
     fun aNearSeekStartsExactlyWhereTheCameraWasAndGlidesToTheNewTarget() {
         val f = TimelineCameraFollower()
         val before = stepSteady(f, 0, 50)
-        val newTarget = WorldPoint(before.x + 300.0, before.y - 140.0)
-        val first = f.step(1000L + 16L * 50, 31_000.0, newTarget, 1)
-        assertTrue(f.glidingFromJump)
+        val shift = WorldPoint(100.0, -60.0)
+        val newTarget = WorldPoint(before.x + shift.x, before.y + shift.y)
+        val first = jumpFrame(f, before, shift)
+        assertEquals(TimelineCameraStep.GLIDING, f.lastStep)
+        assertTrue(f.isGliding)
         assertTrue(dist(first, before) < 1e-9, "the frame after the seek looks like the frame before")
         var previousGap = dist(first, newTarget)
         for (k in 1..40) {
@@ -302,23 +403,89 @@ class TimelineCameraTest {
             previousGap = gap
         }
         assertEquals(newTarget, f.step(1000L + 16L * 50 + 16L * 41, 31_000.0 + 16.0 * 41, newTarget, 1), "settled exactly")
+        assertEquals(TimelineCameraStep.TRACKING, f.lastStep)
     }
 
     @Test
-    fun aSeekAcrossTheWholeSongSlidesInFromAtMostTheCarryLimit() {
-        val f = TimelineCameraFollower(settleMs = 520, maxCarryDp = 900.0)
-        stepSteady(f, 0, 10)
-        val far = WorldPoint(500_000.0, -250_000.0)
+    fun aFarSeekCutsToTheNewTargetSoTheRingIsOnScreenAtOnce() {
+        val f = TimelineCameraFollower()
+        val before = stepSteady(f, 0, 10)
+        val far = WorldPoint(before.x + 500_000.0, before.y - 250_000.0)
         val out = f.step(2000L, 900_000.0, far, 1)
-        assertEquals(900.0, dist(out, far), 1e-6)
+        assertEquals(far, out)
+        assertEquals(TimelineCameraStep.CUT, f.lastStep)
+        assertFalse(f.isGliding)
+        // the next frame is plain tracking again
+        assertEquals(far, f.step(2016L, 900_016.0, far, 1))
+        assertEquals(TimelineCameraStep.TRACKING, f.lastStep)
+    }
+
+    @Test
+    fun theLimitBetweenGlidingAndCuttingIsAShareOfTheStageWidth() {
+        val narrow = TimelineCameraFollower()
+        val wide = TimelineCameraFollower()
+        val a = stepSteady(narrow, 0, 10)
+        stepSteady(wide, 0, 10)
+        val shift = WorldPoint(300.0, 0.0)
+        jumpFrame(narrow, a, shift)
+        assertEquals(TimelineCameraStep.CUT, narrow.lastStep, "300 dp is more than 0.4 of a 390 dp stage")
+        wide.step(1000L + 16L * 50, 31_000.0, WorldPoint(a.x + 300.0, a.y), 1, stageWidthDp = 1000.0)
+        assertEquals(TimelineCameraStep.GLIDING, wide.lastStep, "but less than 0.4 of a 1000 dp stage")
+    }
+
+    @Test
+    fun aSongChangeCutsEvenWhenTheNewTargetIsClose() {
+        val f = TimelineCameraFollower()
+        val before = stepSteady(f, 0, 30)
+        f.cut()
+        val target = WorldPoint(before.x + 20.0, before.y)
+        assertEquals(target, f.step(1000L + 16L * 30, 1000.0 + 16.0 * 30, target, planVersion = 1))
+        assertEquals(TimelineCameraStep.CUT, f.lastStep)
+        assertEquals(TimelineCameraStep.TRACKING, run { f.step(1000L + 16L * 31, 1000.0 + 16.0 * 31, target, 1); f.lastStep })
+    }
+
+    @Test
+    fun leavingBrowseGlidesBackInsteadOfSnapping() {
+        val f = TimelineCameraFollower()
+        val before = stepSteady(f, 0, 30)
+        // the finger took the camera away (same position, version and no seek)
+        val browsed = WorldPoint(before.x - 120.0, before.y)
+        assertEquals(browsed, f.step(1000L + 16L * 30, 1000.0 + 16.0 * 30, browsed, 1), "browsing follows exactly")
+        val ringTarget = WorldPoint(before.x + 1.0, before.y - 0.5)
+        f.glideFromHere()
+        val out = f.step(1000L + 16L * 31, 1000.0 + 16.0 * 31, ringTarget, 1)
+        assertEquals(TimelineCameraStep.GLIDING, f.lastStep)
+        assertTrue(dist(out, browsed) < 1e-9, "starts where the finger left it")
+        val later = f.step(1000L + 16L * 31 + 300, 1000.0 + 16.0 * 31 + 300, ringTarget, 1)
+        assertTrue(dist(later, ringTarget) < dist(out, ringTarget))
+    }
+
+    @Test
+    fun leavingBrowseFarAwayCutsInstead() {
+        val f = TimelineCameraFollower()
+        val before = stepSteady(f, 0, 30)
+        f.step(1000L + 16L * 30, 1000.0 + 16.0 * 30, WorldPoint(before.x - 5000.0, before.y), 1)
+        f.glideFromHere()
+        f.step(1000L + 16L * 31, 1000.0 + 16.0 * 31, before, 1)
+        assertEquals(TimelineCameraStep.CUT, f.lastStep)
+    }
+
+    @Test
+    fun theHostsSeekTokenCountsAsASeekEvenForASmallMove() {
+        val f = TimelineCameraFollower()
+        val before = stepSteady(f, 0, 30)
+        val t = WorldPoint(before.x + 60.0, before.y)
+        val out = f.step(1000L + 16L * 30, 1000.0 + 16.0 * 30, t, 1, seekToken = 1)
+        assertEquals(TimelineCameraStep.GLIDING, f.lastStep)
+        assertTrue(dist(out, before) < 1e-9)
     }
 
     @Test
     fun aBackwardSeekIsDetected() {
         val f = TimelineCameraFollower()
         stepSteady(f, 0, 20)
-        f.step(1400L, 500.0, WorldPoint(-200.0, 50.0), 1)
-        assertTrue(f.glidingFromJump)
+        f.step(1400L, 500.0, WorldPoint(-60.0, 10.0), 1)
+        assertTrue(f.lastStep != TimelineCameraStep.TRACKING)
     }
 
     @Test
@@ -326,19 +493,19 @@ class TimelineCameraTest {
         val f = TimelineCameraFollower()
         f.step(0L, 5000.0, WorldPoint(10.0, 10.0), 1)
         f.step(16L, 5000.0, WorldPoint(10.0, 10.0), 1)
-        assertFalse(f.glidingFromJump)
+        assertEquals(TimelineCameraStep.TRACKING, f.lastStep)
         f.step(716L, 5000.0, WorldPoint(10.0, 10.0), 1)
-        assertFalse(f.glidingFromJump, "a 700 ms stall while paused")
+        assertEquals(TimelineCameraStep.TRACKING, f.lastStep, "a 700 ms stall while paused")
         f.step(1216L, 5500.0, WorldPoint(40.0, 14.0), 1)
-        assertFalse(f.glidingFromJump, "playback caught up after a 500 ms hitch")
+        assertEquals(TimelineCameraStep.TRACKING, f.lastStep, "playback caught up after a 500 ms hitch")
     }
 
     @Test
     fun aLyricOffsetChangeGlidesInsteadOfJumping() {
         val f = TimelineCameraFollower()
         val before = stepSteady(f, 0, 30)
-        val out = f.step(1000L + 16L * 30, 1000.0 + 16.0 * 30, WorldPoint(before.x + 120.0, before.y - 70.0), planVersion = 2)
-        assertTrue(f.glidingFromJump)
+        val out = f.step(1000L + 16L * 30, 1000.0 + 16.0 * 30, WorldPoint(before.x + 90.0, before.y - 50.0), planVersion = 2)
+        assertEquals(TimelineCameraStep.GLIDING, f.lastStep)
         assertTrue(dist(out, before) < 1e-9)
     }
 
@@ -346,9 +513,10 @@ class TimelineCameraTest {
     fun aSecondSeekInTheMiddleOfAGlideAlsoStartsWhereTheCameraIs() {
         val f = TimelineCameraFollower()
         val start = stepSteady(f, 0, 10)
-        f.step(2000L, 40_000.0, WorldPoint(start.x + 400, start.y), 1)
-        val mid = f.step(2100L, 40_100.0, WorldPoint(start.x + 400, start.y), 1)
-        val out = f.step(2116L, 5000.0, WorldPoint(start.x - 300, start.y + 80), 1)
+        f.step(2000L, 40_000.0, WorldPoint(start.x + 100, start.y), 1)
+        val mid = f.step(2100L, 40_100.0, WorldPoint(start.x + 100, start.y), 1)
+        val out = f.step(2116L, 5000.0, WorldPoint(start.x - 30, start.y + 20), 1)
+        assertEquals(TimelineCameraStep.GLIDING, f.lastStep)
         assertTrue(dist(out, mid) < 1e-6, "starts exactly where the camera was")
     }
 
@@ -359,6 +527,7 @@ class TimelineCameraTest {
         f.reset()
         val t = WorldPoint(1234.0, -55.0)
         assertEquals(t, f.step(9999L, 1.0, t, 7))
+        assertEquals(TimelineCameraStep.TRACKING, f.lastStep)
     }
 
     @Test
@@ -367,6 +536,20 @@ class TimelineCameraTest {
         f.step(5000L, 100.0, WorldPoint(1.0, 1.0), 1)
         val out = f.step(4000L, 100.0, WorldPoint(1.0, 1.0), 1)
         assertTrue(out.x.isFinite() && out.y.isFinite())
+    }
+
+    @Test
+    fun realisticPlaybackThroughASongIsExactlyTheTarget() {
+        val plan = relaxedPlan()
+        val w = world(plan)
+        val interp = TimelineInterpolator(plan.phrases)
+        val f = TimelineCameraFollower()
+        for (pos in 0L..plan.phrases.last().endMs) {
+            val s = interp.sample(pos)
+            val target = TimelineCamera.cameraTarget(w, s, TimelineCamera.ringPose(w, s).point, viewport)
+            assertEquals(target, f.step(pos, pos.toDouble(), target, 1))
+        }
+        assertEquals(TimelineCameraStep.TRACKING, f.lastStep)
     }
 
     // --- floating-point stability ---

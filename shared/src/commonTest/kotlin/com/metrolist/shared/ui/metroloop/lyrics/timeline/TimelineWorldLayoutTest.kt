@@ -9,6 +9,7 @@ import kotlin.test.assertTrue
 
 class TimelineWorldLayoutTest {
     private val m = PhoneMetrics
+    private val g = 1.0 + TimelineWorldLayout.ACTIVE_GROWTH
 
     private fun world(
         plan: TimelinePlan,
@@ -19,7 +20,7 @@ class TimelineWorldLayoutTest {
     fun aPhraseIsAsWideAsItsWordsPlusSpacingPlusPadding() {
         val plan = planOf(lyric(0, 0, 3000, wordCount = 3))
         val node = world(plan, 60f).nodes[0]
-        assertEquals(3 * 60.0 + 2 * m.wordSpacingDp + 24.0, node.widthDp, 1e-4)
+        assertEquals(3 * 60.0 * g + 2 * m.wordSpacingDp + 24.0, node.widthDp, 1e-4)
         assertEquals(0.0, node.entryX)
         assertEquals(node.widthDp, node.exitX, 1e-9)
     }
@@ -36,9 +37,9 @@ class TimelineWorldLayoutTest {
     fun theWordsSitLeftToRightWithTheSpacingBetweenThem() {
         val plan = planOf(lyric(0, 0, 3000, wordCount = 3))
         val slots = world(plan, 60f).nodes[0].slots
-        assertEquals(slots[0].centerX + 60 + m.wordSpacingDp, slots[1].centerX, 1e-6)
-        assertEquals(slots[1].centerX + 60 + m.wordSpacingDp, slots[2].centerX, 1e-6)
-        assertEquals(slots[0].centerX - 30, slots[0].leftX, 1e-9)
+        assertEquals(slots[0].centerX + 60 * g + m.wordSpacingDp, slots[1].centerX, 1e-6)
+        assertEquals(slots[1].centerX + 60 * g + m.wordSpacingDp, slots[2].centerX, 1e-6)
+        assertEquals(slots[0].centerX - 30 * g, slots[0].leftX, 1e-9)
         assertEquals(12.0, slots[0].leftX, 1e-9)
     }
 
@@ -60,7 +61,8 @@ class TimelineWorldLayoutTest {
         assertEquals(2, w.size)
         assertTrue(w.nodes[1].widthDp >= 96.0)
         assertEquals(3, w.nodes[0].slots.size)
-        assertEquals(TimelineWorld(emptyList(), m).size, TimelineWorldLayout.build(TimelinePlan(emptyList()), emptyList(), m).size)
+        assertEquals(2, w.misalignedPhrases)
+        assertEquals(0, TimelineWorldLayout.build(TimelinePlan(emptyList()), emptyList(), m).size)
     }
 
     @Test
@@ -169,14 +171,108 @@ class TimelineWorldLayoutTest {
         val n = 20_000
         val plan = TimelinePlan((0 until n).map { lyric(it, it * 2000L, it * 2000L + 1800, wordCount = 2) })
         val w = world(plan, 50f)
-        val width = 2 * 50.0 + m.wordSpacingDp + 24.0
+        val width = 2 * 50.0 * g + m.wordSpacingDp + 24.0
         val last = w.nodes[n - 1]
         // x grows linearly; doubles keep it exact enough for sub-pixel placement even 1.7 million dp away
         assertEquals((n - 1) * (width + m.connectorSpanDp), last.entryX, 1e-4)
         val slot = last.slots[1]
-        assertEquals(last.entryX + 12 + 50 + m.wordSpacingDp + 25, slot.centerX, 1e-4)
+        assertEquals(last.entryX + 12 + 50 * g + m.wordSpacingDp + 25 * g, slot.centerX, 1e-4)
         assertTrue(abs(slot.centerX - last.midX) < 100.0)
         val range = w.visibleRange(last.midX, last.y, 390.0, 844.0, 500.0)
         assertTrue(range.count() < 40)
+    }
+
+    @Test
+    fun widthsOfTheWrongLengthAreCountedPerPhrase() {
+        val plan = planOf(lyric(0, 0, 3000, 3), instrumental(1, 3000, 9000), lyric(2, 9000, 12_000, 3))
+        val good = TimelineWorldLayout.build(plan, listOf(listOf(50f, 50f, 50f), emptyList(), listOf(50f, 50f, 50f)), m)
+        assertEquals(0, good.misalignedPhrases, "an instrumental phrase needs no widths")
+        val stale = TimelineWorldLayout.build(plan, listOf(listOf(50f, 50f), emptyList(), listOf(50f, 50f, 50f, 50f)), m)
+        assertEquals(2, stale.misalignedPhrases)
+    }
+
+    @Test
+    fun theSlotsReserveTheGrowthOfTheActiveWord() {
+        val plan = planOf(lyric(0, 0, 1000, wordCount = 1))
+        val slot = world(plan, 200f).nodes[0].slots[0]
+        assertEquals(200 * g, slot.widthDp, 1e-9)
+        assertEquals(1.0, slot.scale)
+    }
+
+    @Test
+    fun aWordWiderThanTheStageIsScaledToFitAndSaysSo() {
+        val plan = planOf(lyric(0, 0, 3000, wordCount = 3))
+        val stage = 390.0
+        val w = TimelineWorldLayout.build(plan, listOf(listOf(60f, 480f, 60f)), m, stage)
+        val slots = w.nodes[0].slots
+        assertEquals(1.0, slots[0].scale)
+        val fit = stage * TimelineWorldLayout.MAX_WORD_STAGE_SHARE
+        assertTrue(slots[1].scale < 1.0 && slots[1].scale >= TimelineWorldLayout.MIN_FIT_SCALE)
+        assertEquals(fit, slots[1].widthDp, 1e-6, "the slot is the fitted width, not the full 480 dp")
+        assertEquals(480 * g * slots[1].scale, slots[1].widthDp, 1e-6)
+    }
+
+    @Test
+    fun aWordFarTooWideIsNeverScaledBelowTheFloor() {
+        val plan = planOf(lyric(0, 0, 1000, wordCount = 1))
+        val slot = TimelineWorldLayout.build(plan, listOf(listOf(3000f)), m, 390.0).nodes[0].slots[0]
+        assertEquals(TimelineWorldLayout.MIN_FIT_SCALE, slot.scale, 1e-12)
+    }
+
+    @Test
+    fun withoutAStageWidthNothingIsScaled() {
+        val plan = planOf(lyric(0, 0, 1000, wordCount = 1))
+        assertEquals(1.0, TimelineWorldLayout.build(plan, listOf(listOf(3000f)), m).nodes[0].slots[0].scale)
+    }
+
+    @Test
+    fun theCacheMeasuresEachTextOnceAndSurvivesAPlanRebuild() {
+        var calls = 0
+        val cache = TimelineWidthCache {
+            calls++
+            it.length * 10f
+        }
+        val plan = planOf(lyric(0, 0, 2000, 2), lyric(1, 2000, 4000, 2))
+        TimelineWorldLayout.build(plan, m, 390.0, cache::widthOf)
+        val first = calls
+        assertEquals(4, first)
+        // an offset change moves the times but not the text: the same words, so no new measuring
+        val shifted = TimelinePlan(plan.phrases.map { it.copy(startMs = it.startMs + 500, endMs = it.endMs + 500) })
+        TimelineWorldLayout.build(shifted, m, 390.0, cache::widthOf)
+        assertEquals(first, calls)
+        cache.clear()
+        assertEquals(0, cache.size)
+    }
+
+    @Test
+    fun measuringByCallbackGivesTheSameLayoutAsPassingTheWidths() {
+        val plan = planOf(lyric(0, 0, 2000, 2), lyric(1, 2000, 4000, 3))
+        val widths = plan.phrases.map { p -> p.words.map { it.text.length * 7f } }
+        val a = TimelineWorldLayout.build(plan, widths, m, 390.0)
+        val b = TimelineWorldLayout.build(plan, m, 390.0) { it.length * 7f }
+        assertEquals(a.nodes, b.nodes)
+        assertEquals(0, b.misalignedPhrases)
+    }
+
+    @Test
+    fun theLastPhraseHasNoConnectorAndTheOthersAreBuiltOnce() {
+        val w = world(planOf(lyric(0, 0, 2000), lyric(1, 2000, 4000), lyric(2, 4000, 6000)))
+        assertEquals(null, w.connectorOf(2))
+        assertEquals(null, w.connectorOf(-1))
+        assertEquals(null, w.connectorOf(99))
+        val first = w.connectorOf(0)
+        assertTrue(first != null && first === w.connectorOf(0), "built once")
+        assertEquals(w.nodes[0].exitPoint, first!!.p0)
+        assertEquals(w.nodes[1].entryPoint, first.p3)
+    }
+
+    @Test
+    fun aHintKeepsAMixedSongOnTheRowTheCameraWasOn() {
+        // phrases 0 and 2 run rightwards over the same x range at different heights; 1 runs back
+        val plan = planOf(lyric(0, 0, 2000), lyric(1, 2000, 4000, rtl = true), lyric(2, 4000, 6000), lyric(3, 6000, 8000, rtl = true))
+        val w = world(plan)
+        val x = w.nodes[0].midX
+        assertEquals(w.nodes[0].y, w.staircaseY(x, hintPhrase = 0), 1e-9)
+        assertEquals(w.nodes[2].y, w.staircaseY(x, hintPhrase = 2), 1e-9)
     }
 }

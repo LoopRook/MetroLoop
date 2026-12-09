@@ -129,6 +129,7 @@ internal fun assertPlanInvariants(plan: TimelinePlan) {
         kotlin.test.assertEquals(i, phrase.index, "index of phrase $i")
         kotlin.test.assertTrue(phrase.words.isNotEmpty(), "phrase $i has words")
         kotlin.test.assertTrue(phrase.endMs >= phrase.startMs, "phrase $i ends after it starts")
+        kotlin.test.assertTrue(phrase.durationMs >= TimelinePlanner.MIN_PHRASE_MS, "phrase $i lasts at least the minimum")
         if (i > 0) {
             kotlin.test.assertTrue(p[i - 1].endMs <= phrase.startMs, "phrase ${i - 1} ends before phrase $i starts")
             kotlin.test.assertTrue(p[i - 1].startMs < phrase.startMs, "starts are strictly increasing at $i")

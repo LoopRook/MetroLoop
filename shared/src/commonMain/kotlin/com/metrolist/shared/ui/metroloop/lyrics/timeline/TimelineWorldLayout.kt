@@ -21,11 +21,16 @@ data class WorldPoint(
     val y: Double,
 )
 
-/** Where one word sits in the world. [leftX] is the smaller x edge whichever way the phrase runs. */
+/**
+ * Where one word sits in the world. [leftX] is the smaller x edge whichever way the phrase runs. [widthDp] is the room
+ * the word takes, including the growth reserve. [scale] is 1.0 for a word that fits; a word too wide for the stage has
+ * a smaller scale, and the view draws it with its font size (and measured width) times [scale].
+ */
 data class TimelineWordSlot(
     val centerX: Double,
     val leftX: Double,
     val widthDp: Double,
+    val scale: Double = 1.0,
 )
 
 /**
@@ -59,24 +64,42 @@ data class TimelineNode(
 class TimelineWorld(
     val nodes: List<TimelineNode>,
     val metrics: TimelineMetrics,
+    /**
+     * How many lyric phrases got a width list of the wrong length (their missing widths count as 0). Not 0 means the
+     * widths are stale or belong to another plan: re-measure.
+     */
+    val misalignedPhrases: Int = 0,
 ) {
     val size: Int get() = nodes.size
+    private val connectors = arrayOfNulls<CubicCurve>(nodes.size)
     private val sameDirection: Boolean = nodes.isEmpty() || nodes.all { it.direction == nodes[0].direction }
 
     fun nodeY(index: Int): Double = 0.0 - index.toDouble() * metrics.stepDropDp
 
-    /** The connector between node [index] and the next one: from [TimelineNode.exitPoint] to the next entry. */
+    /**
+     * The connector between node [index] and the next one, from [TimelineNode.exitPoint] to the next entry. **`null` for the
+     * last phrase** (and for an index out of range), which has no next node: draw connectors for
+     * `index < size - 1` only. The curve is built once and reused, so calling this every frame costs nothing.
+     */
     fun connectorOf(index: Int): CubicCurve? {
         val from = nodes.getOrNull(index) ?: return null
         val to = nodes.getOrNull(index + 1) ?: return null
-        return CubicCurve.sConnector(from.exitPoint, to.entryPoint)
+        return connectors[index] ?: CubicCurve.sConnector(from.exitPoint, to.entryPoint).also { connectors[index] = it }
     }
 
     /**
      * The y of the ribbon at a world [x]: inside a phrase its own y, between two phrases a smoothstep of their two
      * y values. Used by the browse gesture, where the camera follows a finger along x instead of the ring.
+     *
+     * In a song that mixes left-to-right and right-to-left phrases the ribbon doubles back and two phrases can share an x.
+     * Pass [hintPhrase] (the phrase the camera was on) and only phrases within three of it are considered, so crossing such
+     * a place does not jump to another row (among equally near phrases the one closest to the hint wins). Without a hint the
+     * nearest phrase wins, the earliest on a tie.
      */
-    fun staircaseY(x: Double): Double {
+    fun staircaseY(
+        x: Double,
+        hintPhrase: Int? = null,
+    ): Double {
         if (nodes.isEmpty()) return 0.0
         val first = nodes.first()
         val last = nodes.last()
@@ -96,10 +119,13 @@ class TimelineWorld(
             val next = nodes.getOrNull(lo + 1) ?: return node.y
             return smoothY(node.exitX * dir, next.entryX * dir, node.y, next.y, u)
         }
-        // Mixed directions: x is not ordered, so take the nearest phrase.
+        // Mixed directions: x is not ordered, so take the nearest phrase (near the hint, if there is one).
         var best = first
         var bestDistance = Double.MAX_VALUE
-        for (node in nodes) {
+        val from = if (hintPhrase == null) 0 else (hintPhrase - HINT_WINDOW).coerceIn(0, nodes.lastIndex)
+        val to = if (hintPhrase == null) nodes.lastIndex else (hintPhrase + HINT_WINDOW).coerceIn(0, nodes.lastIndex)
+        for (i in from..to) {
+            val node = nodes[i]
             val distance =
                 if (x < node.minX) {
                     node.minX - x
@@ -108,12 +134,18 @@ class TimelineWorld(
                 } else {
                     0.0
                 }
-            if (distance < bestDistance) {
+            val nearer = distance < bestDistance - 1e-9
+            val tie = abs(distance - bestDistance) <= 1e-9 && hintPhrase != null && abs(i - hintPhrase) < abs(best.phraseIndex - hintPhrase)
+            if (nearer || tie) {
                 best = node
                 bestDistance = distance
             }
         }
         return best.y
+    }
+
+    private companion object {
+        const val HINT_WINDOW = 3
     }
 
     private fun smoothY(
@@ -177,18 +209,38 @@ object TimelineWorldLayout {
     const val DOT_DIAMETER_DP = 12.0
     private const val INSTRUMENTAL_DOT_SPAN = 3.2
 
+    /** The active word grows by this much; every slot reserves it so a growing word never pushes its neighbours. */
+    const val ACTIVE_GROWTH = 0.13
+
+    /** A word may take at most this share of the stage width before it is scaled down to fit. */
+    const val MAX_WORD_STAGE_SHARE = 0.8
+
+    /** A word is never scaled below this (below it the planner has already split such words). */
+    const val MIN_FIT_SCALE = 0.55
+
     /**
-     * Lays [plan] out. [wordWidthsDp] gives the measured width of every word, in dp, in the same order as
-     * `plan.phrases[i].words` (measure with the ExtraBold style so a growing word does not move its neighbours).
-     * A missing or short list counts as width 0 for the words it lacks; instrumental phrases ignore it.
+     * Lays [plan] out.
+     *
+     * **Measuring.** [wordWidthsDp] is the measured width of every word, in dp, in the order of `plan.phrases[i].words`.
+     * Measure the drawn style: the recorded Normal weight at `metrics.primaryTextSp` with its letter spacing, in the font
+     * that text will use. Do not pre-multiply for growth; the layout adds [ACTIVE_GROWTH] to every slot. A width is a
+     * function of (text, style, density) only, so it survives a plan rebuild: a lyric offset change must not re-measure
+     * (use [TimelineWidthCache], or the `measure` overload below). A list of the wrong length for a phrase counts that
+     * phrase as 0-wide for the words it lacks and is reported in [TimelineWorld.misalignedPhrases].
+     *
+     * **Fitting.** With a finite [stageWidthDp], a word wider than [MAX_WORD_STAGE_SHARE] of it gets a slot scaled to fit
+     * (down to [MIN_FIT_SCALE]) and [TimelineWordSlot.scale] says by how much; the view draws that word at that scale.
      */
     fun build(
         plan: TimelinePlan,
         wordWidthsDp: List<List<Float>>,
         metrics: TimelineMetrics,
+        stageWidthDp: Double = Double.POSITIVE_INFINITY,
     ): TimelineWorld {
         val nodes = ArrayList<TimelineNode>(plan.size)
         var previousExit = 0.0
+        var misaligned = 0
+        val maxWord = stageWidthDp * MAX_WORD_STAGE_SHARE
         plan.phrases.forEachIndexed { i, phrase ->
             val dir = if (phrase.isRtl) -1 else 1
             val entry = if (i == 0) 0.0 else previousExit + dir * metrics.connectorSpanDp
@@ -196,13 +248,23 @@ object TimelineWorldLayout {
                 if (phrase.isInstrumental) {
                     instrumentalNode(i, phrase, entry, dir, metrics)
                 } else {
-                    lyricNode(i, phrase, entry, dir, wordWidthsDp.getOrNull(i).orEmpty(), metrics)
+                    val widths = wordWidthsDp.getOrNull(i).orEmpty()
+                    if (widths.size != phrase.words.size) misaligned++
+                    lyricNode(i, phrase, entry, dir, widths, metrics, maxWord)
                 }
             nodes += node
             previousExit = node.exitX
         }
-        return TimelineWorld(nodes, metrics)
+        return TimelineWorld(nodes, metrics, misaligned)
     }
+
+    /** As [build], measuring each word with [widthOf] (give it a [TimelineWidthCache]'s `widthOf`). A word is measured once per text. */
+    fun build(
+        plan: TimelinePlan,
+        metrics: TimelineMetrics,
+        stageWidthDp: Double,
+        widthOf: (String) -> Float,
+    ): TimelineWorld = build(plan, plan.phrases.map { p -> p.words.map { widthOf(it.text) } }, metrics, stageWidthDp)
 
     private fun lyricNode(
         index: Int,
@@ -211,16 +273,23 @@ object TimelineWorldLayout {
         dir: Int,
         widths: List<Float>,
         metrics: TimelineMetrics,
+        maxWordDp: Double,
     ): TimelineNode {
         val spacing = metrics.wordSpacingDp.toDouble()
-        val w = DoubleArray(phrase.words.size) { widths.getOrNull(it)?.toDouble()?.takeIf { v -> v > 0.0 } ?: 0.0 }
+        val scales = DoubleArray(phrase.words.size)
+        val w =
+            DoubleArray(phrase.words.size) {
+                val measured = (widths.getOrNull(it)?.toDouble()?.takeIf { v -> v > 0.0 && v.isFinite() } ?: 0.0) * (1.0 + ACTIVE_GROWTH)
+                scales[it] = if (measured > maxWordDp && measured > 0.0) (maxWordDp / measured).coerceAtLeast(MIN_FIT_SCALE) else 1.0
+                measured * scales[it]
+            }
         val content = w.sum() + spacing * max(w.size - 1, 0)
         val width = max(content + 2 * PHRASE_PADDING_DP, MIN_PHRASE_WIDTH_DP)
         var cursor = (width - content) / 2.0
         val slots =
-            w.map { wordWidth ->
+            w.mapIndexed { k, wordWidth ->
                 val center = entry + dir * (cursor + wordWidth / 2.0)
-                val slot = TimelineWordSlot(center, center - wordWidth / 2.0, wordWidth)
+                val slot = TimelineWordSlot(center, center - wordWidth / 2.0, wordWidth, scales[k])
                 cursor += wordWidth + spacing
                 slot
             }
@@ -245,4 +314,21 @@ object TimelineWorldLayout {
             }
         return TimelineNode(index, entry, entry + dir * width, 0.0 - index.toDouble() * metrics.stepDropDp, width, dir, slots, true)
     }
+}
+
+/**
+ * Remembers measured word widths by text for one typography (font, size, letter spacing, density). Keep it across plan
+ * rebuilds of a song (a lyric offset change moves times, not text) and across songs; create a new one when the style,
+ * font scale or density changes. Not thread-safe: use it on the thread that measures.
+ */
+class TimelineWidthCache(
+    private val measure: (String) -> Float,
+) {
+    private val widths = HashMap<String, Float>()
+
+    fun widthOf(text: String): Float = widths.getOrPut(text) { measure(text) }
+
+    fun clear() = widths.clear()
+
+    val size: Int get() = widths.size
 }

@@ -22,6 +22,7 @@ import com.metrolist.shared.ui.metroloop.lyrics.core.StyledWord
 import com.metrolist.shared.ui.metroloop.lyrics.core.WordWeighting
 import com.metrolist.shared.ui.metroloop.lyrics.core.buildStyledRows
 import com.metrolist.shared.ui.metroloop.lyrics.core.codePointsOf
+import com.metrolist.shared.ui.metroloop.lyrics.core.graphemeClusters
 import com.metrolist.shared.ui.metroloop.lyrics.core.isRtlDominant
 import com.metrolist.shared.ui.metroloop.lyrics.core.scriptOfCodePoint
 import com.metrolist.shared.ui.metroloop.lyrics.core.visualWidthUnits
@@ -36,6 +37,11 @@ data class TimelinePlannerConfig(
      * `0` or less turns cutting off.
      */
     val maxPhraseUnits: Int = TimelinePlanner.DEFAULT_MAX_PHRASE_UNITS,
+    /**
+     * A single word wider than this ([visualWidthUnits]) is cut into balanced pieces (by grapheme), each a word of its
+     * own with a share of the time, so no slot is wider than a stage. `0` or less turns it off.
+     */
+    val maxWordUnits: Int = TimelinePlanner.DEFAULT_MAX_WORD_UNITS,
 )
 
 object TimelinePlanner {
@@ -46,6 +52,7 @@ object TimelinePlanner {
     const val INSTRUMENTAL_DOTS = 3
 
     const val DEFAULT_MAX_PHRASE_UNITS = 60
+    const val DEFAULT_MAX_WORD_UNITS = 36
 }
 
 /**
@@ -56,14 +63,15 @@ object TimelinePlanner {
  * rows built without it.
  *
  * Rules, each covered by a test:
- * - Blank lines and "..." lines are dropped. A hole of at least [TimelinePlannerConfig.minGapMs] left by
+ * - Blank lines and "..." lines (dots only, at least two characters) are dropped. A hole of at least [TimelinePlannerConfig.minGapMs] left by
  *   that (or by anything else) becomes an instrumental phrase, and neighbouring instrumentals are merged.
  * - Syllables a provider split inside one word are merged back into the word. CJK and other unspaced
  *   scripts keep the provider's pieces.
  * - Phrases are sorted, never overlap, and last at least [TimelinePlanner.MIN_PHRASE_MS]. A phrase that starts
  *   with the one before is pushed later by up to that much. Words are clamped into their phrase.
  * - A phrase ends at the later of its line end and its last word end, cut at the next phrase start.
- * - An instrumental phrase has three dot words of equal length.
+ * - An instrumental phrase has three dot words of equal length and, like every phrase, lasts at least that long. A
+ *   `minGapMs` of 0 or less means no instrumentals at all.
  * - Inline backing vocals are not drawn (the style shows the original text only); a standalone background
  *   line is a phrase of its own with `isBackground = true`.
  * - Right-to-left follows each line's own script ([isRtlDominant]). An instrumental phrase takes the
@@ -79,7 +87,10 @@ fun planTimeline(
     val drafts = ArrayList<Draft>(ordered.size)
     ordered.forEachIndexed { i, row ->
         when (row) {
-            is StyledRow.Gap -> drafts += Draft.instrumental(row.startMs, row.endMs)
+            is StyledRow.Gap ->
+                if (config.minGapMs > 0 && row.endMs - row.startMs >= TimelinePlanner.MIN_PHRASE_MS) {
+                    drafts += Draft.instrumental(row.startMs, row.endMs)
+                }
             is StyledRow.Line -> lineDrafts(row.line, ordered.getOrNull(i + 1)?.startMs, config)?.let { drafts += it }
         }
     }
@@ -162,7 +173,7 @@ private val DotCharacters = setOf('.', '…', '·', '•', '⋯')
 
 internal fun isDotsOnly(text: String): Boolean {
     val trimmed = text.filterNot { it.isWhitespace() }
-    return trimmed.isNotEmpty() && trimmed.all { it in DotCharacters }
+    return trimmed.length >= 2 && trimmed.all { it in DotCharacters }
 }
 
 private fun lineDrafts(
@@ -171,17 +182,22 @@ private fun lineDrafts(
     config: TimelinePlannerConfig,
 ): List<Draft>? {
     if (line.text.isBlank() || isDotsOnly(line.text)) return null
+    val provided = if (line.words.isNotEmpty()) mergeSyllables(line.words) else emptyList()
     val timing: LineTiming
     val words: List<RawWord>
-    if (line.words.isNotEmpty()) {
+    if (provided.isNotEmpty()) {
         timing = line.timing
-        words = mergeSyllables(line.words)
+        words = splitHugeWords(provided, config.maxWordUnits)
     } else {
+        // No usable provider words (a line-only row, or only blank words): guess them from the text.
         timing = LineTiming.ESTIMATED
         words =
-            EstimatedWordTiming
-                .estimate(line.text, line.startMs, line.endMs, WordWeighting.ACOUSTIC, nextStartMs)
-                .map { RawWord(it.text, it.startMs, it.endMs, it.trailingSpace, true) }
+            splitHugeWords(
+                EstimatedWordTiming
+                    .estimate(line.text, line.startMs, line.endMs, WordWeighting.ACOUSTIC, nextStartMs)
+                    .map { RawWord(it.text, it.startMs, it.endMs, it.trailingSpace, true) },
+                config.maxWordUnits,
+            )
     }
     if (words.isEmpty()) return null
     val rtl = isRtlDominant(line.text)
@@ -252,6 +268,34 @@ private fun mergeSyllables(words: List<StyledWord>): List<RawWord> {
     return out
 }
 
+/** Cuts a word wider than [maxUnits] into balanced pieces by grapheme, sharing its time. */
+private fun splitHugeWords(
+    words: List<RawWord>,
+    maxUnits: Int,
+): List<RawWord> {
+    if (maxUnits <= 0 || words.none { visualWidthUnits(it.text) > maxUnits }) return words
+    val out = ArrayList<RawWord>(words.size + 4)
+    for (w in words) {
+        val units = visualWidthUnits(w.text)
+        val clusters = graphemeClusters(w.text)
+        if (units <= maxUnits || clusters.size < 2) {
+            out += w
+            continue
+        }
+        val pieces = ((units + maxUnits - 1) / maxUnits).coerceAtMost(clusters.size)
+        val span = w.endMs - w.startMs
+        var from = 0
+        for (p in 1..pieces) {
+            val to = if (p == pieces) clusters.size else clusters.size * p / pieces
+            val start = w.startMs + span * from / clusters.size
+            val end = if (p == pieces) w.endMs else w.startMs + span * to / clusters.size
+            out += RawWord(clusters.subList(from, to).joinToString(""), start, end, p == pieces && w.trailingSpace, w.estimated)
+            from = to
+        }
+    }
+    return out
+}
+
 /** Cuts a very long line into balanced chunks at word boundaries. */
 private fun splitLongLine(
     words: List<RawWord>,
@@ -314,7 +358,7 @@ private fun fillHoles(
         out += d
         val next = drafts.getOrNull(i + 1) ?: continue
         val end = minOf(effectiveEnd(d), next.startMs)
-        if (next.startMs - end >= minGapMs && minGapMs > 0 && !d.instrumental && !next.instrumental) {
+        if (minGapMs > 0 && next.startMs - end >= maxOf(minGapMs, TimelinePlanner.MIN_PHRASE_MS) && !d.instrumental && !next.instrumental) {
             out += Draft.instrumental(end, next.startMs)
         }
     }
@@ -339,7 +383,7 @@ private fun finish(drafts: List<Draft>): List<TimelinePhrase> {
     var lastLyricRtl: Boolean? = null
     drafts.forEachIndexed { i, d ->
         val nextStart = drafts.getOrNull(i + 1)?.startMs
-        var end = if (d.instrumental) maxOf(d.rawEndMs, d.startMs + 1) else effectiveEnd(d)
+        var end = if (d.instrumental) maxOf(d.rawEndMs, d.startMs + TimelinePlanner.MIN_PHRASE_MS) else effectiveEnd(d)
         if (nextStart != null) end = minOf(end, nextStart)
         end = maxOf(end, d.startMs)
         val rtl = if (d.instrumental) lastLyricRtl ?: drafts.firstOrNull { !it.instrumental }?.isRtl ?: false else d.isRtl

@@ -71,21 +71,18 @@ class TimelinePaletteTest {
     }
 
     @Test
-    fun theStartAccentIsTurnedAwayWhenItWouldNotContrastWithTheEnd() {
-        val same = hsl(200f, 0.8f, 0.5f)
-        val p = TimelinePaletteResolver.fromMeshColors(listOf(same, same, same, same))
-        val apart = hueDistance(hueOf(p.accentStart), hueOf(p.accentEnd))
-        val luminanceGap = abs(p.accentStart.luminance() - p.accentEnd.luminance())
-        assertTrue(apart >= 54f || luminanceGap >= 0.18f, "start and end differ: hue $apart, luminance $luminanceGap")
+    fun theStartAccentKeepsItsOwnHueWhenItAlreadyContrasts() {
+        // 310 scores best (it is far from the first colour's hue 200), so it is the end accent; the start is the 200 swatch
+        val p = TimelinePaletteResolver.fromMeshColors(listOf(hsl(200f, 0.8f, 0.5f), hsl(200f, 0.8f, 0.5f), hsl(310f, 0.8f, 0.5f), hsl(200f, 0.8f, 0.5f)))
+        assertTrue(hueDistance(hueOf(p.accentEnd), 310f) < 6f, "end hue ${hueOf(p.accentEnd)}")
+        assertTrue(hueDistance(hueOf(p.accentStart), 200f) < 6f, "start keeps its own hue, got ${hueOf(p.accentStart)}")
     }
 
     @Test
-    fun theStartAccentKeepsItsOwnHueWhenItAlreadyContrasts() {
-        val p =
-            TimelinePaletteResolver.fromMeshColors(
-                listOf(hsl(200f, 0.8f, 0.5f), hsl(200f, 0.8f, 0.5f), hsl(310f, 0.8f, 0.5f), hsl(200f, 0.8f, 0.5f)),
-            )
-        assertTrue(hueDistance(hueOf(p.accentStart), hueOf(p.accentEnd)) >= 54f)
+    fun theStartAccentIsTurnedEightyFourDegreesFromTheEndWhenItWouldNotContrast() {
+        val same = hsl(200f, 0.8f, 0.5f)
+        val p = TimelinePaletteResolver.fromMeshColors(listOf(same, same, same, same))
+        assertTrue(hueDistance(hueOf(p.accentStart), (hueOf(p.accentEnd) + 84f) % 360f) < 6f, "start ${hueOf(p.accentStart)} end ${hueOf(p.accentEnd)}")
     }
 
     @Test
@@ -93,10 +90,14 @@ class TimelinePaletteTest {
         val one = hsl(120f, 0.8f, 0.5f)
         val p = TimelinePaletteResolver.fromMeshColors(listOf(one, one, one, one))
         assertTrue(hueDistance(hueOf(p.accentTertiary), hueOf(p.accentEnd)) >= 42f)
-        assertTrue(
-            hueDistance(hueOf(p.accentTertiary), hueOf(p.accentStart)) >= 42f ||
-                hueDistance(hueOf(p.accentTertiary), hueOf(p.accentEnd)) >= 120f,
-        )
+        assertTrue(hueDistance(hueOf(p.accentTertiary), hueOf(p.accentStart)) >= 42f)
+    }
+
+    @Test
+    fun theTertiaryTakesAFarSwatchWhenTheArtworkHasOne() {
+        val p = TimelinePaletteResolver.fromMeshColors(listOf(hsl(10f, 0.8f, 0.5f), hsl(10f, 0.8f, 0.5f), hsl(130f, 0.8f, 0.5f), hsl(250f, 0.8f, 0.5f)))
+        val hues = listOf(hueOf(p.accentStart), hueOf(p.accentEnd), hueOf(p.accentTertiary))
+        for (a in hues.indices) for (b in hues.indices) if (a < b) assertTrue(hueDistance(hues[a], hues[b]) >= 42f, "hues $hues")
     }
 
     @Test
