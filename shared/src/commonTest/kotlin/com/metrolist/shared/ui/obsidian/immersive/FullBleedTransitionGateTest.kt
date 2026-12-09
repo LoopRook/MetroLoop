@@ -108,8 +108,7 @@ class FullBleedTransitionGateTest {
     }
 
     private data class Setup(
-        val master: Boolean = true,
-        val transition: SongTransitionStyle = SongTransitionStyle.AUTO,
+        val transition: SongTransitionStyle = SongTransitionStyle.SKETCH_WAVE,
         val motion: Boolean = true,
         val fullscreenStyle: Boolean = true,
         val animatedCoversOn: Boolean = true,
@@ -119,7 +118,7 @@ class FullBleedTransitionGateTest {
     private fun swipeModeFor(setup: Setup): SwipeArtworkMode {
         val style =
             resolveObsidianStyle(
-                ObsidianPrefs(master = setup.master, transition = setup.transition),
+                ObsidianPrefs(transition = setup.transition),
                 motionEnabled = setup.motion,
                 caps = ObsidianCaps(),
             )
@@ -162,14 +161,13 @@ class FullBleedTransitionGateTest {
 
     @Test
     fun metrolistStyleAndMotionOffKeepTheSlideInFullscreen() {
-        assertEquals(SwipeArtworkMode.SLIDE, swipeModeFor(Setup(master = false)))
         assertEquals(SwipeArtworkMode.SLIDE, swipeModeFor(Setup(motion = false)))
         assertEquals(SwipeArtworkMode.SLIDE, swipeModeFor(Setup(transition = SongTransitionStyle.METROLIST)))
     }
 
     @Test
     fun classicInFullscreenAlsoReplacesTheSlide() {
-        assertEquals(SwipeArtworkMode.TRANSITION, swipeModeFor(Setup(master = false, transition = SongTransitionStyle.CLASSIC)))
+        assertEquals(SwipeArtworkMode.TRANSITION, swipeModeFor(Setup(transition = SongTransitionStyle.CLASSIC)))
         assertEquals(SwipeArtworkMode.TRANSITION, swipeModeFor(Setup(fullscreenStyle = false)))
     }
 

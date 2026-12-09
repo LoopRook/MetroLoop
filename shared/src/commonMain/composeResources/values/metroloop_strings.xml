@@ -3,8 +3,13 @@
     <!-- MetroLoop strings: use via shared Res.string only; androidApp's R.string generator (androidApp/build.gradle.kts) does not read this file. -->
     <!-- The style name lives here; user-facing labels reference it so a future rename is a one-line edit. -->
     <string name="metroloop_style_name">MetroLoop style</string>
-    <string name="metroloop_obsidian_style">%1$s</string>
-    <string name="metroloop_obsidian_style_desc">Turn on the player look and motion. Options set to Auto follow this switch.</string>
+    <string name="metroloop_player_style">Player preset</string>
+    <string name="metroloop_player_style_desc">Pick a preset to set the layout, background, motion and progress bar options below. Each option can still be changed on its own.</string>
+    <string name="metroloop_group_layout">Layout</string>
+    <string name="metroloop_group_background">Background</string>
+    <string name="metroloop_group_motion">Motion</string>
+    <string name="metroloop_group_progress_bar">Progress bar</string>
+    <string name="metroloop_group_between_songs">Between songs</string>
     <string name="metroloop_player_layout">Player layout</string>
     <string name="metroloop_song_transition">Song change transition</string>
     <string name="metroloop_progress_bar">Progress bar style</string>
@@ -13,13 +18,16 @@
     <string name="metroloop_text_blur_in">Text blur-in</string>
     <string name="metroloop_live_background">Live Background</string>
     <string name="metroloop_immersive_artwork">Immersive artwork</string>
-    <string name="metroloop_option_auto">Auto</string>
+    <string name="metroloop_between_songs">Between songs</string>
+    <string name="metroloop_between_songs_desc">Crossfade length and gapless playback are in %1$s.</string>
+    <string name="metroloop_controlled_by">Controlled by %1$s player</string>
     <string name="metroloop_option_metrolist">Metrolist</string>
     <string name="metroloop_option_obsidian">%1$s</string>
+    <string name="metroloop_option_custom">Custom</string>
     <string name="metroloop_option_classic">Classic</string>
     <string name="metroloop_option_sketch_wave">Sketch Wave</string>
     <string name="metroloop_option_obsidian_squiggly">Squiggly</string>
     <string name="metroloop_option_obsidian_linear">Linear glow</string>
-    <string name="metroloop_option_on">On</string>
     <string name="metroloop_option_off">Off</string>
+    <string name="metroloop_option_crossfade">Crossfade</string>
 </resources>

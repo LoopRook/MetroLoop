@@ -1,0 +1,230 @@
+/*
+ * MetroLoop (Metrolist fork), GPL-3.0.
+ * The MetroLoop style options as one explicit value set: presets, Custom detection, the one-time migration of the
+ * old Auto values, the list of Metrolist rows the options override, and the "Between songs" mapping.
+ * Pure logic, no UI. Effect design after Obsidian Music v3.5.1 by Varun (github.com/Varun7009); re-implemented.
+ */
+
+package com.metrolist.shared.settings
+
+import com.metrolist.shared.constants.MetroLoopImmersiveArtworkKey
+import com.metrolist.shared.constants.MetroLoopLiveBackgroundKey
+import com.metrolist.shared.constants.MetroLoopPlayerLayoutKey
+import com.metrolist.shared.constants.MetroLoopPlayerMorphKey
+import com.metrolist.shared.constants.MetroLoopPressSquishKey
+import com.metrolist.shared.constants.MetroLoopProgressBarKey
+import com.metrolist.shared.constants.MetroLoopSongTransitionKey
+import com.metrolist.shared.constants.MetroLoopTextBlurInKey
+
+/** Every style option with one explicit value; there is no Auto. */
+data class MetroLoopStyleOptions(
+    val layout: ObsidianPlayerLayout,
+    val immersiveArtwork: Boolean,
+    val liveBackground: Boolean,
+    val transition: SongTransitionStyle,
+    val morph: Boolean,
+    val pressSquish: Boolean,
+    val textBlurIn: Boolean,
+    val progress: ProgressBarStyle,
+) {
+    /** The ordinals as stored, keyed by preference key. */
+    internal fun toStoredOrdinals(): Map<String, Int> =
+        mapOf(
+            MetroLoopPlayerLayoutKey to layout.ordinal,
+            MetroLoopImmersiveArtworkKey to immersiveArtwork.toToggle().ordinal,
+            MetroLoopLiveBackgroundKey to liveBackground.toToggle().ordinal,
+            MetroLoopSongTransitionKey to transition.ordinal,
+            MetroLoopPlayerMorphKey to morph.toToggle().ordinal,
+            MetroLoopPressSquishKey to pressSquish.toToggle().ordinal,
+            MetroLoopTextBlurInKey to textBlurIn.toToggle().ordinal,
+            MetroLoopProgressBarKey to progress.ordinal,
+        )
+}
+
+private fun Boolean.toToggle() = if (this) ObsidianToggle.ON else ObsidianToggle.OFF
+
+enum class PlayerStylePreset { METROLIST, METROLOOP, CUSTOM }
+
+object MetroLoopPresets {
+    /** Everything Metrolist's own: no MetroLoop layout, motion or progress bar. */
+    val Metrolist =
+        MetroLoopStyleOptions(
+            layout = ObsidianPlayerLayout.METROLIST,
+            immersiveArtwork = false,
+            liveBackground = false,
+            transition = SongTransitionStyle.METROLIST,
+            morph = false,
+            pressSquish = false,
+            textBlurIn = false,
+            progress = ProgressBarStyle.METROLIST,
+        )
+
+    /** What the old master switch turned on (every option on Auto, master on). */
+    val MetroLoop =
+        MetroLoopStyleOptions(
+            layout = ObsidianPlayerLayout.OBSIDIAN,
+            immersiveArtwork = true,
+            liveBackground = true,
+            transition = SongTransitionStyle.SKETCH_WAVE,
+            morph = true,
+            pressSquish = true,
+            textBlurIn = true,
+            progress = ProgressBarStyle.OBSIDIAN_LINEAR,
+        )
+
+    /** The values a choosable preset writes. CUSTOM has none: it is only ever detected. */
+    fun optionsFor(preset: PlayerStylePreset): MetroLoopStyleOptions? =
+        when (preset) {
+            PlayerStylePreset.METROLIST -> Metrolist
+            PlayerStylePreset.METROLOOP -> MetroLoop
+            PlayerStylePreset.CUSTOM -> null
+        }
+
+    fun detect(options: MetroLoopStyleOptions): PlayerStylePreset =
+        when (options) {
+            Metrolist -> PlayerStylePreset.METROLIST
+            MetroLoop -> PlayerStylePreset.METROLOOP
+            else -> PlayerStylePreset.CUSTOM
+        }
+}
+
+// Readers treat a stray Auto (a stored value nothing migrated) as the Metrolist value.
+private fun ObsidianPlayerLayout.explicit() = if (this == ObsidianPlayerLayout.AUTO) ObsidianPlayerLayout.METROLIST else this
+
+private fun SongTransitionStyle.explicit() = if (this == SongTransitionStyle.AUTO) SongTransitionStyle.METROLIST else this
+
+private fun ProgressBarStyle.explicit() = if (this == ProgressBarStyle.AUTO) ProgressBarStyle.METROLIST else this
+
+fun Settings.metroLoopStyleOptions(): MetroLoopStyleOptions =
+    MetroLoopStyleOptions(
+        layout = metroLoopPlayerLayout.explicit(),
+        immersiveArtwork = metroLoopImmersiveArtwork == ObsidianToggle.ON,
+        liveBackground = metroLoopLiveBackground == ObsidianToggle.ON,
+        transition = metroLoopSongTransition.explicit(),
+        morph = metroLoopPlayerMorph == ObsidianToggle.ON,
+        pressSquish = metroLoopPressSquish == ObsidianToggle.ON,
+        textBlurIn = metroLoopTextBlurIn == ObsidianToggle.ON,
+        progress = metroLoopProgressBar.explicit(),
+    )
+
+/** Writes every option, so no option is left on a hidden value. */
+fun Settings.applyMetroLoopStyle(options: MetroLoopStyleOptions) {
+    metroLoopPlayerLayout = options.layout
+    metroLoopImmersiveArtwork = options.immersiveArtwork.toToggle()
+    metroLoopLiveBackground = options.liveBackground.toToggle()
+    metroLoopSongTransition = options.transition
+    metroLoopPlayerMorph = options.morph.toToggle()
+    metroLoopPressSquish = options.pressSquish.toToggle()
+    metroLoopTextBlurIn = options.textBlurIn.toToggle()
+    metroLoopProgressBar = options.progress
+}
+
+// ---- Migration of the old Auto values -------------------------------------------------------------------------------
+
+/** Every stored style option is an enum ordinal and Auto is ordinal 0 in all four enums (never reorder them). */
+internal const val LEGACY_AUTO_ORDINAL = 0
+
+internal val METROLOOP_STYLE_KEYS: List<String> =
+    MetroLoopPresets.Metrolist
+        .toStoredOrdinals()
+        .keys
+        .toList()
+
+/**
+ * The values to write so no option is left on Auto. A missing key counts as Auto, because Auto was the default.
+ * Auto took the MetroLoop value with the old master on and the Metrolist value otherwise; explicit values are kept.
+ */
+internal fun migratedMetroLoopStyleValues(
+    master: Boolean,
+    stored: Map<String, Int?>,
+    missingIsAuto: Boolean = true,
+): Map<String, Int> {
+    val autoValues = (if (master) MetroLoopPresets.MetroLoop else MetroLoopPresets.Metrolist).toStoredOrdinals()
+    return autoValues.filter { (key, _) -> stored[key].let { (it == null && missingIsAuto) || it == LEGACY_AUTO_ORDINAL } }
+}
+
+// ---- Between songs --------------------------------------------------------------------------------------------------
+
+/**
+ * What plays between two songs. OFF and CROSSFADE are Metrolist's own `crossfadeEnabled`, so Metrolist's crossfade toggle and
+ * this choice are one key and cannot disagree. Length and gapless stay on the Player and audio page.
+ *
+ * EXTENSION POINT (Automix): add `AUTOMIX` here. The compiler then fails in two places: [BetweenSongs.crossfadeEnabled] below
+ * and the label `when` in ObsidianSettingsRegistration.kt. A third step is manual and does not fail the build: read Automix's own
+ * setting key in [betweenSongsOf] and write it in the `metroLoopBetweenSongs` setter. Do not add the key before that branch lands.
+ * At that point Metrolist's crossfade toggle is really overridden by Automix, so add a CROSSFADE row to [MetroLoopOverriddenRow]
+ * and lock it only while Automix is chosen.
+ */
+enum class BetweenSongs { OFF, CROSSFADE }
+
+fun betweenSongsOf(crossfadeEnabled: Boolean): BetweenSongs = if (crossfadeEnabled) BetweenSongs.CROSSFADE else BetweenSongs.OFF
+
+internal fun BetweenSongs.crossfadeEnabled(): Boolean =
+    when (this) {
+        BetweenSongs.OFF -> false
+        BetweenSongs.CROSSFADE -> true
+    }
+
+var Settings.metroLoopBetweenSongs: BetweenSongs
+    get() = betweenSongsOf(crossfadeEnabled)
+    set(value) {
+        crossfadeEnabled = value.crossfadeEnabled()
+    }
+
+// ---- Metrolist rows the options override ----------------------------------------------------------------------------
+
+/** Metrolist settings rows that a MetroLoop option overrides at runtime. See [isOverriddenByMetroLoop]. */
+enum class MetroLoopOverriddenRow {
+    PLAYER_THUMBNAIL_STYLE,
+    PLAYER_BACKGROUND_STYLE,
+    IMMERSIVE_PLAYER,
+    SLIDER_STYLE,
+    SLIDER_THICKNESS,
+    PLAYER_TYPE,
+    PLAYER_ACTIONS_AT_BOTTOM,
+    ROUNDED_PLAY_BUTTON,
+}
+
+/**
+ * The device the settings are shown on, as far as the player's MetroLoop layout cares. The MetroLoop layout and Immersive are
+ * portrait phone only (`obsidianPhone && !isLandscape` in PlayerScreen.kt), so elsewhere the Metrolist rows still take effect.
+ * [phone] is the player's own gate: smallest width under 600 dp and not a TV.
+ */
+data class MetroLoopDevice(
+    val phone: Boolean,
+    val portrait: Boolean,
+) {
+    companion object {
+        val PhonePortrait = MetroLoopDevice(phone = true, portrait = true)
+    }
+}
+
+/**
+ * True when the MetroLoop value wins over the Metrolist row at runtime, so the row is shown disabled.
+ * [sectionAvailable] is false where the MetroLoop options are not shown (desktop): nothing can be unlocked there.
+ * [device] keeps the rows that depend on the portrait-phone layout editable on tablets, TVs and in landscape.
+ *
+ * The conditions mirror the player code. Immersive artwork only applies with the MetroLoop layout, because it needs the
+ * MetroLoop phone layout (see `immersiveCapable` in PlayerScreen.kt).
+ */
+fun isOverriddenByMetroLoop(
+    row: MetroLoopOverriddenRow,
+    options: MetroLoopStyleOptions,
+    sectionAvailable: Boolean = true,
+    device: MetroLoopDevice = MetroLoopDevice.PhonePortrait,
+): Boolean {
+    if (!sectionAvailable) return false
+    val layout = options.layout == ObsidianPlayerLayout.OBSIDIAN && device.phone && device.portrait
+    val immersive = layout && options.immersiveArtwork
+    val ownProgressBar = options.progress != ProgressBarStyle.METROLIST
+    return when (row) {
+        MetroLoopOverriddenRow.PLAYER_THUMBNAIL_STYLE -> immersive
+        MetroLoopOverriddenRow.PLAYER_BACKGROUND_STYLE -> options.liveBackground || immersive
+        MetroLoopOverriddenRow.IMMERSIVE_PLAYER -> immersive
+        MetroLoopOverriddenRow.SLIDER_STYLE -> ownProgressBar
+        MetroLoopOverriddenRow.SLIDER_THICKNESS -> ownProgressBar
+        MetroLoopOverriddenRow.PLAYER_TYPE -> layout
+        MetroLoopOverriddenRow.PLAYER_ACTIONS_AT_BOTTOM -> layout
+        MetroLoopOverriddenRow.ROUNDED_PLAY_BUTTON -> layout
+    }
+}

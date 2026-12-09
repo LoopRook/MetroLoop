@@ -8,6 +8,13 @@ internal fun List<SettingsGroupRegistration>.prioritized(page: SettingsPageId): 
             SettingsPageId.APPEARANCE -> {
                 listOf(
                     "theme",
+                    // MetroLoop: the style preset and its option groups, together, near the top.
+                    "metroloopStyle",
+                    "metroloopLayout",
+                    "metroloopBackground",
+                    "metroloopMotion",
+                    "metroloopProgressBar",
+                    "metroloopBetweenSongs",
                     "playerAppearance",
                     "tabs",
                     "desktopLayouts",
