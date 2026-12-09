@@ -9,8 +9,8 @@
  *
  * Extras: `doc` (a document id under the configured download folder), `uri` (any content: or file: URI), or `url`
  * (an http(s) stream; add `--el size <bytes>`); `id` (cache key, default "debug"); `dur` (seconds, default 0);
- * `repeat` (default 1); `list` (a document id; logs its children). It ignores the Automix setting, never reads or
- * writes the analysis cache, and logs on tag MetroLoopAutomix.
+ * `repeat` (default 1); `list` (a document id; logs its children); `setting` (a boolean that sets the Automix switch).
+ * An analysis ignores the Automix setting, never reads or writes the analysis cache, and logs on tag MetroLoopAutomix.
  */
 
 package com.metrolist.android.playback.automix
@@ -39,6 +39,12 @@ class AutomixDebugReceiver : BroadcastReceiver() {
         val scheduler = GlobalContext.get().get<AutomixAnalysisScheduler>()
         scope.launch {
             runCatching {
+                if (intent.hasExtra("setting")) {
+                    // Flips only the Automix key (`--ez setting true|false`); logs the new value.
+                    Settings.shared.metroLoopAutomix = intent.getBooleanExtra("setting", false)
+                    Timber.tag(AutomixAnalysisScheduler.TAG).i("automix setting = %s", Settings.shared.metroLoopAutomix)
+                    return@launch
+                }
                 intent.getStringExtra("list")?.let { return@launch list(app, it) }
                 val id = intent.getStringExtra("id") ?: "debug"
                 val url =
@@ -57,7 +63,7 @@ class AutomixDebugReceiver : BroadcastReceiver() {
                     )
                 val durationMs = intent.getIntExtra("dur", 0) * 1000L
                 repeat(intent.getIntExtra("repeat", 1)) { run ->
-                    val outcome = scheduler.analyzeResource(id, resource, durationMs, "DEBUG#${run + 1}", useCache = false)
+                    val outcome = scheduler.analyzeResource(id, resource, durationMs, "DEBUG#${run + 1}", useCache = false, respectSetting = false)
                     if (outcome !is AnalysisOutcome.Done) Timber.tag(AutomixAnalysisScheduler.TAG).w("debug analysis: %s", outcome)
                 }
             }.onFailure { Timber.tag(AutomixAnalysisScheduler.TAG).w(it, "debug analysis failed") }

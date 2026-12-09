@@ -254,7 +254,7 @@ class AutomixAnalysisScheduler(
     }
 
     /**
-     * Decodes and analyses [resource], stores the result (when [useCache]) and logs the timing. The outcome is
+     * Decodes and analyses [resource], stores the result (when [useCache]) and logs the timing. With [respectSetting] false the Automix switch is not consulted (debug hook). The outcome is
      * [AnalysisOutcome.Unsupported] for a kind that cannot be analysed (SABR, HLS/DASH, muxed video) and
      * [AnalysisOutcome.Metered] for a stream on a metered network. Throws on decode failure; cancellation closes
      * the data source so a blocked network read ends promptly.
@@ -265,6 +265,7 @@ class AutomixAnalysisScheduler(
         durationMs: Long,
         label: String,
         useCache: Boolean = true,
+        respectSetting: Boolean = true,
     ): AnalysisOutcome {
         val input = openInput(resource) ?: return AnalysisOutcome.Unsupported
         Timber.tag(TAG).d("start id=%s kind=%s src=%s", trackId, label, input.kind)
@@ -287,7 +288,7 @@ class AutomixAnalysisScheduler(
                         }
                     }
                 try {
-                    withContext(dispatcher) { decodeAndAnalyze(trackId, input, durationMs) }
+                    withContext(dispatcher) { decodeAndAnalyze(trackId, input, durationMs, respectSetting) }
                 } finally {
                     finished = true
                     watcher.cancel()
@@ -338,6 +339,7 @@ class AutomixAnalysisScheduler(
         trackId: String,
         input: Input,
         durationMs: Long,
+        respectSetting: Boolean,
     ): Decoded {
         val cpuStart = Debug.threadCpuTimeNanos()
         val wallStart = System.nanoTime()
@@ -352,7 +354,7 @@ class AutomixAnalysisScheduler(
         val openMs = (openedAt - wallStart) / NANOS_PER_MS
         Timber.tag(TAG).d("opened id=%s src=%s fmt=%s rate=%dHz openMs=%d", trackId, input.kind, source.mime, source.sampleRate, openMs)
         try {
-            val analysis = analyzer.analyze(trackId, GateSource(source) { isEnabled() }, durationMs)
+            val analysis = analyzer.analyze(trackId, GateSource(source) { !respectSetting || isEnabled() }, durationMs)
             val wallNanos = System.nanoTime() - wallStart
             val decodeNanos = source.decodeNanos
             val setupNanos = (openedAt - wallStart) - source.primeNanos
