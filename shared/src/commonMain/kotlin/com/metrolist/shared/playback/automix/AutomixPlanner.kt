@@ -41,6 +41,12 @@ data class PlannerSettings(
      * traits exist yet. On: mixes use the FILTER shapes (0.8 / 1.6) and may run to 12 s. Timed fades never use the shapes.
      */
     val advanced: Boolean = false,
+    /**
+     * Phase B "Match tempo". Off (the default) leaves every plan exactly as phase A makes it. On, an analysed mix of a pair with
+     * trusted beat grids is put on beats, gets an incoming rate of 1.0 to 1.1 and may become a long blend; any other pair
+     * keeps its phase A plan.
+     */
+    val matchTempo: Boolean = false,
 )
 
 /** Queue facts the caller already knows. */
@@ -189,7 +195,9 @@ object AutomixPlanner {
                 GridTrust.BEATS -> beatOnlyMix(current.id, duration, position, nextDuration, out, inc, settings, beatsPerBar(out))
                 GridTrust.BARS -> smartMix(current.id, duration, position, nextDuration, out, inc, settings)
             }
-        return mix ?: rescueMix(current.id, duration, position, nextDuration, "invalid-window")
+        if (mix == null) return rescueMix(current.id, duration, position, nextDuration, "invalid-window")
+        // MetroLoop phase B: with Match tempo off this line does nothing, so the plan above is phase A's, untouched.
+        return if (settings.matchTempo) MatchedMixPlanner.apply(mix, out, inc, duration, nextDuration, position) else mix
     }
 
     private fun isLive(
@@ -886,7 +894,7 @@ object AutomixPlanner {
     /**
      * The analysis if it can be believed at all, else null (which the planner treats as "no analysis"): it belongs to this
      * track, was made from the same audio length (the cache's 5 s rule), and has a measured content end (0 means unknown).
-     * The analysis core is adding a `complete` flag; an incomplete analysis must return null here too.
+     * An incomplete analysis (`complete == false`, or a decode that ended well before the end) returns null here too.
      */
     private fun knownAnalysis(
         analysis: TrackAnalysis?,
@@ -894,6 +902,8 @@ object AutomixPlanner {
         durationMs: Long,
     ): TrackAnalysis? {
         if (analysis == null || analysis.contentEndMs <= 0) return null
+        // An analysis that is incomplete (nothing decoded, or cut short) is no analysis; the engine filters these too.
+        if (!analysis.complete || analysis.isTruncated()) return null
         if (trackId.isNotBlank() && analysis.trackId != trackId) return null
         val sameLength =
             analysis.durationMs <= 0L || durationMs <= 0L || abs(analysis.durationMs - durationMs) <= C.MAX_DURATION_MISMATCH_MS

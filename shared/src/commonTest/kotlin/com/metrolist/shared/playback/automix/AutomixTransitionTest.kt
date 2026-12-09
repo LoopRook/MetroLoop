@@ -531,4 +531,58 @@ class AutomixTransitionTest {
         assertFalse(AutomixTransitions.nextIsPreloadable(currentIndex = 9, nextIndex = 0))
         assertFalse(AutomixTransitions.nextIsPreloadable(currentIndex = 9, nextIndex = null))
     }
+    // ---- Phase B follow-ups: missed windows under coarse polling, the poll lead, the late fade, repeat-one -------------------------
+
+    @Test
+    fun aWindowThatPassedWithoutAMixIsMissedButAScrubToTheEndIsNot() {
+        val timing = assertNotNull(analysedPlan().toMixTiming())
+        assertFalse(AutomixTransitions.windowMissed(timing, timing.startMs + 1, 240_000L), "inside the window")
+        assertFalse(AutomixTransitions.windowMissed(timing, timing.endMs - 1, 240_000L), "just before the end of the window")
+        assertTrue(AutomixTransitions.windowMissed(timing, timing.endMs + 2_000L, 300_000L), "5 s polling stepped over it")
+        assertFalse(AutomixTransitions.windowMissed(timing, 299_999L, 300_000L), "the track is ending anyway")
+    }
+
+    @Test
+    fun theFinePollLeadReachesBackToTheWindowStart() {
+        // The planner's window can open far earlier than 20 s before the end (a long blend, a late outgoing outro).
+        assertEquals(AutomixTransitions.FINE_POLL_LEAD_MS, AutomixTransitions.pollLeadMs(240_000, null))
+        assertEquals(AutomixTransitions.FINE_POLL_LEAD_MS, AutomixTransitions.pollLeadMs(240_000, 235_000))
+        assertEquals(30_000L + AutomixTransitions.POLL_LEAD_MARGIN_MS, AutomixTransitions.pollLeadMs(240_000, 210_000))
+        assertEquals(AutomixTransitions.MAX_POLL_LEAD_MS, AutomixTransitions.pollLeadMs(600_000, 1_000))
+    }
+
+    @Test
+    fun theLeadIsMeasuredFromTheEndOfTheFileNotTheWindowEnd() {
+        // A window that ends 8 s before the file ends still has to be polled finely from its start.
+        val timing =
+            assertNotNull(
+                plan(
+                    currentAnalysis = analysis("a", 240_000).copy(contentEndMs = 220_000),
+                    nextAnalysis = analysis("b", 240_000),
+                ).toMixTiming(),
+            )
+        val lead = AutomixTransitions.pollLeadMs(240_000L, timing.startMs)
+        assertTrue(lead >= 240_000L - timing.startMs, "lead $lead start ${timing.startMs}")
+    }
+
+    @Test
+    fun aLateFadeNeverRunsPastTheEndOfTheOutgoingTrack() {
+        val timing = assertNotNull(analysedPlan().toMixTiming())
+        val trackEnd = timing.endMs + 400L
+        val late = timing.fadeWindowFrom(timing.endMs + 100L, trackEnd)
+        assertEquals(timing.endMs + 100L, late.startMs)
+        assertTrue(late.endMs <= trackEnd, "end ${late.endMs} track end $trackEnd")
+        assertTrue(late.lengthMs >= MixTiming.MIN_LATE_FLOOR_MS, "span ${late.lengthMs}")
+        // With room left the ordinary late ramp is kept.
+        assertEquals(MixTiming.MIN_LATE_FADE_MS, timing.fadeWindowFrom(timing.endMs + 100L, timing.endMs + 60_000L).lengthMs)
+    }
+
+    @Test
+    fun repeatOneNamesItsReasonEvenWhenThereIsNoNextSong() {
+        assertEquals(
+            AutomixDecision.NoMix(AutomixPlanner.REASON_REPEAT_ONE),
+            decide(plan(next = null), repeatOne = true, nextId = null),
+        )
+        assertEquals(AutomixDecision.NoMix("no-next-track"), decide(plan(next = null), repeatOne = false, nextId = null))
+    }
 }

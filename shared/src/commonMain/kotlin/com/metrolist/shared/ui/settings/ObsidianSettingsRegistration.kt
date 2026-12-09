@@ -25,6 +25,7 @@ import com.metrolist.shared.settings.SongTransitionStyle
 import com.metrolist.shared.settings.applyMetroLoopStyle
 import com.metrolist.shared.settings.isOverriddenByMetroLoop
 import com.metrolist.shared.settings.metroLoopBetweenSongs
+import com.metrolist.shared.settings.metroLoopShowsMatchTempo
 import com.metrolist.shared.settings.metroLoopStyleOptions
 import com.metrolist.shared.settings.setMetroLoopCrossfadeSwitch
 import com.metrolist.shared.ui.LocalIsTv
@@ -164,6 +165,18 @@ internal fun SettingsGroupRegistryBuilder.metroLoopBetweenSongsRow(
     ) {
         settings.metroLoopBetweenSongs = BetweenSongs.valueOf(it)
         host.onSettingChanged(SettingsChangeEffect.AUDIO, null)
+    }
+    // MetroLoop: Automix phase B. Only under the Automix choice (and this branch is Android only).
+    if (metroLoopShowsMatchTempo(androidPlatform = true, mode = selected)) {
+        switch(
+            id = "metroloopMatchTempo",
+            title = stringResource(Res.string.metroloop_match_tempo),
+            description = stringResource(Res.string.metroloop_match_tempo_desc),
+            checked = settings.metroLoopMatchTempo,
+        ) {
+            settings.metroLoopMatchTempo = it
+            host.onSettingChanged(SettingsChangeEffect.AUDIO, null)
+        }
     }
 }
 

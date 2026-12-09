@@ -160,6 +160,7 @@ import com.metrolist.shared.constants.MatugenThemeKey
 import com.metrolist.shared.constants.MetroLoopAutomixKey // MetroLoop: Automix key
 import com.metrolist.shared.constants.MetroLoopImmersiveArtworkKey // MetroLoop: Obsidian style key
 import com.metrolist.shared.constants.MetroLoopLiveBackgroundKey // MetroLoop: Obsidian style key
+import com.metrolist.shared.constants.MetroLoopMatchTempoKey // MetroLoop: Automix phase B key
 import com.metrolist.shared.constants.MetroLoopObsidianMasterKey // MetroLoop: Obsidian style key
 import com.metrolist.shared.constants.MetroLoopPlayerLayoutKey // MetroLoop: Obsidian style key
 import com.metrolist.shared.constants.MetroLoopPlayerMorphKey // MetroLoop: Obsidian style key
@@ -1076,6 +1077,9 @@ class Settings(
 
     // MetroLoop: Automix (track analysis for smart transitions), off by default
     var metroLoopAutomix by preference(MetroLoopAutomixKey, false)
+
+    // MetroLoop: Automix phase B, "Match tempo": speeds the incoming song up to the outgoing tempo. Off by default.
+    var metroLoopMatchTempo by preference(MetroLoopMatchTempoKey, false)
 
     // Read these non-reactive payloads on demand to avoid retaining a second copy in Compose state.
     private fun blobPreference(key: String): ReadWriteProperty<Settings, String> {

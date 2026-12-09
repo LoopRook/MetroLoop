@@ -33,6 +33,15 @@ A7 adds more hooks in this file (find them with `git grep -n "MetroLoop: Automix
 | `startAndroidCrossfade(mix)` | The optional `mix` replaces the fade window, the incoming cue and the gains; with `mix == null` it is the old crossfade. A late start fades over `MixTiming.fadeWindowFrom` (never shorter than 1.5 s). |
 | `applyAutomixHold(sleepTimer)` | Parks the incoming track only for a live Mix decision; with stop-after-song it drops the preload. |
 
+Phase B (tempo matching, `// MetroLoop: Automix phase B`). Everything here is behind `MixTiming.isMatched`, which is only true when the Match tempo option is on and the pair is beat matched; with the option off none of it runs:
+
+| Hook | Purpose |
+|---|---|
+| Replan inputs and `replanAutomix` | `Settings.metroLoopMatchesTempo` is an input of the replan and is passed to `AutomixTransitions.plan(matchTempo = …)`. The two analyses of a matched plan are kept (`automixGrids`) for the phase lock. The plan also publishes the fine-poll lead (`player.setAutomixPollLead`). With repeat-one the planner gets the current song as the next one, so its repeat-one reason is the one logged. |
+| `maybeStartAutomixMix` | A window that passed without a mix (a 5 s background poll stepped over it) bumps `automixSeekEpoch` once per window, so the plan is made again from the real position. |
+| `startAndroidCrossfade(mix)` | For a matched mix: sets the incoming rate (`setNextPlaybackRate`), parks the incoming track at a pre-rolled cue (`BeatPhase.preRolledCueMs`, from the measured start latency `startLatency`), runs the phase lock in the frame loop (`MatchRun.step`, logs `phase err=…` under the `Automix` tag), and after the swap eases the rate back to 1.0 by 0.005 every 100 ms (`easeRateBack`, cancelled by `cancelAndroidCrossfade`). `maxGainStep` is only measured while no skip ramp runs. |
+| `fadeWindowFrom(position, trackEndMs)` | A late fade is capped to the end of the outgoing track (at least 300 ms), so it never runs past `transitionEndMs` into the next song's start. |
+
 Merge notes (upstream sync 2026-12-09, PR #1):
 
 - Upstream's skip-during-crossfade (`crossfadeSkip`, `finishCrossfadeForSkip`, `player.skipDuringCrossfade`) is shared with Automix: the skip ramp raises `progress`, and the gains then come from the plan's curve when `mix != null`. The two edits sit next to each other in the frame loop (`crossfadeSkip?.let { … }` is upstream's, the `mix?.gainsAt(progress) ?: playbackCrossfadeGains(progress)` line is ours). If upstream changes how `progress` feeds the gains, keep the `mix` ternary.
@@ -46,6 +55,15 @@ Merge notes (upstream sync 2026-12-09, PR #1):
 | `holdNextPlaybackAtStart(positionMs)`, `releaseNextPlaybackHold` | Parks the preloaded next player at a position (the cue) before it starts; nothing called the old no-argument version. |
 | `metroLoopMixesBetweenSongs` in the offload check, the preference snapshot and the next-track preload test | Automix counts as crossfade here: no audio offload, and the next track is preloaded as a second player. |
 | Progress poll `Triple(...)` and `crossfadeDurationMs` | Fine position polling starts 20 s before the end when Automix is on. Upstream's `urgentBackgroundCheck` argument sits next to it; both stay. |
+
+Phase B adds to this file (all `// MetroLoop: Automix phase B`):
+
+| Hook | Purpose |
+|---|---|
+| `primaryRateFactor` / `primaryRatePlayer`, `nextRateFactor` / `nextRatePlayer`, `primaryFactor()`, `nextFactor()`, `scaled(...)` | A rate factor (1.0 to 1.1) for the incoming (next) and the playing (primary) player. It is bound to the player instance it was set for, so a stale factor never leaks onto a replaced player. It multiplies the user's own speed and goes through the same tempo/pitch-lock path (Sonic), so pitch is unchanged. |
+| `setNextPlaybackRate`, `setPrimaryPlaybackRate` | The interface calls the engine uses. `applyTempoPitch`, `setPlaybackSpeed` and `setPlaybackPitch` multiply the factor in, so a speed change in the middle of a mix keeps both. |
+| `swapToPreloaded` | The next player's factor moves to the primary at the swap (`carriedRate`), so the incoming track keeps its speed until the ease-back lowers it. |
+| `automixPollLeadMs`, `setAutomixPollLead` | The fine-poll lead is the plan's (window start to file end, 20 s to 120 s) instead of a fixed 20 s; used in the progress poll `Triple(...)` only with Automix on. |
 
 Merge note: upstream's native repeat-one (`setRepeatOne`, `repeatLoopCount`) needs no hook: Automix never mixes on repeat-one (the planner decision is NoMix) and the repeat-one queue schedules no preload.
 
@@ -88,6 +106,7 @@ Merge note: upstream's native repeat-one (`setRepeatOne`, `repeatLoopCount`) nee
 | Lines | Purpose |
 |---|---|
 | 160–168 | Imports of the nine MetroLoop preference keys. |
+| 163, 1082 | Automix phase B: the `MetroLoopMatchTempoKey` import and `var metroLoopMatchTempo by preference(MetroLoopMatchTempoKey, false)`. |
 | 1054 | One block of nine `by preference(...)` properties: master switch, layout, song transition, progress bar, morph, squish, blur-in, Live Background, Immersive. Master defaults off, the rest `AUTO`. |
 
 ### `shared/src/commonMain/kotlin/com/metrolist/shared/ui/components/BottomSheet.kt` (Obsidian morph, sheetOverlay)
@@ -200,6 +219,8 @@ Merge notes:
 | 259 | One call, `metroLoopBetweenSongsRow(settings, host)`, in place of Metrolist's `crossfadeEnabled` switch (that switch block is deleted here; the function re-emits it unchanged on desktop and iOS). |
 | 273–275 | Crossfade length: disabled under Automix, with the note "Automix picks the length of each transition." (Automix's planner never reads `crossfadeDuration`). |
 | 285 | Gapless (same album): enabled for crossfade or Automix. |
+
+Phase B: `metroLoopBetweenSongsRow` (in `ObsidianSettingsRegistration.kt`) adds a "Match tempo" switch (`metroloopMatchTempo`) right under the choice, only on Android and only while Automix is the selected choice (`metroLoopShowsMatchTempo`). It is off by default and sits in the Between songs group, so `PlaybackSettingsRegistration.kt` needs no change.
 
 Merge notes: the function and the choice are in `ObsidianSettingsRegistration.kt`; the row keeps the id `crossfadeEnabled`. If upstream changes the switch's text or behaviour, copy the change into the non-Android branch of `metroLoopBetweenSongsRow`. The Between songs choice used to sit in Appearance > MetroLoop style; that group, its order entry and its string are gone.
 

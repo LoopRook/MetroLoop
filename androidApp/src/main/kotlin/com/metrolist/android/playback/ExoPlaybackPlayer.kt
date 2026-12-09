@@ -15,6 +15,9 @@ import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.TextureView
+import androidx.compose.runtime.getValue // MetroLoop: Automix
+import androidx.compose.runtime.mutableLongStateOf // MetroLoop: Automix
+import androidx.compose.runtime.setValue // MetroLoop: Automix
 import androidx.compose.runtime.snapshotFlow
 import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
@@ -146,6 +149,7 @@ private const val SWITCH_READY_BUFFER_MS = 500L
 private const val SWITCH_RETARGET_THRESHOLD_MS = 100L
 private const val MAX_SWITCH_RETARGETS = 3
 private const val STATE_UPDATE_INTERVAL_MS = 100L
+private const val MAX_MATCH_RATE = 1.1f // MetroLoop: Automix phase B, the incoming track never runs more than 10% fast
 
 internal fun queuePlaybackSongToRetry(
     selectedSong: SongItem?,
@@ -648,6 +652,7 @@ class ExoPlaybackPlayer(
     private var nextStarted = false
     private var nextHeldAtStart = false
     private var nextHeldPositionMs = 0L // MetroLoop: Automix, where the held next player is parked
+    private var automixPollLeadMs by mutableLongStateOf(AutomixTransitions.FINE_POLL_LEAD_MS) // MetroLoop: Automix, fine-poll lead
     private var nextFailed = false
     private var nextPlaybackReporter: YouTubePlaybackReporter? = null
     private var nextPlayerListener: Player.Listener? = null
@@ -1057,7 +1062,7 @@ class ExoPlaybackPlayer(
                         Triple(
                             Settings.shared.metroLoopMixesBetweenSongs,
                             Settings.shared.crossfadeDuration,
-                            Settings.shared.metroLoopAutomix,
+                            if (Settings.shared.metroLoopAutomix) automixPollLeadMs else 0L,
                         )
                     },
                 ) { playback, crossfade ->
@@ -1090,8 +1095,8 @@ class ExoPlaybackPlayer(
                                 playbackSpeed = speed,
                                 crossfadeEnabled = crossfade.first,
                                 crossfadeDurationMs =
-                                    if (crossfade.third) {
-                                        AutomixTransitions.FINE_POLL_LEAD_MS
+                                    if (crossfade.third > 0L) {
+                                        crossfade.third
                                     } else {
                                         (crossfade.second * 1_000f).toLong().coerceAtLeast(1_000L)
                                     },
@@ -1321,6 +1326,44 @@ class ExoPlaybackPlayer(
         }
     }
 
+    // MetroLoop: Automix phase B. A per-player speed factor on top of the user's speed: the incoming track of a matched mix runs
+    // up to 10% faster (pitch unchanged, the same Sonic path as the user's own speed) and eases back to 1 after the swap. A factor
+    // only counts for the player it was set on, so a replaced or released player can never leave one behind.
+    private var primaryRateFactor = 1f
+    private var primaryRatePlayer: ExoPlayer? = null
+    private var nextRateFactor = 1f
+    private var nextRatePlayer: ExoPlayer? = null
+
+    private fun primaryFactor(): Float = if (exo === primaryRatePlayer) primaryRateFactor else 1f
+
+    private fun nextFactor(): Float = if (nextPlayer != null && nextPlayer === nextRatePlayer) nextRateFactor else 1f
+
+    private fun scaled(
+        parameters: PlaybackParameters,
+        factor: Float,
+    ): PlaybackParameters = if (factor == 1f) parameters else PlaybackParameters(parameters.speed * factor, parameters.pitch)
+
+    override fun setNextPlaybackRate(factor: Float) {
+        synchronized(tempoPitchLock) {
+            val candidate = nextPlayer ?: return
+            nextRatePlayer = candidate
+            nextRateFactor = factor.coerceIn(1f, MAX_MATCH_RATE)
+            setPlaybackParameters(candidate, scaled(currentTempoPitch(), nextRateFactor))
+        }
+    }
+
+    override fun setPrimaryPlaybackRate(factor: Float) {
+        synchronized(tempoPitchLock) {
+            primaryRatePlayer = exo
+            primaryRateFactor = factor.coerceIn(1f, MAX_MATCH_RATE)
+            setPlaybackParameters(exo, scaled(currentTempoPitch(), primaryRateFactor))
+        }
+    }
+
+    override fun setAutomixPollLead(ms: Long) {
+        automixPollLeadMs = ms
+    }
+
     private fun applyTempoPitch(
         speed: Float,
         pitch: Float,
@@ -1333,8 +1376,8 @@ class ExoPlaybackPlayer(
             _playbackSpeed.value = normalizedSpeed
             _playbackPitch.value = normalizedPitch
             parameters = PlaybackParameters(normalizedSpeed, normalizedPitch)
-            setPlaybackParameters(exo, parameters)
-            nextPlayer?.let { setPlaybackParameters(it, parameters) }
+            setPlaybackParameters(exo, scaled(parameters, primaryFactor())) // MetroLoop: Automix phase B
+            nextPlayer?.let { setPlaybackParameters(it, scaled(parameters, nextFactor())) }
         }
     }
 
@@ -1344,8 +1387,8 @@ class ExoPlaybackPlayer(
             if (_playbackSpeed.value == normalizedSpeed) return
             _playbackSpeed.value = normalizedSpeed
             val parameters = PlaybackParameters(normalizedSpeed, _playbackPitch.value)
-            setPlaybackParameters(exo, parameters)
-            nextPlayer?.let { setPlaybackParameters(it, parameters) }
+            setPlaybackParameters(exo, scaled(parameters, primaryFactor())) // MetroLoop: Automix phase B
+            nextPlayer?.let { setPlaybackParameters(it, scaled(parameters, nextFactor())) }
         }
     }
 
@@ -1355,8 +1398,8 @@ class ExoPlaybackPlayer(
             if (_playbackPitch.value == normalizedPitch) return
             _playbackPitch.value = normalizedPitch
             val parameters = PlaybackParameters(_playbackSpeed.value, normalizedPitch)
-            setPlaybackParameters(exo, parameters)
-            nextPlayer?.let { setPlaybackParameters(it, parameters) }
+            setPlaybackParameters(exo, scaled(parameters, primaryFactor())) // MetroLoop: Automix phase B
+            nextPlayer?.let { setPlaybackParameters(it, scaled(parameters, nextFactor())) }
         }
     }
 
@@ -2503,7 +2546,11 @@ class ExoPlaybackPlayer(
         nextProgressJob = null
         nextPlayerListener?.let(candidate::removeListener)
         nextPlayerListener = null
+        val carriedRate = if (usesPlaylist) 1f else nextFactor() // MetroLoop: Automix phase B, the incoming rate goes with its player
         exo = candidate
+        primaryRatePlayer = candidate
+        primaryRateFactor = carriedRate
+        nextRateFactor = 1f
         candidate.repeatMode = if (repeatOneEnabled) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
         sharedAudioSessionId = candidate.audioSessionId
         if (!usesPlaylist) offloadSleepStallTracker.reset()

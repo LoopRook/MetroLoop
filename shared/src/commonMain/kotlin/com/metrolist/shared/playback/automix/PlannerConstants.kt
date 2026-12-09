@@ -168,4 +168,40 @@ object PlannerConstants {
     // ---- Gain curve: Obsidian's FILTER shape pair, sin(p^0.8 * pi/2) in and cos(p^1.6 * pi/2) out ----
     const val FILTER_RISE_SHAPE = 0.8f
     const val FILTER_FALL_SHAPE = 1.6f
+
+    // ---- Phase B: beat matching (MetroLoop; the tier policy follows the recorded Obsidian one) ----
+
+    /** Tempos outside this range are not matched at all (plain crossfade). */
+    const val MATCH_MIN_BPM = 40.0
+    const val MATCH_MAX_BPM = 220.0
+
+    /** Both beat confidences below this: no beat to speak of, plain crossfade (the Obsidian policy's 0.2). */
+    const val MATCH_NO_BEAT_CONFIDENCE = 0.2f
+
+    /** Either beat confidence below this: the pair is only "assisted", never speed-matched (Obsidian treats under 0.55 as not matched). */
+    const val MATCH_MIN_BEAT_CONFIDENCE = 0.55f
+
+    /**
+     * The incoming track only ever speeds up, by at most 10% (rate 1.0 to 1.1). A rate this far under 1.0 counts as
+     * "the same tempo" and is played at 1.0; anything lower would be a slow-down, which is never done.
+     */
+    const val MATCH_MAX_RATE = 1.10
+    const val MATCH_NEUTRAL_BAND = 0.005
+
+    /** A beat grid shorter than this many beats is too short to phase-lock on. */
+    const val MATCH_MIN_BEATS = 32
+
+    /** A long blend is 8 or 16 bars of four beats, never longer than 32 s, and only for a matched pair. */
+    const val LONG_BLEND_BARS_SHORT = 8
+    const val LONG_BLEND_BARS_LONG = 16
+    const val LONG_BLEND_MAX_MS = 32_000.0
+
+    /** Steady section: the energy over the span varies by at most this coefficient of variation (standard deviation over mean). */
+    const val LONG_BLEND_STEADY_CV = 0.30
+
+    /** Fewest 0.5 s energy samples that can show a section is steady. */
+    const val LONG_BLEND_MIN_SAMPLES = 8
+
+    /** How far (in beats) an outro or intro boundary may fall inside the blend and still count as covering it. */
+    const val LONG_BLEND_EDGE_BEATS = 2
 }
