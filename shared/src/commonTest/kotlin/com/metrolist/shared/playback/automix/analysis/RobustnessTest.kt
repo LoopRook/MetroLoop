@@ -251,6 +251,33 @@ class RobustnessTest {
         }
 
     @Test
+    fun aStretchOfSilentBeatsInTheMiddleKeepsTheBarPhaseOnBothSides() =
+        runTest {
+            // Several clicks in a row are missing (a break): the tracker's beats across it are dropped, and how many are
+            // dropped is not a multiple of four in every one of these cases. The accent of the bars after the break is
+            // still on the grid of the bars before it, so the vote must count the missing beats.
+            val beat = 60.0 / 128.0
+            for (run in listOf(5, 6, 7, 9)) {
+                val skipped = (250 until 250 + run).toSet()
+                val analysis = analyse(Fixtures.clickTrack(128.0, seconds = 240.0, skipBeats = skipped))
+                val gapFrom = 0.23 + 249.5 * beat
+                val gapTo = 0.23 + (250 + run - 0.5) * beat
+                val outside = { t: Double -> t < gapFrom || t > gapTo }
+                val truth = DoubleArray(130) { 0.23 + it * 4 * beat }.filter { it < 239.0 && outside(it) }
+                val downbeats = downbeatsSec(analysis)
+                val kept = analysis.beatTimesMs().count { it / 1000.0 in gapFrom..gapTo }
+                val f = Fixtures.fMeasure(downbeats.filter(outside).toDoubleArray(), truth.toDoubleArray())
+                println(
+                    "automix-metric: $run silent beats in the middle -> beats kept inside the break=$kept, " +
+                        "downbeatConfidence=${analysis.downbeatConfidence}, downbeat F outside the break=$f, " +
+                        "bars=${downbeats.size}, beatConfidence=${analysis.beatConfidence}",
+                )
+                assertTrue(analysis.downbeatConfidence >= 0.5f, "$run silent beats: downbeat confidence ${analysis.downbeatConfidence}")
+                assertTrue(f >= 0.95, "$run silent beats: downbeat F-measure $f")
+            }
+        }
+
+    @Test
     fun anExtraClickInTheMiddleOfALongTrackKeepsTheBarPhaseAndTheBarLength() =
         runTest {
             // A click 120 ms after beat 256 and one half way between two beats.
