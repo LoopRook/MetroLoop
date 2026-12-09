@@ -8,7 +8,7 @@ Line numbers below are from `main` at `bdabcf56`. They move when upstream lands;
 git -C C:/dev/wt/t10-docs grep -n "MetroLoop:"
 ```
 
-That currently returns **193 tagged lines in 15 upstream files**, plus the untagged changes listed at the end.
+As of T17, `PlayerScreen.kt` has 52 tagged lines (it had 107); the other files below are unchanged by T17. Their counts in the tables are from `bdabcf56`.
 
 ## Hook list
 
@@ -118,41 +118,43 @@ That currently returns **193 tagged lines in 15 upstream files**, plus the untag
 | 208–210 | Passes `obsidianSquiggly`, `obsidianLinear` and `mixWindow` through. |
 | 267 | `rememberObsidianMixWindow`: turns the platform window into 0..1 fractions; a window of another song gives null. |
 
-### `shared/src/commonMain/kotlin/com/metrolist/shared/ui/player/PlayerScreen.kt` (H3–H8, T13, T14a, T14b)
+### `shared/src/commonMain/kotlin/com/metrolist/shared/ui/player/PlayerScreen.kt` (T17: H3–H8, T13, T14a, T14b)
 
-| Lines | Purpose |
+T17 moved all of MetroLoop's player code out of this file into `ui/obsidian/player/` (`MetroLoopPlayer.kt`, `MetroLoopScene.kt`). Against the merge-base with upstream (`4c740121`) the diff went from +472/−69 to +229/−48, and every untagged line outside `ArtworkSwipeBox` is upstream's again. What is left is one import block, the swipe-box edits, and one call per place where the code used to be inline.
+
+The calls come in three stages, each at the spot where the old inline code sat, so composition order and state lifetimes are unchanged:
+
+| Stage | Call | Purpose |
+|---|---|---|
+| 1 | `mlStyle = rememberMetroLoopStyle(...)` (near the `shouldHideSystemBars` rule) | Resolved Obsidian style, phone check, Immersive capability. |
+| 2 | `ml = rememberMetroLoopPlayer(...)` (right after `usesCanvasThumbnail`) | Immersive state, moving-cover predicate, Live Background decision. |
+| 3 | `mlScene = ml.scene(...)` (after `staticFullscreenArtwork`) | Obsidian layout plan, tracker, song-change transition inputs. |
+
+Hook calls in the body (find them with `git grep -nE "mlScene|mlStyle|ml\." -- shared/src/commonMain/kotlin/com/metrolist/shared/ui/player/PlayerScreen.kt`):
+
+| Call | Purpose |
 |---|---|
-| 117, 307 | Imports for `MotionDurationScale` and reduced motion, the H5 title gate. |
-| 260–279 | Imports for Immersive Player Mode, the full-bleed transition and the live background. |
-| 280–293, 296 | Imports for the Obsidian layout components and `rememberObsidianStyle`. |
-| 294–295, 297 | Imports for `obsidianBlurIn`, the motion gate and the title transform. |
-| 298–304 | Imports for the song-change driver, tracker and swipe policy. |
-| 358–658 | `ArtworkSwipeBox`: `slideEnabled` (no panes or held artwork in Classic / Sketch Wave), the swipe direction callback, no stuck offsets, and the neighbour-pane gate. |
-| 1055–1070 | Style resolved higher up, and Metrolist's FULLSCREEN thumbnail set aside on Immersive-capable phones. |
-| 1121 | One remembered "moving cover" predicate (animated cover, canvas, on-screen song). |
-| 1152–1181 | Immersive state and its status-bar rule; the Obsidian option wins over Metrolist's `immersivePlayer`. |
-| 1205–1213 | Live Background replaces the background style chain; Immersive without the mesh fades the art into the static blur. |
-| 1298 | Passes `hideStatusBars` to the system-bar call. |
-| 1366–1373 | H5 title motion gate and H6 artwork shape. |
-| 1417 | The Obsidian layout applies to portrait phones only. |
-| 1579–1588 | Hoists the full-bleed transition state, the swipe-source flag and the crossfade/idle inputs; video or animated covers keep the Metrolist fade. |
-| 1669 | `.immersiveInteractions(...)` modifier on the player root. |
-| 1680 | Live Background draws instead of the background style chain. |
-| 1741 | The expanded Immersive artwork layer, above the background and behind the controls. |
-| 1795 | Classic / Sketch Wave draw on the full-bleed cover. |
-| 2050 | Immersive keeps the room of the hidden status bar so the deck does not jump. |
-| 2108–2124 | Obsidian top bar; the stock top bar is hidden in the Obsidian layout. |
-| 2566–2603 | Classic / Sketch Wave replace the pane slide; the card stays for moving covers; the full-bleed layer counts as a transition slot; the slide gate. |
-| 2620 | Marks the change source and gesture direction before a swipe navigates. |
-| 2635–2656 | Expanded artwork gestures: tap, seek, swipe and the Immersive tap handler. |
-| 2732–2744 | Artwork bottom fade, root coordinates, the transition host and its `enabled` flag. |
-| 2881–2908 | H5 title slide and fade, and the blur-in on the title and artist line (visual only). |
-| 2919–2953 | Obsidian title and action text styles. |
-| 3004 | Title-row menu button (like moves to the top bar, share into the menu). |
-| 3099–3105 | Light bar in the Obsidian layout, and the real codec/bitrate label when known. |
-| 3126–3145 | H7 Obsidian controls, and the Listen Together guest exception. |
-| 3357 | Obsidian action row in the queue peek; the sheet still drags open. |
-| 3614 | Audio/video switch moves into the player menu. |
+| `mlStyle.immersiveCapable` in `shouldHideSystemBars`, `usesFullscreenThumbnail`, `prefersTallCover` | Immersive sets Metrolist's `immersivePlayer` rule and FULLSCREEN style aside. One edited token per line. |
+| `ml.backgroundStyle(...)` | The `playerBackground` stand-in (BLURRED_ARTWORK) while the mesh or Immersive shows. |
+| `hideStatusBars = mlStyle.hidesStatusBarOnly(...)` | Immersive hides the status bar alone. |
+| `mlStyle.artworkShape ?: ...` | Obsidian artwork corner radius. |
+| `ml.liveBackgroundVisible` + `mlScene.background(...)` | Live Background draws instead of the background style chain. |
+| `mlScene.immersiveArtwork(...)` | The expanded Immersive artwork layer, above the background and behind the controls. |
+| `artworkTransition = mlScene.fullBleedSource(...)` | Classic / Sketch Wave on the FULLSCREEN cover. |
+| `mlScene.deckInsets(...)` | Immersive keeps the room of the hidden status bar. |
+| `MetroLoopTopBar(...)` and `&& !mlScene.portrait` | Obsidian top bar; Metrolist's is hidden in the Obsidian layout. |
+| `mlScene.swipe(...)` plus `slideEnabled`, `onSwipeNavigate`, `fill` | Classic / Sketch Wave replace the pane slide. See the note below. |
+| `.then(mlScene.cardModifier)`, `mlScene.artworkCard(...)`, `mlScene.cardPlaysCover` | Compact artwork card: bottom fade, song-change transition, hidden with Immersive. |
+| `metroLoopTitleTransition(mlScene)` | H5 title slide and fade. |
+| `ml.immersiveCapable` in the title `modifier`, `mlScene.titleBlurIn`, `titleStyle`, `titleWeight` | Title measurement for Immersive, blur-in, Obsidian text styles. |
+| `mlScene.titleActions(...)`, `mlScene.codecBadge(...)`, `mlScene.controls(...)`, `mlScene.actionRow(...)`, `mlScene.menuActions(...)` | Obsidian title-row menu, codec label, transport controls, action row and menu actions. |
+
+`ArtworkSwipeBox` (top of the file) keeps about 14 tagged edits inside the gesture code: `slideEnabled` and `onSwipeNavigate` parameters, and the places that skip the pane slide. They cannot move without copying Metrolist's gesture code, so they stay.
+
+Merge notes:
+
+- `MetroLoopScene.swipe(...)` mirrors the condition of Metrolist's compact artwork card (`!usesFullscreenThumbnail && !usesCanvasThumbnail && !artworkBesideTitle && …`) through `artworkTransitionSlotAvailable`. The card's `else if` is upstream's own text, so a change to it upstream merges silently. When that condition changes, change `artworkTransitionSlotAvailable` to match.
+- If upstream changes the arguments of a call that a hook wraps (`CrossfadeArtwork` on the card, the `ObsidianMeshBackground` inputs, `ObsidianPlayerControls`), the fix is in the hook file, not in PlayerScreen.
 
 ### `shared/src/commonMain/kotlin/com/metrolist/shared/ui/settings/AppearanceSettingsRegistration.kt` (Obsidian style)
 
