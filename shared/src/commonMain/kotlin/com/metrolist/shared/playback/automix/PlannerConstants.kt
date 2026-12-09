@@ -69,6 +69,12 @@ object PlannerConstants {
     /** The incoming track is never started more than this fraction into itself. */
     const val MAX_INCOMING_SKIP_FRACTION = 0.25
 
+    /**
+     * ... nor more than this far past its audible start, whatever the fraction allows: on an 8-minute track 25% is two
+     * minutes, and a mix-in "drop" that deep into a song is skipping music the listener expects to hear.
+     */
+    const val MAX_INCOMING_SKIP_MS = 45_000L
+
     /** A cue this far past the audible start counts as a real mix-in point rather than "start of the track". */
     const val DISTINCT_MIX_IN_MS = 500L
 
@@ -112,14 +118,33 @@ object PlannerConstants {
     /** A metre reported by the analyser outside this range is ignored. */
     const val MIN_BEATS_PER_BAR = 2
     const val MAX_BEATS_PER_BAR = 12
-    const val OVERLAP_BEATS_LONG = 16
-    const val OVERLAP_BEATS_SHORT = 8
     const val MIN_FADE_BEATS = 4
     const val MAX_FADE_BEATS = 16
 
-    /** Tempos this close (after octave folding) are "the same tempo" for the shorter overlap. */
-    const val TEMPO_CLOSE = 0.07
-    const val KEY_CLOSE_SEMITONES = 4
+    // B2 tuning: the blend is sized in whole bars from the song edges (BlendPlanning.kt), replacing the 16/8 beat table.
+
+    /** Tempos this close (after octave folding) count as "the same tempo" and may blend long even without Match tempo. */
+    const val SAME_TEMPO_GAP = 0.01
+
+    /** Without a rate change a tempo gap pulls the beats apart: the blend may let them drift this far at most. */
+    const val DRIFT_BUDGET_MS = 60.0
+    const val BLEND_MIN_BARS = 2
+
+    /** A tempo gap up to this (the old "close tempo" threshold) may be blended in 2 bars so the drift budget holds. */
+    const val DRIFT_FLOOR_GAP = 0.07
+
+    /** A long blend without a lock must start with the two beat grids this close together (predicted offset, ms). */
+    const val LONG_BLEND_MAX_OFFSET_MS = 20.0
+
+    /** The cue of a long blend may sit this far before the audible start (grid rounding). */
+    const val GRID_CUE_AUDIBLE_SLACK_MS = 50
+
+    /** The ordinary blend (the old 16 beats) and the cap for a pair that may not blend long. */
+    const val BLEND_SHORT_BARS = 4
+
+    /** The longest blend by default; 16 bars only when both edges are 16 bars long and steady. */
+    const val BLEND_LONG_BARS = 8
+    const val BLEND_LONGEST_BARS = 16
     const val FAST_TEMPO_BPM = 140f
     const val OVERLAP_MIN_MS = 4_000.0
     const val OVERLAP_MIN_FAST_MS = 6_000.0
@@ -168,4 +193,42 @@ object PlannerConstants {
     // ---- Gain curve: Obsidian's FILTER shape pair, sin(p^0.8 * pi/2) in and cos(p^1.6 * pi/2) out ----
     const val FILTER_RISE_SHAPE = 0.8f
     const val FILTER_FALL_SHAPE = 1.6f
+
+    // ---- Phase B: beat matching (MetroLoop; the tier policy follows the recorded Obsidian one) ----
+
+    /** Tempos outside this range are not matched at all (plain crossfade). */
+    const val MATCH_MIN_BPM = 40.0
+    const val MATCH_MAX_BPM = 220.0
+
+    /** Both beat confidences below this: no beat to speak of, plain crossfade (the Obsidian policy's 0.2). */
+    const val MATCH_NO_BEAT_CONFIDENCE = 0.2f
+
+    /** Either beat confidence below this: the pair is only "assisted", never speed-matched (Obsidian treats under 0.55 as not matched). */
+    const val MATCH_MIN_BEAT_CONFIDENCE = 0.55f
+
+    /**
+     * The incoming track is played at 0.9 to 1.1 times its speed (at most 10% either way), and a rate within
+     * [MATCH_NEUTRAL_BAND] of 1.0 counts as "the same tempo" and is played at 1.0. The user's own speed is multiplied in.
+     */
+    const val MATCH_MIN_RATE = 0.90
+    const val MATCH_MAX_RATE = 1.10
+    const val MATCH_NEUTRAL_BAND = 0.005
+
+    /** A beat grid shorter than this many beats is too short to phase-lock on. */
+    const val MATCH_MIN_BEATS = 32
+
+    /** A long blend is never longer than 32 s. */
+    const val LONG_BLEND_MAX_MS = 32_000.0
+
+    /** Without a rate change a long blend (over 4 bars) may take at most this share of the shorter of the two songs. */
+    const val LONG_BLEND_TRACK_FRACTION = 0.25
+
+    /** Steady section: the energy over the span varies by at most this coefficient of variation (standard deviation over mean). */
+    const val LONG_BLEND_STEADY_CV = 0.30
+
+    /** Fewest 0.5 s energy samples that can show a section is steady. */
+    const val LONG_BLEND_MIN_SAMPLES = 8
+
+    /** How far (in beats) an outro or intro boundary may fall inside the blend and still count as covering it. */
+    const val LONG_BLEND_EDGE_BEATS = 2
 }

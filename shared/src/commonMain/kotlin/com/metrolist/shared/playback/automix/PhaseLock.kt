@@ -1,0 +1,392 @@
+/**
+ * Metrolist Project (C) 2026
+ * Licensed under GPL-3.0 | See git history for contributors
+ *
+ * MetroLoop (Metrolist fork), GPL-3.0. Automix phase B3: keeping the beats of a tempo-matched mix together. The sampling
+ * (median of five phase samples, an 8 ms deadband, active until progress 0.9) follows the loop recorded from Obsidian Music
+ * v3.5.1 by Varun (github.com/Varun7009), plans/piece3-automix.md section 1.4 ("Phase lock"). B2 tuning departs from it where
+ * Obsidian's rule was crude: the correction is proportional to the error (bounded, slewed) instead of a fixed 3% nudge with a
+ * settle. The code is original and pure: time is passed in, so every rule runs in the JVM tests. The Android side only measures
+ * the two playback positions, calls this, and applies the rates it returns.
+ */
+
+package com.metrolist.shared.playback.automix
+
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.round
+
+/** Measuring where the beats of the two playing tracks sit against each other. */
+object BeatPhase {
+    /**
+     * How far the incoming beat is ahead of the outgoing one, in ms of outgoing media time, wrapped to half a beat either way.
+     * Positive: the incoming beat comes earlier, so the incoming track should slow down to let the other catch up; negative:
+     * it should speed up. (Both are possible: the lock corrects either way around the matched rate.) Null when either position has no beat grid around it.
+     *
+     * Each track's distance from its own nearest beat is taken in its own timeline. The incoming one is divided by [rate]
+     * (it plays that much faster, so its media milliseconds are shorter on the clock), which puts both in the same units.
+     * [periodMs] is the beat period of the outgoing track. When the two grids are an octave apart (one reports twice the
+     * tempo of the other) the error is still taken against the outgoing beat period, so it measures the offset against the
+     * coarser of the beats actually heard together.
+     */
+    fun errorMs(
+        outBeatsMs: IntArray,
+        outPositionMs: Long,
+        incBeatsMs: IntArray,
+        incPositionMs: Long,
+        rate: Float,
+        periodMs: Double,
+    ): Double? {
+        if (outBeatsMs.size < 2 || incBeatsMs.size < 2 || periodMs <= 0.0 || rate <= 0f) return null
+        if (outPositionMs < outBeatsMs.first() - periodMs || outPositionMs > outBeatsMs.last() + periodMs) return null
+        if (incPositionMs < incBeatsMs.first() - periodMs * rate || incPositionMs > incBeatsMs.last() + periodMs * rate) return null
+        val dOut = (outPositionMs - outBeatsMs[MatchedMixPlanner.nearestIndex(outBeatsMs, outPositionMs)]).toDouble()
+        val dInc = (incPositionMs - incBeatsMs[MatchedMixPlanner.nearestIndex(incBeatsMs, incPositionMs)]) / rate.toDouble()
+        var error = dInc - dOut
+        // A coarser incoming grid (an octave apart) can give more than half a beat; wrap into the outgoing period.
+        error -= round(error / periodMs) * periodMs
+        return error
+    }
+
+    /**
+     * Where to hold the incoming track before it starts so that, once it is actually playing, its beat meets the outgoing one.
+     * The incoming track starts [startLatencyMs] after the command, and the outgoing track has by then moved on by that much
+     * plus however far past [plannedStartMs] it already was ([outgoingPositionMs]); during that time the incoming one would
+     * have played [rate] times as fast. There is no bias: the lock can close an error in either direction, so the cue is
+     * centred on the best estimate.
+     */
+    fun preRolledCueMs(
+        cueMs: Long,
+        plannedStartMs: Long,
+        outgoingPositionMs: Long,
+        startLatencyMs: Long,
+        rate: Float,
+        userSpeed: Float = 1f,
+        limitMs: Long = Long.MAX_VALUE,
+    ): Long {
+        val behind = (outgoingPositionMs - plannedStartMs).coerceAtLeast(0L) + (startLatencyMs * userSpeed).toLong()
+        // Never before the plan's cue, and never past [limitMs] (but a limit below the cue does not pull the cue back).
+        return (cueMs + (behind * rate).toLong()).coerceAtMost(maxOf(limitMs, cueMs))
+    }
+
+    /**
+     * The furthest the pre-rolled cue of [inc] may go: the planner's own limit (25% of the track, at most 45 s past the audible
+     * start), and early enough that the incoming track still has [fadeMs] x [rate] of music left to play during the blend.
+     */
+    fun cueLimitMs(
+        inc: TrackAnalysis,
+        fadeMs: Long,
+        rate: Float,
+    ): Long = minOf(AutomixPlanner.incomingSkipLimit(inc.durationMs, inc), inc.durationMs - (fadeMs * rate).toLong())
+}
+
+/** The measured time between the start command and the first rendered audio of the incoming track: the median of the last five. */
+class StartLatencyTracker(
+    private val initialMs: Long = DEFAULT_MS,
+) {
+    private val samples = ArrayDeque<Long>()
+
+    fun record(latencyMs: Long) {
+        if (latencyMs !in 0L..MAX_PLAUSIBLE_MS) return
+        samples.addLast(latencyMs)
+        while (samples.size > WINDOW) samples.removeFirst()
+    }
+
+    /** The estimate, or [initialMs] before anything was measured. */
+    fun estimateMs(): Long {
+        if (samples.isEmpty()) return initialMs
+        val sorted = samples.sorted()
+        return sorted[sorted.size / 2]
+    }
+
+    companion object {
+        const val DEFAULT_MS = 80L
+        const val WINDOW = 5
+        const val MAX_PLAUSIBLE_MS = 600L
+    }
+}
+
+/**
+ * The phase lock of one matched mix. [baseRate] is the matched incoming rate (relative to the outgoing track). Every call to
+ * [update] gets the clock, the mix progress and the latest phase error ([BeatPhase.errorMs]) and returns the rate the incoming
+ * track should be heard at: [baseRate] while the median of the last five errors is inside the deadband, else [baseRate] moved
+ * in proportion to that median: the speed change that would close the error in [HORIZON_MS], at most [MAX_CORRECTION] (3%)
+ * either way. The result is kept within [minRate]..[maxRate] (0.9 and 1.1). The caller slews it (see [RateSlew]), so the
+ * applied rate moves in small steps. The loop is closed on the measurement itself: nothing assumes how far a correction moved
+ * the phase, and the median window slides, so a correction is always judged by the newest samples.
+ */
+class PhaseLock(
+    private val baseRate: Float,
+    private val minRate: Float = MIN_RATE,
+    private val maxRate: Float = MAX_RATE,
+) {
+    private val window = DoubleArray(SAMPLES)
+    private var filled = 0
+    private var next = 0
+    private var correcting = false
+
+    /** The last median error in ms (what the log shows), null before the first five samples. */
+    var lastMedianMs: Double? = null
+        private set
+
+    /** How many times a correction has started (the error left the deadband). */
+    var corrections: Int = 0
+        private set
+
+    /** The correction asked for now, as a fraction of [baseRate] (0 inside the deadband). */
+    var correction: Float = 0f
+        private set
+
+    @Suppress("UNUSED_PARAMETER")
+    fun update(
+        nowMs: Long,
+        progress: Float,
+        errorMs: Double?,
+    ): Float {
+        if (progress >= ACTIVE_UNTIL_PROGRESS) {
+            reset()
+            return baseRate
+        }
+        if (errorMs == null || errorMs.isNaN()) return rateFor(correction)
+        window[next] = errorMs
+        next = (next + 1) % SAMPLES
+        if (filled < SAMPLES) filled++
+        if (filled < SAMPLES) return baseRate
+        val median = window.sorted()[SAMPLES / 2]
+        lastMedianMs = median
+        // Positive error: the incoming beat is early, slow it; negative: it is late, speed it up.
+        val wanted = if (abs(median) <= DEADBAND_MS) 0f else (-median / HORIZON_MS).toFloat().coerceIn(-MAX_CORRECTION, MAX_CORRECTION)
+        val rate = (baseRate * (1f + wanted)).coerceIn(minRate, maxRate)
+        // Clamped to nothing (the base is at the limit): no room to move the phase this way.
+        correction = if (rate == baseRate) 0f else (rate - baseRate) / baseRate
+        val now = correction != 0f
+        if (now && !correcting) corrections++
+        correcting = now
+        return rate
+    }
+
+    private fun rateFor(fraction: Float): Float = (baseRate * (1f + fraction)).coerceIn(minRate, maxRate)
+
+    private fun reset() {
+        filled = 0
+        next = 0
+        correction = 0f
+        correcting = false
+    }
+
+    companion object {
+        const val SAMPLES = 5
+        const val DEADBAND_MS = 8.0
+
+        /** The correction closes an error in about this long: a 40 ms error asks for 2%, 60 ms or more for the 3% bound. */
+        const val HORIZON_MS = 2_000.0
+        const val MAX_CORRECTION = 0.03f
+        const val ACTIVE_UNTIL_PROGRESS = 0.9f
+
+        /** The matched rate of a mix is never more than 10% away from the user's own speed, either way. */
+        const val MIN_RATE = 0.9f
+        const val MAX_RATE = 1.1f
+
+        /** The rate moves by at most this much every [EASE_INTERVAL_MS]. */
+        const val EASE_STEP = 0.005f
+        const val EASE_INTERVAL_MS = 100L
+    }
+}
+
+/** Slew limiting of the incoming rate, so it never changes by more than [PhaseLock.EASE_STEP] per tick (no click, no wobble). */
+object RateSlew {
+    /** One step from [current] toward [target]. */
+    fun step(
+        current: Float,
+        target: Float,
+        maxStep: Float = PhaseLock.EASE_STEP,
+    ): Float =
+        when {
+            target > current + maxStep -> current + maxStep
+            target < current - maxStep -> current - maxStep
+            else -> target
+        }
+}
+
+/**
+ * The slow rate changes of B2: the return to normal speed after a matched mix, and the outgoing track's move toward the meeting
+ * tempo during the blend. Both follow a smooth (cosine) curve, so there is no kink at either end, and both are far gentler than
+ * [PhaseLock.EASE_STEP] per tick (the first build eased back at 5% a second, faster than DJs move a pitch fader).
+ */
+object RateEase {
+    /** The return to normal speed takes 8 bars of the playing song, held to 10-20 s (DJ practice: slow, in inaudible steps). */
+    const val BACK_BARS = 8
+    const val BACK_MIN_MS = 10_000L
+    const val BACK_MAX_MS = 20_000L
+
+    /** The outgoing track reaches the meeting tempo over half the blend, held to 2-6 s. */
+    const val OUTGOING_RAMP_MIN_MS = 2_000L
+    const val OUTGOING_RAMP_MAX_MS = 6_000L
+
+    /** 0..1 through a raised-cosine curve (slope 0 at both ends, at most 1.57 times the straight line in the middle). */
+    fun smooth(fraction: Float): Float {
+        val f = fraction.coerceIn(0f, 1f)
+        return (0.5 - 0.5 * kotlin.math.cos(kotlin.math.PI * f)).toFloat()
+    }
+
+    /** The rate [elapsedMs] into a change of [durationMs] from [from] to [to]. */
+    fun rateAt(
+        from: Float,
+        to: Float,
+        elapsedMs: Long,
+        durationMs: Long,
+    ): Float {
+        if (durationMs <= 0L) return to
+        return from + (to - from) * smooth(elapsedMs.toFloat() / durationMs)
+    }
+
+    /** How long the return to 1.0 takes for a song of beat period [beatMs] (media ms) playing at [rate] and the user's [userSpeed]. */
+    fun backMs(
+        beatMs: Double,
+        rate: Float,
+        userSpeed: Float = 1f,
+    ): Long {
+        if (beatMs <= 0.0 || rate <= 0f || userSpeed <= 0f) return BACK_MIN_MS
+        // On the clock a bar lasts its media length divided by everything that speeds the song up: the rate and the user's speed.
+        return kotlin.math
+            .round(BACK_BARS * 4 * beatMs / (rate * userSpeed))
+            .toLong()
+            .coerceIn(BACK_MIN_MS, BACK_MAX_MS)
+    }
+
+    fun outgoingRampMs(fadeMs: Long): Long = (fadeMs / 2).coerceIn(OUTGOING_RAMP_MIN_MS, OUTGOING_RAMP_MAX_MS)
+}
+
+/**
+ * Decides whether a periodic tick is due. The first call is always due (no sentinel arithmetic: a "last time" of
+ * `Long.MIN_VALUE` would overflow in `now - last`), later calls are due once [intervalMs] has passed since the last due one.
+ */
+class TickGate(
+    private val intervalMs: Long,
+) {
+    private var lastMs = 0L
+    private var started = false
+
+    fun due(nowMs: Long): Boolean {
+        if (started && nowMs - lastMs < intervalMs) return false
+        started = true
+        lastMs = nowMs
+        return true
+    }
+}
+
+/**
+ * The whole loop of one matched mix, with time passed in: every [PhaseLock.EASE_INTERVAL_MS] it measures the beat error of the
+ * two playing positions, asks the [PhaseLock] for a rate, and moves the applied rate toward it by at most
+ * [PhaseLock.EASE_STEP] per tick ([RateSlew], so a correction is a ramp, never a step). With the B2 split the outgoing track
+ * also moves, from [outgoingStart] to [outgoingTarget] over [outgoingRampMs]; the incoming track is heard at its (locked)
+ * relative rate times the outgoing speed, so the pair keeps one tempo while both move. The engine only feeds it positions and
+ * applies [Tick.incomingRate] and [Tick.outgoingRate]; the statistics for the `match done` log line are kept here.
+ */
+class PhaseLockLoop(
+    val baseRate: Float,
+    private val outBeatsMs: IntArray,
+    private val incBeatsMs: IntArray,
+    private val periodMs: Double,
+    private val outgoingTarget: Float = 1f,
+    private val outgoingRampMs: Long = 0L,
+    private val outgoingStart: Float = 1f,
+) {
+    private val gate = TickGate(PhaseLock.EASE_INTERVAL_MS)
+    private val lock = PhaseLock(baseRate)
+    private var startedAtMs = 0L
+    private var started = false
+
+    /** The locked rate of the incoming track relative to the outgoing one now. */
+    var rate: Float = baseRate
+        private set
+
+    /** The speed of the outgoing track now (relative to the user's own speed). */
+    var outgoingRate: Float = outgoingStart
+        private set
+
+    /** What the incoming track is heard at now (relative to the user's own speed): the locked rate times the outgoing speed. */
+    val incomingRate: Float get() = rate * outgoingRate
+
+    /** The incoming rate before the first tick: the whole tempo change on top of where the outgoing track is. */
+    val initialIncomingRate: Float get() = baseRate * outgoingStart
+
+    var samples: Int = 0
+        private set
+    var withinTwentyMs: Int = 0
+        private set
+    var maxAbsErrorMs: Double = 0.0
+        private set
+    val corrections: Int get() = lock.corrections
+
+    class Tick(
+        val errorMs: Double?,
+        /** The locked relative rate (what [PhaseLock] asked for after the slew). */
+        val rate: Float,
+        val incomingRate: Float,
+        val outgoingRate: Float,
+        val incomingChanged: Boolean,
+        val outgoingChanged: Boolean,
+        val correctionStarted: Boolean,
+        val medianMs: Double?,
+    )
+
+    /** The beat offset right now (positive: the incoming beat is early), or null without a grid around the positions. */
+    fun errorNow(
+        outPositionMs: Long,
+        incPositionMs: Long,
+    ): Double? = BeatPhase.errorMs(outBeatsMs, outPositionMs, incBeatsMs, incPositionMs, rate, periodMs)
+
+    /** One frame: null when no tick is due, else what was measured and the rates to apply. */
+    fun tick(
+        nowMs: Long,
+        progress: Float,
+        outPositionMs: Long,
+        incPositionMs: Long,
+    ): Tick? {
+        if (!gate.due(nowMs)) return null
+        if (!started) {
+            started = true
+            startedAtMs = nowMs
+        }
+        val error = errorNow(outPositionMs, incPositionMs)
+        if (error != null) {
+            samples++
+            if (abs(error) <= WITHIN_MS) withinTwentyMs++
+            maxAbsErrorMs = max(maxAbsErrorMs, abs(error))
+        }
+        val correctionsBefore = lock.corrections
+        val target = lock.update(nowMs, progress, error)
+        val nextRate = RateSlew.step(rate, target)
+        val incomingBefore = incomingRate
+        val outgoingBefore = outgoingRate
+        rate = nextRate
+        outgoingRate = RateEase.rateAt(outgoingStart, outgoingTarget, nowMs - startedAtMs, outgoingRampMs)
+        return Tick(
+            error,
+            rate,
+            incomingRate,
+            outgoingRate,
+            incomingRate != incomingBefore,
+            outgoingRate != outgoingBefore,
+            lock.corrections != correctionsBefore,
+            lock.lastMedianMs,
+        )
+    }
+
+    /** The `match done` statistics. */
+    fun summary(): String {
+        val share = if (samples > 0) "${round(100.0 * withinTwentyMs / samples).toInt()}%" else "n/a"
+        return "samples=$samples within20ms=$share maxAbsMs=${tenth(maxAbsErrorMs)} corrections=$corrections " +
+            "rate=${tenth4(incomingRate.toDouble())} outgoingRate=${tenth4(outgoingRate.toDouble())}"
+    }
+
+    companion object {
+        const val WITHIN_MS = 20.0
+
+        fun tenth(value: Double): Double = round(value * 10.0) / 10.0
+
+        private fun tenth4(value: Double): Double = round(value * 10_000.0) / 10_000.0
+    }
+}

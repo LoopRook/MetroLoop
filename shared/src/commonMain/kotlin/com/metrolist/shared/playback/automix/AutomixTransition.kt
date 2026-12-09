@@ -23,8 +23,16 @@ data class MixTiming(
     val cueMs: Long,
     val curve: GainCurve,
     val reason: String,
+    /** The phase B tempo decision; null when Match tempo is off. Only a matched one changes playback. */
+    val match: MixMatch? = null,
 ) {
     val fadeMs: Long get() = endMs - startMs
+
+    /** True when the incoming track is sped up and phase locked for this mix. */
+    val isMatched: Boolean get() = match?.isMatched == true
+
+    /** The incoming rate, relative to the user's speed: 1.0 unless this mix is matched. */
+    val incomingRate: Float get() = if (isMatched) match?.incomingRate ?: 1f else 1f
 
     /** True when this timing was planned for exactly the transition [currentId] into [nextId]. */
     fun isFor(
@@ -57,11 +65,25 @@ data class MixTiming(
      * Where the fade really runs when the incoming track is audible only at [actualPositionMs] of the outgoing track: the
      * planned start, or later when the incoming track was slow to render or the mix began inside the window. It ends at the
      * planned end, but never sooner than [MIN_LATE_FADE_MS] after it began. A start past the planned end therefore still
-     * ramps over a short span instead of jumping to the end of the fade (a hard cut and a level step).
+     * ramps over a short span instead of jumping to the end of the fade (a hard cut and a level step). That late ramp is the
+     * one case where the outgoing track plays past `transitionEndMs`; it is held to [trackEndMs] (the outgoing duration), and
+     * to the rest of the track when that is shorter than the ramp, so the fade never outlasts the song it fades.
      */
-    fun fadeWindowFrom(actualPositionMs: Long): FadeWindow {
+    fun fadeWindowFrom(
+        actualPositionMs: Long,
+        trackEndMs: Long = Long.MAX_VALUE,
+    ): FadeWindow {
         val from = maxOf(startMs, actualPositionMs)
-        return FadeWindow(startMs = from, endMs = maxOf(endMs, from + MIN_LATE_FADE_MS))
+        val late = from + MIN_LATE_FADE_MS
+        // With room left the ramp is at least MIN_LATE_FLOOR_MS (so a late start never jumps); with less than that left of the
+        // track it ends with the track, however short.
+        val end =
+            when {
+                endMs >= late -> endMs
+                trackEndMs - from >= MIN_LATE_FLOOR_MS -> minOf(late, trackEndMs)
+                else -> maxOf(trackEndMs, from + 1L)
+            }
+        return FadeWindow(startMs = from, endMs = end)
     }
 
     /** The two gains (0..1) at fade [progress]: the plan's curve, with the headroom trim for the pair. */
@@ -78,6 +100,9 @@ data class MixTiming(
 
         /** The shortest ramp a late start gets, so the gains never step. */
         const val MIN_LATE_FADE_MS = 1_500L
+
+        /** The shortest ramp when the outgoing track is about to end anyway. */
+        const val MIN_LATE_FLOOR_MS = 300L
     }
 }
 
@@ -106,6 +131,7 @@ fun AutomixPlan.toMixTiming(): MixTiming? {
         cueMs = incomingCueMs.coerceAtLeast(0L),
         curve = gainCurve,
         reason = reason,
+        match = match,
     )
 }
 
@@ -136,6 +162,12 @@ object AutomixTransitions {
      * 18 s before the content end (planner constant), so 20 s covers it.
      */
     const val FINE_POLL_LEAD_MS = 20_000L
+
+    /** Margin added to the distance from the window start to the end of the track when the lead follows the plan. */
+    const val POLL_LEAD_MARGIN_MS = 2_000L
+
+    /** No lead beyond this: a window that opens further back is simply started late. */
+    const val MAX_POLL_LEAD_MS = 120_000L
 
     /**
      * Whether the transition into [nextId] is an Automix mix. [plan] is the latest plan; it is rejected when it was made
@@ -186,6 +218,30 @@ object AutomixTransitions {
         nextIndex: Int?,
     ): Boolean = nextIndex != null && nextIndex == currentIndex + 1
 
+    /**
+     * True when the playhead is already past the end of this mix window although no mix ran (a seek that a coarse background
+     * tick missed, or one past the window): the plan is made again once from the new position. Never true for a window that
+     * ends at the end of the track, where there is nothing left to plan.
+     */
+    fun windowMissed(
+        timing: MixTiming,
+        positionMs: Long,
+        durationMs: Long,
+    ): Boolean = positionMs >= timing.endMs && positionMs < durationMs - SEEK_TOLERANCE_MS
+
+    /**
+     * How far before the end of a track of [durationMs] the position must be polled finely (100 ms) so that a mix window
+     * opening at [windowStartMs] is not started late: the distance from the window start to the end, plus a margin. At least
+     * [FINE_POLL_LEAD_MS], the lead that covers the no-analysis plans, and at most [MAX_POLL_LEAD_MS].
+     */
+    fun pollLeadMs(
+        durationMs: Long,
+        windowStartMs: Long?,
+    ): Long {
+        val needed = if (windowStartMs == null) 0L else durationMs - windowStartMs + POLL_LEAD_MARGIN_MS
+        return needed.coerceIn(FINE_POLL_LEAD_MS, MAX_POLL_LEAD_MS)
+    }
+
     /** A plan belongs to exactly one pair of tracks. */
     fun isPlanFor(
         plan: AutomixPlan,
@@ -225,6 +281,7 @@ object AutomixTransitions {
         positionMs: Long,
         repeatOne: Boolean,
         sameAlbumGapless: Boolean,
+        matchTempo: Boolean = false,
     ): AutomixPlan =
         AutomixPlanner.plan(
             current = current.toPlannerTrack(currentDurationMs),
@@ -234,7 +291,7 @@ object AutomixTransitions {
             positionMs = positionMs,
             // The user's crossfade length is not an input: Automix always takes its own fade, from the analysis or, without
             // one, the planner's fixed fallback.
-            settings = PlannerSettings(dynamicAnalysis = true),
+            settings = PlannerSettings(dynamicAnalysis = true, matchTempo = matchTempo),
             queue = PlannerQueueState(repeatOne = repeatOne, sameAlbumGapless = sameAlbumGapless),
         )
 
@@ -247,7 +304,19 @@ object AutomixTransitions {
         "plan cur=${plan.trackId} next=${plan.nextTrackId} style=${plan.style} reason=${plan.reason} " +
             "start=${plan.transitionStartMs} end=${plan.transitionEndMs} fade=${plan.fadeDurationMs} cue=${plan.incomingCueMs} " +
             "curve=${plan.gainCurve.riseShape}/${plan.gainCurve.fallShape} blocked=${plan.blocked} " +
-            "analysis=cur:$currentAnalysed,next:$nextAnalysed"
+            "analysis=cur:$currentAnalysed,next:$nextAnalysed" + describeMatch(plan.match)
+
+    // MetroLoop: Automix phase B. Only plans made with "Match tempo" on carry a match, so the line is unchanged when it is off.
+    private fun tenth(value: Double): Double = kotlin.math.round(value * 10.0) / 10.0
+
+    private fun describeMatch(match: MixMatch?): String =
+        if (match == null) {
+            ""
+        } else {
+            " match=${match.tier} rate=${match.incomingRate} octave=${match.octave} bpm=${tenth(match.outgoingBpm)}->" +
+                "${tenth(match.incomingBpm)} bars=${match.longBlendBars} why=${match.reason}" +
+                (if (match.detail.isEmpty()) "" else " (${match.detail})")
+        }
 }
 
 /** An analysis the planner may use: whole, consistent, not cut short. The store only returns such analyses; this is a guard. */

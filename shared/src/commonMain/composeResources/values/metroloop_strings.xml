@@ -20,6 +20,8 @@
     <string name="metroloop_automix">Automix</string>
     <string name="metroloop_between_songs">Between songs</string>
     <string name="metroloop_between_songs_desc">Crossfade overlaps the end of one song with the start of the next. Automix times each transition to the music; streamed songs are analysed on Wi-Fi only.</string>
+    <string name="metroloop_match_tempo">Match tempo</string>
+    <string name="metroloop_match_tempo_desc">Speeds the next song up or slows it down a little, and shifts the ending song slightly the other way, so both meet at one tempo (together at most 10%, pitch unchanged), and keeps their beats together through the blend. Only when both songs have a clear beat; otherwise Automix mixes as usual.</string>
     <string name="metroloop_automix_picks_length">Automix picks the length of each transition.</string>
     <string name="metroloop_controlled_by">Controlled by %1$s player</string>
     <string name="metroloop_option_metrolist">Metrolist</string>

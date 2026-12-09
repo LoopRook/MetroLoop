@@ -200,6 +200,22 @@ fun Settings.setMetroLoopCrossfadeSwitch(on: Boolean) {
 val Settings.metroLoopMixesBetweenSongs: Boolean
     get() = crossfadeEnabled || metroLoopAutomix
 
+/**
+ * "Match tempo" (Automix phase B). The option only means something while Automix is the chosen mode, so the engine asks this
+ * and never the stored key alone: with Automix off, or crossfade chosen, a stored `true` does nothing.
+ */
+val Settings.metroLoopMatchesTempo: Boolean
+    get() = metroLoopAutomix && metroLoopMatchTempo
+
+/**
+ * Whether the Playback page shows the Match tempo switch under the Between songs choice: only on Android (the only
+ * platform with an Automix engine) and only while Automix is the chosen mode.
+ */
+fun metroLoopShowsMatchTempo(
+    androidPlatform: Boolean,
+    mode: BetweenSongs,
+): Boolean = androidPlatform && mode == BetweenSongs.AUTOMIX
+
 // ---- Metrolist rows the options override ----------------------------------------------------------------------------
 
 /** Metrolist settings rows that a MetroLoop option overrides at runtime. See [isOverriddenByMetroLoop]. */

@@ -109,6 +109,11 @@ data class AutomixPlan(
     val isRealMix: Boolean = true,
     /** Id of the track this plan leads into, so a consumer can reject a plan made before the queue was edited. */
     val nextTrackId: String = "",
+    /**
+     * The tempo decision of phase B. Null when Match tempo is off (the phase A plan, exactly) and for plans that are not an
+     * analysed mix. Only a [MatchTier.BEATMATCHED] value changes how the mix is played.
+     */
+    val match: MixMatch? = null,
 ) {
     val isGapless: Boolean get() = style == PlanStyle.GAPLESS
 

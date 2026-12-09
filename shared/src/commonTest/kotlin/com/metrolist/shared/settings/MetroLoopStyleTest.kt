@@ -584,4 +584,30 @@ class MetroLoopStyleTest {
         settings.applyMetroLoopStyle(metrolist)
         assertEquals(BetweenSongs.CROSSFADE, settings.metroLoopBetweenSongs)
     }
+    // ---- Match tempo (Automix phase B) ----------------------------------------------------------------------------------
+
+    @Test
+    fun matchTempoIsOffByDefaultAndOnlyCountsWithAutomix() {
+        val settings = Settings(MapSettings())
+        assertFalse(settings.metroLoopMatchTempo)
+        assertFalse(settings.metroLoopMatchesTempo)
+        settings.metroLoopMatchTempo = true
+        // The switch alone does nothing: Automix is not chosen.
+        assertFalse(settings.metroLoopMatchesTempo)
+        settings.metroLoopBetweenSongs = BetweenSongs.AUTOMIX
+        assertTrue(settings.metroLoopMatchesTempo)
+        settings.metroLoopBetweenSongs = BetweenSongs.CROSSFADE
+        assertFalse(settings.metroLoopMatchesTempo)
+        // The stored choice survives choosing something else and coming back.
+        settings.metroLoopBetweenSongs = BetweenSongs.AUTOMIX
+        assertTrue(settings.metroLoopMatchesTempo)
+    }
+
+    @Test
+    fun theMatchTempoSwitchShowsOnlyForAutomixAndOnlyOnAndroid() {
+        for (mode in BetweenSongs.entries) {
+            assertEquals(mode == BetweenSongs.AUTOMIX, metroLoopShowsMatchTempo(androidPlatform = true, mode = mode), "android $mode")
+            assertFalse(metroLoopShowsMatchTempo(androidPlatform = false, mode = mode), "desktop $mode")
+        }
+    }
 }
