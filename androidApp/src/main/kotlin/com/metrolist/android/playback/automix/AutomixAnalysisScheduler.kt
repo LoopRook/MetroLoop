@@ -151,7 +151,8 @@ class AutomixAnalysisScheduler(
         connectivity.stop()
     }
 
-    private val storedAnalyses = MutableSharedFlow<String>(extraBufferCapacity = 16, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    private val storedAnalyses =
+        MutableSharedFlow<String>(replay = 1, extraBufferCapacity = 16, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
     /** Ids of tracks whose analysis was just stored, so the transition planner can replace a plan made without it. */
     val analysisStored: SharedFlow<String> = storedAnalyses.asSharedFlow()

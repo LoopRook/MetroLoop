@@ -53,6 +53,17 @@ data class MixTiming(
         return ((positionMs - fromMs).toFloat() / span).coerceIn(0f, 1f)
     }
 
+    /**
+     * Where the fade really runs when the incoming track is audible only at [actualPositionMs] of the outgoing track: the
+     * planned start, or later when the incoming track was slow to render or the mix began inside the window. It ends at the
+     * planned end, but never sooner than [MIN_LATE_FADE_MS] after it began. A start past the planned end therefore still
+     * ramps over a short span instead of jumping to the end of the fade (a hard cut and a level step).
+     */
+    fun fadeWindowFrom(actualPositionMs: Long): FadeWindow {
+        val from = maxOf(startMs, actualPositionMs)
+        return FadeWindow(startMs = from, endMs = maxOf(endMs, from + MIN_LATE_FADE_MS))
+    }
+
     /** The two gains (0..1) at fade [progress]: the plan's curve, with the headroom trim for the pair. */
     fun gainsAt(progress: Float): MixGains {
         val incoming = curve.incoming(progress)
@@ -64,7 +75,18 @@ data class MixTiming(
     companion object {
         /** A mix never starts in the first second of the outgoing track (or at its window start when that is earlier). */
         const val START_GUARD_MS = 1_000L
+
+        /** The shortest ramp a late start gets, so the gains never step. */
+        const val MIN_LATE_FADE_MS = 1_500L
     }
+}
+
+/** The span of the outgoing track's timeline over which a mix actually fades. */
+data class FadeWindow(
+    val startMs: Long,
+    val endMs: Long,
+) {
+    val lengthMs: Long get() = endMs - startMs
 }
 
 data class MixGains(
@@ -103,9 +125,11 @@ sealed interface AutomixDecision {
 }
 
 object AutomixTransitions {
-    /** The fade seconds used by the planner's timed fallback follow the crossfade length, kept within the planner's 4-30 s. */
-    const val FALLBACK_FADE_MIN_SEC = 4
-    const val FALLBACK_FADE_MAX_SEC = 30
+    /** A position that moved this much more than playing explains is a seek, not a tick. */
+    const val SEEK_TOLERANCE_MS = 1_000L
+
+    /** The fastest playback speed the position can advance at, for telling a seek from normal progress. */
+    const val MAX_PLAYBACK_SPEED = 4L
 
     /**
      * How far before the end of a track the engine must already poll its position finely: the earliest a window can open is
@@ -134,6 +158,33 @@ object AutomixTransitions {
         val timing = plan.toMixTiming() ?: return AutomixDecision.NoMix(plan.reason)
         return AutomixDecision.Mix(timing)
     }
+
+    /**
+     * True when the position went from [previousMs] (seen at [previousAtMs] on the clock) to [positionMs] (at [nowMs]) by more
+     * than playing alone can explain: any move back, or a move forward beyond the elapsed time at the fastest speed. The
+     * plan must be made again after a seek, because the best mix-out point may now be behind the playhead.
+     */
+    fun isSeek(
+        previousMs: Long,
+        previousAtMs: Long,
+        wasPlaying: Boolean,
+        positionMs: Long,
+        nowMs: Long,
+    ): Boolean {
+        val moved = positionMs - previousMs
+        val explained = if (wasPlaying) (nowMs - previousAtMs).coerceAtLeast(0L) * MAX_PLAYBACK_SPEED else 0L
+        return moved < -SEEK_TOLERANCE_MS || moved > explained + SEEK_TOLERANCE_MS
+    }
+
+    /**
+     * Whether the transition's next song is one the engine can mix into: the song right after the current one, the one the
+     * preload prepares. At the end of a repeat-all queue the next index wraps to the start; that song is never preloaded, so
+     * no mix could happen and none is planned or shown.
+     */
+    fun nextIsPreloadable(
+        currentIndex: Int,
+        nextIndex: Int?,
+    ): Boolean = nextIndex != null && nextIndex == currentIndex + 1
 
     /** A plan belongs to exactly one pair of tracks. */
     fun isPlanFor(
@@ -174,7 +225,6 @@ object AutomixTransitions {
         positionMs: Long,
         repeatOne: Boolean,
         sameAlbumGapless: Boolean,
-        fallbackFadeSec: Int,
     ): AutomixPlan =
         AutomixPlanner.plan(
             current = current.toPlannerTrack(currentDurationMs),
@@ -182,11 +232,9 @@ object AutomixTransitions {
             currentAnalysis = currentAnalysis.usableForPlanning(),
             nextAnalysis = nextAnalysis.usableForPlanning(),
             positionMs = positionMs,
-            settings =
-                PlannerSettings(
-                    dynamicAnalysis = true,
-                    fallbackFadeSec = fallbackFadeSec.coerceIn(FALLBACK_FADE_MIN_SEC, FALLBACK_FADE_MAX_SEC),
-                ),
+            // The user's crossfade length is not an input: Automix always takes its own fade, from the analysis or, without
+            // one, the planner's fixed fallback.
+            settings = PlannerSettings(dynamicAnalysis = true),
             queue = PlannerQueueState(repeatOne = repeatOne, sameAlbumGapless = sameAlbumGapless),
         )
 

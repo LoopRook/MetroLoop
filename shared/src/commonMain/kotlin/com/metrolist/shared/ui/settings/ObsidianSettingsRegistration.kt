@@ -26,6 +26,7 @@ import com.metrolist.shared.settings.applyMetroLoopStyle
 import com.metrolist.shared.settings.isOverriddenByMetroLoop
 import com.metrolist.shared.settings.metroLoopBetweenSongs
 import com.metrolist.shared.settings.metroLoopStyleOptions
+import com.metrolist.shared.settings.setMetroLoopCrossfadeSwitch
 import com.metrolist.shared.ui.LocalIsTv
 import com.metrolist.shared.ui.obsidian.layout.isObsidianPhone
 import org.jetbrains.compose.resources.StringResource
@@ -136,7 +137,7 @@ internal fun SettingsGroupRegistryBuilder.metroLoopBetweenSongsRow(
             description = stringResource(Res.string.track_transition_fade_desc),
             checked = settings.crossfadeEnabled,
         ) {
-            settings.crossfadeEnabled = it
+            settings.setMetroLoopCrossfadeSwitch(it)
             host.onSettingChanged(SettingsChangeEffect.AUDIO, null)
         }
         return

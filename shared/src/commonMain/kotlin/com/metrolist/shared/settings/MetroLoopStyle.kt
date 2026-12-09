@@ -187,6 +187,15 @@ var Settings.metroLoopBetweenSongs: BetweenSongs
         metroLoopAutomix = value.automixEnabled()
     }
 
+/**
+ * What Metrolist's own Crossfade switch does where there is no Between songs choice (desktop, iOS): it goes through the
+ * choice, so turning it off also clears a stored Automix key (restored from a backup, say) instead of leaving a hidden
+ * mode behind. Nothing writes `crossfadeEnabled` on its own.
+ */
+fun Settings.setMetroLoopCrossfadeSwitch(on: Boolean) {
+    metroLoopBetweenSongs = if (on) BetweenSongs.CROSSFADE else BetweenSongs.OFF
+}
+
 /** True when songs overlap or are otherwise handled by a between-songs mode: crossfade or Automix. The engines' "mixing" gate. */
 val Settings.metroLoopMixesBetweenSongs: Boolean
     get() = crossfadeEnabled || metroLoopAutomix

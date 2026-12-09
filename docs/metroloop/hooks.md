@@ -26,10 +26,12 @@ A7 adds more hooks in this file (find them with `git grep -n "MetroLoop: Automix
 | Hook | Purpose |
 |---|---|
 | Constructor `analysisStore`, `analysisStored` | The analysis cache and the "analysis stored" signal Automix plans from. |
-| Position collector, first lines | With `metroLoopAutomix` on, `maybeStartAutomixMix` decides and the crossfade decision below it never runs. |
+| Position collector, first lines | With `metroLoopAutomix` on, `noteAutomixSeek` then `maybeStartAutomixMix` run and the crossfade decision below never does. A seek (a position jump playing cannot explain, `AutomixTransitions.isSeek`) bumps `automixSeekEpoch`, an input of the replan. |
+| `automixNextSong` | Automix's next song is only the song right after the current one (the one the preload prepares), so the repeat-all wrap gets no plan and no marker. |
 | `updatePlannedMixWindow`, first branch | With Automix on, the window is the planner's; with it off the T12 code below runs untouched. |
 | `replanAutomix`, `applyAutomixHold`, `maybeStartAutomixMix` | Planning, parking the incoming track at its cue, and the start rule. |
-| `startAndroidCrossfade(mix)` | The optional `mix` replaces the fade window, the incoming cue and the gains; with `mix == null` it is the old crossfade. |
+| `startAndroidCrossfade(mix)` | The optional `mix` replaces the fade window, the incoming cue and the gains; with `mix == null` it is the old crossfade. A late start fades over `MixTiming.fadeWindowFrom` (never shorter than 1.5 s). |
+| `applyAutomixHold(sleepTimer)` | Parks the incoming track only for a live Mix decision; with stop-after-song it drops the preload. |
 | `startPreloadedNextAtEof`, `consumePreloadedNext` | Release an Automix hold so a track that ends without a mix starts the next one from its start. |
 
 ### `androidApp/src/main/kotlin/com/metrolist/android/playback/ExoPlaybackPlayer.kt` (A7)

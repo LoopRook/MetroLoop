@@ -477,9 +477,24 @@ class MetroLoopStyleTest {
         assertEquals(BetweenSongs.CROSSFADE, settings.metroLoopBetweenSongs)
         settings.metroLoopBetweenSongs = BetweenSongs.OFF
         assertFalse(settings.crossfadeEnabled)
-        // Metrolist's own toggle and the choice never disagree: they are one key.
+        // Without Automix, Metrolist's own key and the choice agree. With Automix on they can differ (see the Automix tests):
+        // there are two stored keys, and the choice is the only reader of both.
         settings.crossfadeEnabled = true
         assertEquals(BetweenSongs.CROSSFADE, settings.metroLoopBetweenSongs)
+    }
+
+    @Test
+    fun theCrossfadeSwitchOnPlatformsWithoutTheChoiceGoesThroughTheChoice() {
+        val settings = Settings(MapSettings())
+        settings.setMetroLoopCrossfadeSwitch(true)
+        assertEquals(BetweenSongs.CROSSFADE, settings.metroLoopBetweenSongs)
+        // A stored Automix key (restored from a backup) does not survive turning the switch off.
+        settings.metroLoopBetweenSongs = BetweenSongs.AUTOMIX
+        settings.setMetroLoopCrossfadeSwitch(false)
+        assertEquals(BetweenSongs.OFF, settings.metroLoopBetweenSongs)
+        assertFalse(settings.crossfadeEnabled)
+        assertFalse(settings.metroLoopAutomix)
+        assertFalse(settings.metroLoopMixesBetweenSongs)
     }
 
     @Test

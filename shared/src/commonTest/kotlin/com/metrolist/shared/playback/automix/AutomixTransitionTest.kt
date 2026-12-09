@@ -69,7 +69,6 @@ class AutomixTransitionTest {
         positionMs = positionMs,
         repeatOne = repeatOne,
         sameAlbumGapless = sameAlbumGapless,
-        fallbackFadeSec = 8,
     )
 
     private fun analysedPlan() = plan(currentAnalysis = analysis("a", 240_000), nextAnalysis = analysis("b", 240_000))
@@ -445,5 +444,91 @@ class AutomixTransitionTest {
             val lead = durationSec * 1_000L - assertNotNull(timing).startMs
             assertTrue(lead <= AutomixTransitions.FINE_POLL_LEAD_MS, "duration $durationSec lead $lead")
         }
+    }
+
+    // ---- Fix round 1: seek, late start, repeat-all wrap, user crossfade length -----------------------------------------------
+
+    /** A track whose best mix-out is an interior outro start at 230 s, with the content end at 240 s as the other choice. */
+    private fun analysisWithInteriorMixOut(id: String) =
+        analysis(id, 240_000).copy(
+            mixOutCandidates =
+                listOf(
+                    MixCandidate(230_000, 0.9f, MixCandidateType.OUTRO_START),
+                    MixCandidate(240_000, 0.4f, MixCandidateType.CONTENT_END),
+                ),
+        )
+
+    @Test
+    fun aForwardScrubPastTheAnchorPlansAMixAtTheContentEndAheadOfThePlayhead() {
+        val current = analysisWithInteriorMixOut("a")
+        val next = analysis("b", 240_000)
+        val before = plan(currentAnalysis = current, nextAnalysis = next, positionMs = 100_000L)
+        val after = plan(currentAnalysis = current, nextAnalysis = next, positionMs = 231_000L)
+        val scrubbedTo = 231_000L
+
+        // The plan made before the scrub is behind the playhead: it can never start, and its marker would sit behind the thumb.
+        val stale = assertNotNull(before.toMixTiming())
+        assertEquals(230_000L, stale.endMs)
+        assertFalse(stale.shouldStartAt(scrubbedTo), "the old window is over")
+
+        // Planned again from the new position (the seek triggers this), the mix still happens, after the playhead.
+        val timing = assertNotNull(after.toMixTiming())
+        assertEquals(240_000L, timing.endMs)
+        assertTrue(timing.startMs > scrubbedTo, "the mix starts ahead of the playhead")
+        assertTrue(timing.shouldStartAt(timing.startMs))
+        val window =
+            assertNotNull(
+                AutomixTransitions.plannedWindow(true, null, false, false, "a", "b", after),
+                "the marker is published",
+            )
+        assertTrue(window.startMs > scrubbedTo && window.endMs > scrubbedTo, "the A8 window is ahead of the playhead")
+        assertEquals(timing.startMs, window.startMs)
+        assertEquals(timing.endMs, window.endMs)
+    }
+
+    @Test
+    fun aJumpOfThePositionThatPlayingCannotExplainIsASeek() {
+        // Playing, one tick (500 ms) later: normal progress, even at the fastest speed (4x = 2 s).
+        assertFalse(AutomixTransitions.isSeek(10_000L, 0L, true, 10_500L, 500L))
+        assertFalse(AutomixTransitions.isSeek(10_000L, 0L, true, 12_000L, 500L))
+        // Playing, forward past what 4x explains.
+        assertTrue(AutomixTransitions.isSeek(10_000L, 0L, true, 100_000L, 500L))
+        // Any real move back, and a move while paused.
+        assertTrue(AutomixTransitions.isSeek(100_000L, 0L, true, 20_000L, 500L))
+        assertTrue(AutomixTransitions.isSeek(10_000L, 0L, false, 60_000L, 5_000L))
+        // Paused and still is not a seek, and neither is a long stall between two ticks while playing.
+        assertFalse(AutomixTransitions.isSeek(10_000L, 0L, false, 10_000L, 60_000L))
+        assertFalse(AutomixTransitions.isSeek(10_000L, 0L, true, 20_000L, 10_000L))
+    }
+
+    @Test
+    fun aLateStartFadesOverAShortSpanInsteadOfJumpingToTheEnd() {
+        val timing = assertNotNull(analysedPlan().toMixTiming())
+        // On time: the planned window, unchanged.
+        val onTime = timing.fadeWindowFrom(timing.startMs - 500L)
+        assertEquals(timing.startMs, onTime.startMs)
+        assertEquals(timing.endMs, onTime.endMs)
+        // Inside the window: from where it began, to the planned end.
+        val inside = timing.fadeWindowFrom(timing.startMs + 1_000L)
+        assertEquals(timing.startMs + 1_000L, inside.startMs)
+        assertEquals(timing.endMs, inside.endMs)
+        // Past the planned end: the span is at least the minimum, so the first frame is progress 0, not 1.
+        for (late in listOf(timing.endMs, timing.endMs + 3_000L)) {
+            val window = timing.fadeWindowFrom(late)
+            assertEquals(late, window.startMs)
+            assertTrue(window.lengthMs >= MixTiming.MIN_LATE_FADE_MS, "span ${window.lengthMs}")
+            val first = (late - window.startMs).toFloat() / window.lengthMs
+            val gains = timing.gainsAt(first)
+            assertEquals(0f, first)
+            assertTrue(gains.outgoing > gains.incoming, "the first frame is still the outgoing track")
+        }
+    }
+
+    @Test
+    fun onlyTheSongRightAfterTheCurrentOneIsMixedInto() {
+        assertTrue(AutomixTransitions.nextIsPreloadable(currentIndex = 3, nextIndex = 4))
+        // The repeat-all wrap at the end of the queue points back to index 0, which is never preloaded.
+        assertFalse(AutomixTransitions.nextIsPreloadable(currentIndex = 9, nextIndex = 0))
+        assertFalse(AutomixTransitions.nextIsPreloadable(currentIndex = 9, nextIndex = null))
     }
 }
