@@ -202,7 +202,7 @@ internal fun FluidLineItem(
                     } else {
                         Modifier
                     },
-                ),
+                ).padding(vertical = FluidSpec.GLOW_ROOM_DP.dp),
         horizontalAlignment = line.align.toHorizontal(),
     ) {
         if (wordWipe && entry != null) {
