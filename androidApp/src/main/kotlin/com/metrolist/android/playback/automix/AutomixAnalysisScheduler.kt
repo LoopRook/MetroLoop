@@ -254,7 +254,8 @@ class AutomixAnalysisScheduler(
     }
 
     /**
-     * Decodes and analyses [resource], stores the result (when [useCache]) and logs the timing. With [respectSetting] false the Automix switch is not consulted (debug hook). The outcome is
+     * Decodes and analyses [resource], stores the result (when [useCache]) and logs the timing.
+     * With [respectSetting] false the Automix switch is not consulted (debug hook). The outcome is
      * [AnalysisOutcome.Unsupported] for a kind that cannot be analysed (SABR, HLS/DASH, muxed video) and
      * [AnalysisOutcome.Metered] for a stream on a metered network. Throws on decode failure; cancellation closes
      * the data source so a blocked network read ends promptly.

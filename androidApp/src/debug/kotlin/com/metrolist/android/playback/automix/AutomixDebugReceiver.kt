@@ -63,7 +63,8 @@ class AutomixDebugReceiver : BroadcastReceiver() {
                     )
                 val durationMs = intent.getIntExtra("dur", 0) * 1000L
                 repeat(intent.getIntExtra("repeat", 1)) { run ->
-                    val outcome = scheduler.analyzeResource(id, resource, durationMs, "DEBUG#${run + 1}", useCache = false, respectSetting = false)
+                    val label = "DEBUG#${run + 1}"
+                    val outcome = scheduler.analyzeResource(id, resource, durationMs, label, useCache = false, respectSetting = false)
                     if (outcome !is AnalysisOutcome.Done) Timber.tag(AutomixAnalysisScheduler.TAG).w("debug analysis: %s", outcome)
                 }
             }.onFailure { Timber.tag(AutomixAnalysisScheduler.TAG).w(it, "debug analysis failed") }
