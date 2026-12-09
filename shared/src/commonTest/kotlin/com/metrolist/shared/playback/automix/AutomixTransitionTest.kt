@@ -585,4 +585,21 @@ class AutomixTransitionTest {
         )
         assertEquals(AutomixDecision.NoMix("no-next-track"), decide(plan(next = null), repeatOne = false, nextId = null))
     }
+
+    @Test
+    fun aLateFadeWithLessThanTheFloorLeftEndsWithTheTrack() {
+        val timing = assertNotNull(analysedPlan().toMixTiming())
+        for (left in listOf(250L, 100L, 1L)) {
+            val from = timing.endMs + 100L
+            val window = timing.fadeWindowFrom(from, trackEndMs = from + left)
+            assertTrue(window.endMs <= from + left, "left $left end ${window.endMs - from}")
+            assertTrue(window.endMs > window.startMs)
+        }
+        // A start already at the end of the track still has a (1 ms) span, never a negative one.
+        val atEnd = timing.fadeWindowFrom(timing.endMs + 100L, trackEndMs = timing.endMs)
+        assertEquals(atEnd.startMs + 1L, atEnd.endMs)
+        // With the floor's worth of room the 300 ms floor holds as before.
+        val room = timing.fadeWindowFrom(timing.endMs + 100L, trackEndMs = timing.endMs + 400L)
+        assertEquals(300L, room.lengthMs)
+    }
 }

@@ -311,4 +311,23 @@ class PhaseLockTest {
         assertEquals(0.9f, PhaseLock.MIN_RATE)
         assertEquals(1.1f, PhaseLock.MAX_RATE)
     }
+
+    @Test
+    fun thePreRolledCueIsClampedToTheLimitButNeverPulledBackBelowThePlansCue() {
+        // A late start (outgoing 2 s past the planned start) would add 2 s: held to the limit.
+        assertEquals(6_000L, BeatPhase.preRolledCueMs(5_000, 100_000, 102_000, 100, 1f, limitMs = 6_000))
+        assertEquals(5_000L, BeatPhase.preRolledCueMs(5_000, 100_000, 102_000, 100, 1f, limitMs = 4_000))
+        assertEquals(7_100L, BeatPhase.preRolledCueMs(5_000, 100_000, 102_000, 100, 1f))
+    }
+
+    @Test
+    fun theCueLimitFollowsThePlannersLimitAndLeavesRoomForTheBlend() {
+        val inc = matchAnalysis("n", 507_000, bpm = 120f)
+        // 25% of the track is 126 s, but the absolute limit is 45 s past the audible start (200 ms).
+        assertEquals(45_200L, BeatPhase.cueLimitMs(inc, fadeMs = 8_000, rate = 1f))
+        // A short incoming track: 25% is 7.5 s, and the music left after the cue must still cover the blend (at the rate).
+        val short = matchAnalysis("s", 30_000, bpm = 120f)
+        assertEquals(7_500L, BeatPhase.cueLimitMs(short, fadeMs = 8_000, rate = 1f))
+        assertEquals(30_000L - 27_500L, BeatPhase.cueLimitMs(short, fadeMs = 25_000, rate = 1.1f))
+    }
 }

@@ -20,6 +20,7 @@ import com.metrolist.shared.playback.automix.AutomixTransitions // MetroLoop: Au
 import com.metrolist.shared.playback.automix.BeatPhase // MetroLoop: Automix phase B
 import com.metrolist.shared.playback.automix.MixTiming // MetroLoop: Automix
 import com.metrolist.shared.playback.automix.PhaseLock // MetroLoop: Automix phase B
+import com.metrolist.shared.playback.automix.PhaseLockLoop // MetroLoop: Automix phase B
 import com.metrolist.shared.playback.automix.PlannedMixWindow // MetroLoop: T12
 import com.metrolist.shared.playback.automix.RateSlew // MetroLoop: Automix phase B
 import com.metrolist.shared.playback.automix.StartLatencyTracker // MetroLoop: Automix phase B
@@ -773,15 +774,14 @@ internal class AndroidQueueTransitions(
         crossfadeSkip = null
         crossfadeCompletionGuard.arm(expectedInstanceId)
         crossfadeJob?.cancel()
-        // MetroLoop: Automix phase B. A new mix takes over from an earlier ease-back (the outgoing track is dropped at the swap).
-        rateEaseJob?.cancel()
-        rateEaseJob = null
         val matchRun = mix?.let { matchRunFor(it, token.queueSongId) }
         crossfadeJob =
             scope.launch {
                 // MetroLoop: Automix parks the incoming track at its cue; it starts below, once the player is started. A matched
                 // mix holds it a little further on: where it would have been after the measured start latency, so its beat meets
                 // the outgoing one when the audio really begins.
+                // The start latency is measured from here: the seek to the pre-rolled cue and the start call are part of it.
+                val latencyStartedAtMs = SystemClock.elapsedRealtime()
                 val holdMs =
                     when {
                         mix == null -> {
@@ -800,6 +800,7 @@ internal class AndroidQueueTransitions(
                                 startLatencyMs = startLatency.estimateMs(),
                                 rate = matchRun.baseRate,
                                 userSpeed = player.playbackSpeed.value,
+                                limitMs = matchRun.cueLimitMs(mix.endMs - mix.startMs),
                             )
                         }
                     }
@@ -840,7 +841,7 @@ internal class AndroidQueueTransitions(
                     return@launch
                 }
                 val startPositionMs = player.getRealtimePositionMs()
-                if (mix != null && holdMs > 0L) startLatency.record(SystemClock.elapsedRealtime() - mixStartedAtMs)
+                if (mix != null && holdMs > 0L) startLatency.record(SystemClock.elapsedRealtime() - latencyStartedAtMs)
                 // MetroLoop: Automix. The fade begins where the incoming track actually started rendering (the planned start, or
                 // later when it was slow or the mix began inside the window), so the gains never jump.
                 // A start past the planned end still ramps over a short span (never a jump to the end of the fade).
@@ -950,6 +951,12 @@ internal class AndroidQueueTransitions(
                 crossfadeFramesActive = false
                 crossfadeSkip = null
                 var advanceAfterAbort = false
+                // MetroLoop: Automix phase B. An ease-back still running from an earlier mix belongs to the outgoing track, which is
+                // dropped at the swap; stop it first so it cannot touch the incoming one, and give the outgoing track its own
+                // speed back if the swap does not happen.
+                val easingOutgoing = rateEaseJob != null
+                rateEaseJob?.cancel()
+                rateEaseJob = null
                 if (
                     expectedInstanceId == player.currentPlaybackInstanceId && isPreloadedPlaybackModeCurrent() &&
                     player.swapToPreloadedQueueNext(token, resource, preloadedQueueSongForPromotion())
@@ -980,6 +987,7 @@ internal class AndroidQueueTransitions(
                     advanceAfterAbort = crossfadeCompletionGuard.takeConsumedCompletion()
                     player.setCrossfadeVolumes(100f, 0f)
                     if (matchRun != null) player.setNextPlaybackRate(1f)
+                    if (easingOutgoing) player.setPrimaryPlaybackRate(1f)
                     cancelNextTrackPreload(resetAttempt = false)
                     if (mix != null) Timber.tag(AUTOMIX_TAG).w("mix ended without a swap cur=%s next=%s", mix.trackId, mix.nextTrackId)
                     if (!advanceAfterAbort && expectedInstanceId == player.currentPlaybackInstanceId) player.skipToNext()
@@ -1015,15 +1023,15 @@ internal class AndroidQueueTransitions(
             match.outgoingBpm,
             match.incomingBpm,
             match.longBlendBars,
-            match.beatMs,
-            outBeats,
-            incBeats,
+            PhaseLockLoop(match.incomingRate, outBeats, incBeats, match.beatMs),
+            grids.incoming,
         )
     }
 
     /**
-     * The running state of one matched mix: the base rate, the phase lock, and what the log needs. Rates are applied to the next
-     * player only; they stay within 0.9..1.1 of the user's own speed.
+     * The running state of one matched mix: the pure phase-lock loop plus what the log needs. Rates are applied to the next
+     * player only; they stay within 0.9..1.1 of the user's own speed. The loop is [PhaseLockLoop] (tested with a fake clock);
+     * this class only feeds it the two playing positions and applies the rate it returns.
      */
     private class MatchRun(
         val baseRate: Float,
@@ -1031,62 +1039,40 @@ internal class AndroidQueueTransitions(
         val outgoingBpm: Double,
         val incomingBpm: Double,
         val longBlendBars: Int,
-        private val beatMs: Double,
-        private val outBeats: IntArray,
-        private val incBeats: IntArray,
+        private val loop: PhaseLockLoop,
+        private val incoming: TrackAnalysis,
     ) {
-        private val lock = PhaseLock(baseRate)
-        private var lastStepMs = Long.MIN_VALUE
-        private var lastLogMs = Long.MIN_VALUE
-        private var samples = 0
-        private var within20 = 0
-        private var maxAbsMs = 0.0
-        var currentRate = baseRate
-            private set
+        private var lastLogMs = 0L
+        private var logged = false
+        val currentRate: Float get() = loop.rate
 
-        fun offsetNow(player: AndroidPlaybackPlayer): Double? =
-            BeatPhase.errorMs(outBeats, player.getRealtimePositionMs(), incBeats, player.nextPlaybackPositionMs, baseRate, beatMs)
+        /** How far into the incoming track the pre-rolled cue may go (see [BeatPhase.cueLimitMs]). */
+        fun cueLimitMs(fadeMs: Long): Long = BeatPhase.cueLimitMs(incoming, fadeMs, baseRate)
+
+        fun offsetNow(player: AndroidPlaybackPlayer): Double? = loop.errorNow(player.getRealtimePositionMs(), player.nextPlaybackPositionMs)
 
         fun step(
             player: AndroidPlaybackPlayer,
             nowMs: Long,
             progress: Float,
         ) {
-            if (nowMs - lastStepMs < PhaseLock.EASE_INTERVAL_MS) return
-            lastStepMs = nowMs
-            val error = offsetNow(player)
-            if (error != null) {
-                samples++
-                if (abs(error) <= 20.0) within20++
-                maxAbsMs = maxOf(maxAbsMs, abs(error))
-            }
-            val before = lock.nudges
-            val target = lock.update(nowMs, progress, error)
-            if (target != currentRate) {
-                currentRate = target
-                player.setNextPlaybackRate(target)
-            }
-            if (lock.nudges != before || nowMs - lastLogMs >= LOG_INTERVAL_MS) {
+            val tick = loop.tick(nowMs, progress, player.getRealtimePositionMs(), player.nextPlaybackPositionMs) ?: return
+            if (tick.rateChanged) player.setNextPlaybackRate(tick.rate)
+            if (tick.nudgeStarted || !logged || nowMs - lastLogMs >= LOG_INTERVAL_MS) {
+                logged = true
                 lastLogMs = nowMs
                 Timber.tag(AUTOMIX_TAG).d(
                     "phase err=%sms rate=%.4f median=%sms nudges=%d progress=%.2f",
-                    error?.let { "%.1f".format(it) } ?: "n/a",
-                    currentRate,
-                    lock.lastMedianMs?.let { "%.1f".format(it) } ?: "n/a",
-                    lock.nudges,
+                    tick.errorMs?.let { "%.1f".format(it) } ?: "n/a",
+                    tick.rate,
+                    tick.medianMs?.let { "%.1f".format(it) } ?: "n/a",
+                    loop.nudges,
                     progress,
                 )
             }
         }
 
-        fun summary(): String =
-            "samples=%d within20ms=%s maxAbsMs=%.1f nudges=%d rate=%.4f".format(
-                samples,
-                if (samples > 0) "%.0f%%".format(100.0 * within20 / samples) else "n/a",
-                maxAbsMs,
-                lock.nudges,
-                currentRate,
-            )
+        fun summary(): String = loop.summary()
 
         private companion object {
             const val LOG_INTERVAL_MS = 200L

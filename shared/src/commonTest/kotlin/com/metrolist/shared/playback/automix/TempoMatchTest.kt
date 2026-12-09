@@ -512,4 +512,65 @@ class TempoMatchTest {
         val timed = AutomixPlanner.plan(PlannerTrack("o", 200_000), PlannerTrack("n", 507_000), null, null, 0L)
         assertTrue(timed.incomingCueMs <= 45_000L)
     }
+    // ---- Fix round 1 (review of c59716bd6) -----------------------------------------------------------------------------------
+
+    @Test
+    fun aMisreadTempoOutsideTheRangeStillFoldsBackIntoIt() {
+        // 145 read as 290 (double) and 72 read as 36 (half): the range gate is applied after folding.
+        val doubled = decision(outBpm = 145f, incBpm = 290f)
+        assertEquals(MatchTier.BEATMATCHED, doubled.tier)
+        assertEquals(0.5, doubled.octave)
+        assertEquals(1f, doubled.rate, 0.002f)
+        val halved = decision(outBpm = 72f, incBpm = 36f)
+        assertEquals(MatchTier.BEATMATCHED, halved.tier)
+        assertEquals(2.0, halved.octave)
+        // A tempo that no octave brings into the range is still refused, and so is an outgoing tempo outside it.
+        assertEquals(MatchTier.DJ_ASSISTED, decision(outBpm = 145f, incBpm = 36f).tier)
+        assertEquals(MatchTier.PLAIN_CROSSFADE, decision(outBpm = 290f, incBpm = 145f).tier)
+    }
+
+    @Test
+    fun aFoldedTempoOutsideTheRangeIsPlain() {
+        // 15 BPM folds to 30 at best: no octave of it is a usable tempo.
+        assertEquals(MatchTier.PLAIN_CROSSFADE, decision(outBpm = 120f, incBpm = 15f).tier)
+        assertEquals(MatchTier.PLAIN_CROSSFADE, decision(outBpm = 30f, incBpm = 30f).tier)
+    }
+
+    @Test
+    fun anAlignmentFailureKeepsTheRealIncomingTempoInTheLog() {
+        val (outTrack, out, incPair) = pair(145f, 145f)
+        // A grid that stops 50 s before the end of the track cannot carry the planned window.
+        val shortGrid = out.copy(beats = BeatGrid(0, 413.79f, List(450) { 0 }))
+        val p = AutomixPlanner.plan(outTrack, incPair.first, shortGrid, incPair.second, 0L, on)
+        val match = assertNotNull(p.match)
+        assertEquals(MatchTier.DJ_ASSISTED, match.tier)
+        assertEquals("alignment", match.reason)
+        assertTrue(match.incomingBpm > 100.0, "incomingBpm ${match.incomingBpm}")
+        assertTrue(match.detail.startsWith("beats do not line up"), match.detail)
+        assertFalse(AutomixTransitions.describe(p, true, true).contains("->0.0"))
+    }
+
+    @Test
+    fun aLongBlendThatDoesNotFitFallsBackToTheNormalLengthAndKeepsTheMatch() {
+        // The mix-out point moves from the content end in small steps; whatever the end, a pair that is matched at the normal
+        // length must stay matched (never become DJ_ASSISTED "alignment" because a long blend tripped the lead rule).
+        val outMs = 240_000L
+        val incMs = 220_000L
+        val inc = matchAnalysis("n", incMs, bpm = 128f, introEndMs = 60_000, outroStartMs = 180_000, energy = flatEnergy(incMs))
+        for (cliff in 3_000..5_000 step 100) {
+            val out =
+                matchAnalysis(
+                    "o",
+                    outMs,
+                    bpm = 128f,
+                    introEndMs = 16_000,
+                    outroStartMs = 180_000,
+                    energy = flatEnergy(outMs),
+                    mixOut = listOf(MixCandidate((outMs - cliff).toInt(), 0.9f, MixCandidateType.ENERGY_CLIFF)),
+                )
+            val p = AutomixPlanner.plan(PlannerTrack("o", outMs), PlannerTrack("n", incMs), out, inc, 0L, on)
+            assertEquals(MatchTier.BEATMATCHED, p.match?.tier, "cliff $cliff: ${p.match?.reason} ${p.match?.detail}")
+            assertEquals(1f, p.match?.incomingRate)
+        }
+    }
 }

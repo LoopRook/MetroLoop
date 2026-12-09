@@ -62,10 +62,22 @@ object BeatPhase {
         startLatencyMs: Long,
         rate: Float,
         userSpeed: Float = 1f,
+        limitMs: Long = Long.MAX_VALUE,
     ): Long {
         val behind = (outgoingPositionMs - plannedStartMs).coerceAtLeast(0L) + (startLatencyMs * userSpeed).toLong()
-        return cueMs + (behind * rate).toLong()
+        // Never before the plan's cue, and never past [limitMs] (but a limit below the cue does not pull the cue back).
+        return (cueMs + (behind * rate).toLong()).coerceAtMost(maxOf(limitMs, cueMs))
     }
+
+    /**
+     * The furthest the pre-rolled cue of [inc] may go: the planner's own limit (25% of the track, at most 45 s past the audible
+     * start), and early enough that the incoming track still has [fadeMs] x [rate] of music left to play during the blend.
+     */
+    fun cueLimitMs(
+        inc: TrackAnalysis,
+        fadeMs: Long,
+        rate: Float,
+    ): Long = minOf(AutomixPlanner.incomingSkipLimit(inc.durationMs, inc), inc.durationMs - (fadeMs * rate).toLong())
 }
 
 /** The measured time between the start command and the first rendered audio of the incoming track: the median of the last five. */
@@ -104,6 +116,8 @@ class PhaseLock(
     private val baseRate: Float,
     private val minRate: Float = MIN_RATE,
     private val maxRate: Float = MAX_RATE,
+    /** How long the applied rate takes to follow a nudge (the engine slews it): the settle waits for that too. */
+    private val rampMs: Long = 0L,
 ) {
     private val window = DoubleArray(SAMPLES)
     private var filled = 0
@@ -151,7 +165,7 @@ class PhaseLock(
         val durationMs = min(max((abs(median) / fraction).toLong(), MIN_NUDGE_MS), MAX_NUDGE_MS)
         nudgeRate = rate
         nudgeUntilMs = nowMs + durationMs
-        settleUntilMs = nudgeUntilMs + SETTLE_MS
+        settleUntilMs = nudgeUntilMs + SETTLE_MS + rampMs
         nudges++
         return rate
     }
@@ -188,4 +202,100 @@ object RateSlew {
             target < current - maxStep -> current - maxStep
             else -> target
         }
+}
+
+/**
+ * Decides whether a periodic tick is due. The first call is always due (no sentinel arithmetic: a "last time" of
+ * `Long.MIN_VALUE` would overflow in `now - last`), later calls are due once [intervalMs] has passed since the last due one.
+ */
+class TickGate(
+    private val intervalMs: Long,
+) {
+    private var lastMs = 0L
+    private var started = false
+
+    fun due(nowMs: Long): Boolean {
+        if (started && nowMs - lastMs < intervalMs) return false
+        started = true
+        lastMs = nowMs
+        return true
+    }
+}
+
+/**
+ * The whole loop of one matched mix, with time passed in: every [PhaseLock.EASE_INTERVAL_MS] it measures the beat error of the
+ * two playing positions, asks the [PhaseLock] for a rate, and moves the applied rate toward it by at most
+ * [PhaseLock.EASE_STEP] per tick ([RateSlew], so a nudge is a ramp, never a step). The engine only feeds it positions and
+ * applies [Tick.rate]; the statistics for the `match done` log line are kept here.
+ */
+class PhaseLockLoop(
+    val baseRate: Float,
+    private val outBeatsMs: IntArray,
+    private val incBeatsMs: IntArray,
+    private val periodMs: Double,
+) {
+    private val gate = TickGate(PhaseLock.EASE_INTERVAL_MS)
+    private val lock = PhaseLock(baseRate, rampMs = RAMP_MS)
+
+    /** The rate applied to the incoming track now. */
+    var rate: Float = baseRate
+        private set
+
+    var samples: Int = 0
+        private set
+    var withinTwentyMs: Int = 0
+        private set
+    var maxAbsErrorMs: Double = 0.0
+        private set
+    val nudges: Int get() = lock.nudges
+
+    class Tick(
+        val errorMs: Double?,
+        val rate: Float,
+        val rateChanged: Boolean,
+        val nudgeStarted: Boolean,
+        val medianMs: Double?,
+    )
+
+    /** The beat offset right now (positive: the incoming beat is early), or null without a grid around the positions. */
+    fun errorNow(
+        outPositionMs: Long,
+        incPositionMs: Long,
+    ): Double? = BeatPhase.errorMs(outBeatsMs, outPositionMs, incBeatsMs, incPositionMs, baseRate, periodMs)
+
+    /** One frame: null when no tick is due, else what was measured and the rate to apply. */
+    fun tick(
+        nowMs: Long,
+        progress: Float,
+        outPositionMs: Long,
+        incPositionMs: Long,
+    ): Tick? {
+        if (!gate.due(nowMs)) return null
+        val error = errorNow(outPositionMs, incPositionMs)
+        if (error != null) {
+            samples++
+            if (abs(error) <= WITHIN_MS) withinTwentyMs++
+            maxAbsErrorMs = max(maxAbsErrorMs, abs(error))
+        }
+        val nudgesBefore = lock.nudges
+        val target = lock.update(nowMs, progress, error)
+        val next = RateSlew.step(rate, target)
+        val changed = next != rate
+        rate = next
+        return Tick(error, rate, changed, lock.nudges != nudgesBefore, lock.lastMedianMs)
+    }
+
+    /** The `match done` statistics. */
+    fun summary(): String {
+        val share = if (samples > 0) "${round(100.0 * withinTwentyMs / samples).toInt()}%" else "n/a"
+        return "samples=$samples within20ms=$share maxAbsMs=${tenth(maxAbsErrorMs)} nudges=$nudges rate=$rate"
+    }
+
+    companion object {
+        /** A nudge of [PhaseLock.NUDGE] takes this long to be reached (and again to be left) at [PhaseLock.EASE_STEP] per tick. */
+        const val RAMP_MS = 600L
+        const val WITHIN_MS = 20.0
+
+        fun tenth(value: Double): Double = round(value * 10.0) / 10.0
+    }
 }

@@ -74,7 +74,6 @@ internal object MatchedMixPlanner {
                     base.copy(
                         tier = MatchTier.DJ_ASSISTED,
                         reason = REASON_ALIGNMENT,
-                        incomingBpm = 0.0,
                         detail = "beats do not line up with the planned window (${decision.detail})",
                     ),
             )
@@ -113,6 +112,7 @@ internal object MatchedMixPlanner {
 
         var count = originalBeats
         var bars = 0
+        val shortEndIndex = endIndex
         val longBars = longBlendBars(out, inc, outBeats, endIndex, cue, rate, period, nextDuration, contentEnd)
         if (longBars != 0) {
             val long = 4 * longBars
@@ -125,14 +125,26 @@ internal object MatchedMixPlanner {
                 bars = longBars
             }
         }
+
+        // A long blend that does not fit falls back to the ordinary length instead of giving the match up.
+        fun backToNormalLength() {
+            endIndex = shortEndIndex
+            count = originalBeats
+            bars = 0
+        }
+        if (bars != 0 && endIndex - count < 0) backToNormalLength()
         if (endIndex - count < 0) return null
 
         // The window may not open earlier than max(fade + 4 s, 18 s) before the end of the music.
         fun opensTooEarly(n: Int) = outBeats[endIndex - n] < contentEnd - max(n * period + C.LEAD_EXTRA_MS, C.MIN_LEAD_MS.toDouble())
         while (count > 1 && endIndex - count >= 0 && opensTooEarly(count)) {
-            if (bars != 0) return null
+            if (bars != 0) {
+                backToNormalLength()
+                continue
+            }
             count--
         }
+        if (endIndex - count < 0) return null
         val startMs = outBeats[endIndex - count].toLong()
         val endMs = outBeats[endIndex].toLong()
         val fadeMs = endMs - startMs

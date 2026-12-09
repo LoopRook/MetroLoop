@@ -112,15 +112,18 @@ object TempoMatcher {
             incFolded: Double = incBpm,
         ) = TempoDecision(tier, rate.toFloat(), octave, outBpm, incFolded, reason, detail)
 
-        for ((name, bpm) in listOf("outgoing" to outBpm, "incoming" to incBpm)) {
-            if (bpm !in C.MATCH_MIN_BPM..C.MATCH_MAX_BPM) {
-                return result(
-                    MatchTier.PLAIN_CROSSFADE,
-                    REASON_BPM_RANGE,
-                    "tempo ${one(bpm)} BPM outside ${C.MATCH_MIN_BPM.toInt()}-${C.MATCH_MAX_BPM.toInt()} ($name)",
-                )
-            }
-        }
+        // The outgoing tempo is taken as read. The incoming one is range-checked after octave folding (below): a 2x or 1/2 misread
+        // that lands outside 40-220 must still be able to fold back into it.
+        fun outOfRange(
+            name: String,
+            bpm: Double,
+        ) = result(
+            MatchTier.PLAIN_CROSSFADE,
+            REASON_BPM_RANGE,
+            "tempo ${one(bpm)} BPM outside ${C.MATCH_MIN_BPM.toInt()}-${C.MATCH_MAX_BPM.toInt()} ($name)",
+        )
+        if (outBpm !in C.MATCH_MIN_BPM..C.MATCH_MAX_BPM) return outOfRange("outgoing", outBpm)
+        if (incBpm <= 0.0) return outOfRange("incoming", incBpm)
         for ((name, track) in listOf("outgoing" to out, "incoming" to inc)) {
             if (!track.hasBeatGrid) return result(MatchTier.PLAIN_CROSSFADE, REASON_NO_GRID, "no beat grid ($name)")
         }
@@ -153,6 +156,7 @@ object TempoMatcher {
         var best = octaves[0]
         for (o in octaves) if (abs(ln(outBpm / (incBpm * o))) < abs(ln(outBpm / (incBpm * best)))) best = o
         val folded = incBpm * best
+        if (folded !in C.MATCH_MIN_BPM..C.MATCH_MAX_BPM) return outOfRange("incoming", folded)
         val rate = outBpm / folded
         val octaveNote = if (best == 1.0) "" else " (incoming read x$best)"
         return when {

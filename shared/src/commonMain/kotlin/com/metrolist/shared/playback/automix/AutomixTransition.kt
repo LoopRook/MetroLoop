@@ -75,7 +75,14 @@ data class MixTiming(
     ): FadeWindow {
         val from = maxOf(startMs, actualPositionMs)
         val late = from + MIN_LATE_FADE_MS
-        val end = if (endMs >= late) endMs else minOf(late, maxOf(trackEndMs, from + MIN_LATE_FLOOR_MS))
+        // With room left the ramp is at least MIN_LATE_FLOOR_MS (so a late start never jumps); with less than that left of the
+        // track it ends with the track, however short.
+        val end =
+            when {
+                endMs >= late -> endMs
+                trackEndMs - from >= MIN_LATE_FLOOR_MS -> minOf(late, trackEndMs)
+                else -> maxOf(trackEndMs, from + 1L)
+            }
         return FadeWindow(startMs = from, endMs = end)
     }
 
