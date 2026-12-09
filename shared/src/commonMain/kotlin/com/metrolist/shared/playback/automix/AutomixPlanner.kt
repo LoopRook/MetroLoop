@@ -62,6 +62,7 @@ object AutomixPlanner {
     const val REASON_PLANNED = "automix-planned"
     const val REASON_LOW_CONFIDENCE = "automix-planned-low-confidence"
     const val REASON_SMART = "smart-duration"
+    const val REASON_BEAT_ONLY = "automix-planned-beat-only"
     const val REASON_FALLBACK_PREFIX = "automix-fallback-"
 
     fun plan(
@@ -109,20 +110,26 @@ object AutomixPlanner {
             return timed(current.id, duration, position, duration, fade, 0L, REASON_MANUAL, C.MIN_START_POSITION_MS)
         }
 
-        // An analysis that is stale, foreign, empty or incomplete counts as no analysis at all; one that is whole but whose
-        // beat or bar grid cannot be trusted still gives the same timed fade, with its own reason.
+        // An analysis that is stale, foreign, empty or incomplete counts as no analysis at all. A whole analysis whose beat
+        // grid cannot be trusted gives the same timed fade with its own reason. Trusted beats with untrusted bars (dance
+        // music: steady kick, unknowable bar phase) are planned on beats alone. Trusted bars get the full mix.
         val out = knownAnalysis(currentAnalysis, current.id, duration)
         val inc = knownAnalysis(nextAnalysis, next.id, nextDuration)
         if (out == null || inc == null) {
             return fallbackMix(current.id, duration, position, nextDuration, out, inc, REASON_PLANNED)
         }
-        if (!out.gridTrusted() || !inc.gridTrusted()) {
-            return fallbackMix(current.id, duration, position, nextDuration, out, inc, REASON_LOW_CONFIDENCE)
-        }
-
-        val mix = smartMix(current.id, duration, position, nextDuration, out, inc)
+        val trust = minOf(out.gridTrust(), inc.gridTrust())
+        val mix =
+            when (trust) {
+                GridTrust.NONE -> return fallbackMix(current.id, duration, position, nextDuration, out, inc, REASON_LOW_CONFIDENCE)
+                GridTrust.BEATS -> beatOnlyMix(current.id, duration, position, nextDuration, out, inc)
+                GridTrust.BARS -> smartMix(current.id, duration, position, nextDuration, out, inc)
+            }
         return mix ?: rescueMix(current.id, duration, position, nextDuration, "invalid-window")
     }
+
+    /** How much of an analysis's grid can be planned on. Ordered, so the weaker of two tracks decides. */
+    private enum class GridTrust { NONE, BEATS, BARS }
 
     // ---- Branches that need no analysis -----------------------------------------------------------------------
 
@@ -287,6 +294,95 @@ object AutomixPlanner {
         )
     }
 
+    /**
+     * A mix on beats only, for a grid whose beats are trusted and whose bars are not. Nothing is anchored to a bar or a
+     * phrase: the window ends on the last beat at or before the content end (no outro or other bar-derived exit), lasts a
+     * whole number of beats (8 or 16 where the limits allow, so the phrase is still likely to line up), starts on a beat,
+     * and the incoming cue is moved onto a beat of its own track.
+     */
+    private fun beatOnlyMix(
+        trackId: String,
+        duration: Long,
+        position: Long,
+        nextDuration: Long,
+        out: TrackAnalysis,
+        inc: TrackAnalysis,
+    ): AutomixPlan? {
+        val beat = beatMs(out)
+        val beats = out.beatTimesMs()
+        val contentEnd = resolveContentEnd(out, duration)
+        val endIndex = beats.indexOfLast { it <= contentEnd }
+        if (beat <= 0.0 || endIndex < 0 || contentEnd - beats[endIndex] > C.BEAT_ONLY_END_SNAP_BEATS * beat) return null
+        val endMs = beats[endIndex].toLong()
+
+        val minFade = (C.MIN_FADE_BEATS * beat).coerceIn(C.MIN_FADE_FLOOR_MS, C.MIN_FADE_CEIL_MS)
+        val maxFade =
+            minOf(
+                C.MAX_FADE_BEATS * beat,
+                C.MAX_FADE_MS.toDouble(),
+                C.MAX_FADE_TRACK_FRACTION * endMs,
+                C.MAX_FADE_TRACK_FRACTION * nextDuration,
+            )
+
+        val latest = (nextDuration * C.MAX_INCOMING_SKIP_FRACTION).toLong()
+        val cue = incomingCuePoint(inc, latest, nextDuration, bars = false)
+        val audible = inc.audibleStartMs.toLong()
+        val distinctMixIn = cue > audible + C.DISTINCT_MIX_IN_MS
+        val lead = if (distinctMixIn) (cue - audible).toDouble() else 0.0
+        val wanted = max(overlapMs(out, inc), lead + C.INTRO_FADE_SHARE * minFade)
+
+        var count = beatCount(wanted, beat, min(minFade, maxFade), maxFade)
+
+        // The mix may not open earlier than max(fade + 4 s, 18 s) before the end of the music.
+        fun opensTooEarly(n: Int) = beats[endIndex - n] < contentEnd - max(n * beat + C.LEAD_EXTRA_MS, C.MIN_LEAD_MS.toDouble())
+        while (count > 1 && endIndex - count >= 0 && opensTooEarly(count)) count--
+        if (endIndex - count < 0) return null
+        val startMs = beats[endIndex - count].toLong()
+        val fadeMs = endMs - startMs
+        if (fadeMs < min(C.MIN_FADE_MS, C.SHORT_TRACK_MIN_FADE_MS)) return null
+
+        val incomingStart = if (distinctMixIn) max(audible, cue - fadeMs) else cue
+        val onBeat = nearestBeat(inc, incomingStart)
+        val cueMs = capIncomingSkip(onBeat, latest, beatMs(inc), stepBeats = 1)
+
+        return AutomixPlan(
+            trackId = trackId,
+            shouldStart = shouldStart(position, startMs, duration, C.MIN_START_POSITION_MS),
+            transitionStartMs = startMs,
+            transitionEndMs = endMs,
+            incomingCueMs = cueMs,
+            fadeDurationMs = fadeMs,
+            gainCurve = GainCurve.FILTER,
+            style = PlanStyle.MIX,
+            reason = REASON_BEAT_ONLY,
+        )
+    }
+
+    /**
+     * Beats in the fade: 8 when that covers [wanted], else 16, backed off to 8 or to what fits under [maxFade], and raised to
+     * 16 or to the least that reaches [minFade] (a fast track needs 16 beats to last 4 s).
+     */
+    private fun beatCount(
+        wanted: Double,
+        beat: Double,
+        minFade: Double,
+        maxFade: Double,
+    ): Int {
+        val fits = max(1, (maxFade / beat).toInt())
+        var n = if (wanted <= C.OVERLAP_BEATS_SHORT * beat) C.OVERLAP_BEATS_SHORT else C.OVERLAP_BEATS_LONG
+        if (n > fits) n = if (C.OVERLAP_BEATS_SHORT <= fits) C.OVERLAP_BEATS_SHORT else fits
+        if (n * beat < minFade) {
+            n = if (C.OVERLAP_BEATS_LONG <= fits) C.OVERLAP_BEATS_LONG else min(fits, ceil(minFade / beat).toInt())
+        }
+        return n
+    }
+
+    /** The beat of [a] closest to [timeMs], or [timeMs] itself when the analysis has no beats. */
+    private fun nearestBeat(
+        a: TrackAnalysis,
+        timeMs: Long,
+    ): Long = nearest(a.beatTimesMs(), timeMs.toDouble(), Double.MAX_VALUE, 0.0)?.roundToLong() ?: timeMs
+
     /** The end of the music: the analysed content end, or the track end when that is missing or past the track. */
     private fun resolveContentEnd(
         out: TrackAnalysis,
@@ -314,12 +410,18 @@ object AutomixPlanner {
         val rank: Double,
     )
 
-    /** Mix-in candidates best first: score + type weight, a bonus on a downbeat, a penalty close to the audible start. */
-    internal fun rankMixIn(a: TrackAnalysis): List<Ranked> {
+    /**
+     * Mix-in candidates best first: score + type weight, a bonus on a downbeat, a penalty close to the audible start.
+     * With [bars] false (bar phase not trusted) phrase candidates are left out and the bonus is for a beat.
+     */
+    internal fun rankMixIn(
+        a: TrackAnalysis,
+        bars: Boolean = true,
+    ): List<Ranked> {
         val beat = beatMs(a).takeIf { it > 0.0 } ?: DEFAULT_BEAT_MS
-        val downbeats = a.downbeatTimesMs()
+        val downbeats = if (bars) a.downbeatTimesMs() else a.beatTimesMs()
         return a.mixInCandidates
-            .filter { it.timeMs >= 0 }
+            .filter { it.timeMs >= 0 && (bars || it.type != MixCandidateType.PHRASE) }
             .map { c ->
                 var rank = c.score + mixInWeight(c.type)
                 if (nearest(downbeats, c.timeMs.toDouble(), beat / 2, 0.0) != null) rank += C.DOWNBEAT_BONUS
@@ -395,14 +497,27 @@ object AutomixPlanner {
     /**
      * The point of the incoming track the mix aims for, never beyond [latest] (25% of the track). Order: the best ranked
      * mix-in candidate that fits; else the intro end (or audible start, or first beat) moved onto a downbeat; else the
-     * second phrase boundary; else the eighth downbeat.
+     * second phrase boundary; else the eighth downbeat. With [bars] false nothing bar- or phrase-anchored is used: the
+     * intro end and phrases are skipped, and beats stand in for downbeats (the first beat after the audible start, else
+     * the beat eight bars in).
      */
     internal fun incomingCuePoint(
         a: TrackAnalysis,
         latest: Long,
         duration: Long,
+        bars: Boolean = true,
     ): Long {
-        rankMixIn(a).firstOrNull { it.timeMs <= latest }?.let { return it.timeMs.toLong() }
+        rankMixIn(a, bars).firstOrNull { it.timeMs <= latest }?.let { return it.timeMs.toLong() }
+        if (!bars) {
+            val beats = a.beatTimesMs()
+            val from = (a.audibleStartMs.takeIf { it > 0 } ?: a.beats?.firstMs ?: 0).toLong().coerceAtLeast(0L)
+            val eighthBar = C.BARS_PER_PHRASE_FALLBACK_INDEX * C.BEATS_PER_BAR
+            if (from > 0L && from < duration - C.MIN_INCOMING_CLEARANCE_MS) {
+                beats.firstOrNull { it >= from }?.let { return within(latest, beats, it.toLong()) }
+            }
+            if (beats.size > eighthBar) return within(latest, beats, beats[eighthBar].toLong())
+            return within(latest, beats, from)
+        }
 
         val downbeats = a.downbeatTimesMs()
         val start = (a.introEndMs ?: a.audibleStartMs.takeIf { it > 0 } ?: a.beats?.firstMs ?: 0).toLong().coerceAtLeast(0L)
@@ -427,15 +542,16 @@ object AutomixPlanner {
         return before?.toLong() ?: latest
     }
 
-    /** Pulls a start that overshoots the 25% limit back in whole bars. */
+    /** Pulls a start that overshoots the 25% limit back in whole bars (whole beats when [stepBeats] is 1). */
     private fun capIncomingSkip(
         startMs: Long,
         latest: Long,
         beatMs: Double,
+        stepBeats: Int = C.BEATS_PER_BAR,
     ): Long {
         if (startMs <= latest) return startMs
         val over = startMs - latest
-        val bar = C.BEATS_PER_BAR * beatMs
+        val bar = stepBeats * beatMs
         val pulled = if (bar > 0.0) (ceil(over / bar) * bar).roundToLong() else over
         return max(0L, startMs - pulled).coerceAtMost(latest)
     }
@@ -592,11 +708,23 @@ object AutomixPlanner {
     }
 
     /**
-     * Whether the beat and bar grid can be planned on: a tempo, and both the beat and the downbeat confidence above their
-     * gates. A grid whose beats are steady but whose bar phase is a guess (four-on-the-floor) is not trusted, because the
-     * start would land off the phrase. This is the one place the confidence fields are read: when the analysis core
-     * exposes its breakdown (tempo, beat alignment, stability, downbeat), the decision belongs here and nowhere else.
+     * How far the grid can be planned on. These two functions are the only place the confidence fields are read: when the
+     * analysis core exposes its breakdown (tempo, beat alignment, stability, downbeat), the decision belongs here and
+     * nowhere else.
      */
-    private fun TrackAnalysis.gridTrusted(): Boolean =
-        hasBeatGrid && beatConfidence >= C.MIN_BEAT_CONFIDENCE && downbeatConfidence >= C.MIN_DOWNBEAT_CONFIDENCE
+    private fun TrackAnalysis.gridTrust(): GridTrust =
+        when {
+            !beatsTrusted() -> GridTrust.NONE
+            !barsTrusted() -> GridTrust.BEATS
+            else -> GridTrust.BARS
+        }
+
+    /** A tempo and a beat grid that is really there: enough to plan on beats. */
+    private fun TrackAnalysis.beatsTrusted(): Boolean = hasBeatGrid && beatConfidence >= C.MIN_BEAT_CONFIDENCE
+
+    /**
+     * The bar phase can be believed too, so bars and phrases may anchor the mix. Dance music with a kick on every beat has
+     * a steady grid and an unknowable bar phase: it fails here and is planned on beats alone.
+     */
+    private fun TrackAnalysis.barsTrusted(): Boolean = beatsTrusted() && downbeatConfidence >= C.MIN_DOWNBEAT_CONFIDENCE
 }
