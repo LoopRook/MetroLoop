@@ -271,6 +271,7 @@ import com.metrolist.shared.ui.obsidian.immersive.fullBleedTransitionSlotAvailab
 import com.metrolist.shared.ui.obsidian.immersive.immersiveCardHidden // MetroLoop: T14 Immersive Player Mode
 import com.metrolist.shared.ui.obsidian.immersive.immersiveCardTransitionActive // MetroLoop: T14 Immersive Player Mode
 import com.metrolist.shared.ui.obsidian.immersive.immersiveHidesStatusBar // MetroLoop: T14 Immersive Player Mode
+import com.metrolist.shared.ui.obsidian.immersive.immersivePosterAlpha // MetroLoop: T14 Immersive Player Mode
 import com.metrolist.shared.ui.obsidian.immersive.movingCoverShown // MetroLoop: T14 Immersive Player Mode
 import com.metrolist.shared.ui.obsidian.immersive.rememberObsidianImmersive // MetroLoop: T14 Immersive Player Mode
 import com.metrolist.shared.ui.obsidian.immersive.rememberVideoCoverChange // MetroLoop: T14 Immersive Player Mode
@@ -1742,7 +1743,9 @@ fun PlayerScreen(
                                             maxPx = rootHeightPx,
                                         ),
                                     transitionOn = fullBleedTransitionOn,
-                                    posterAlpha = { 1f - animationShown },
+                                    // Only while an animated cover is on screen does the poster step aside. When the song changes to a
+                                    // still the video is gone at once, so the poster is fully there at once, not fading in from nothing.
+                                    posterAlpha = { immersivePosterAlpha(isArtworkCover, animationShown) },
                                     video = if (isArtworkCover) ({ artworkOverlay(Modifier.fillMaxSize()) }) else null,
                                 )
                             }

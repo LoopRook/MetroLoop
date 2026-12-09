@@ -5,6 +5,7 @@ package com.metrolist.shared.ui.obsidian.immersive
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ArtworkLetterboxTest {
@@ -169,4 +170,122 @@ class ArtworkLetterboxTest {
         crop.fill(480f, 360f, 1080f, 1700f)
         assertEquals(0f, crop.top, 0.001f)
     }
+
+    // region keying and the cache
+
+    private val barred = ArtworkContent(0f, 13f / 96f, 1f, 1f - 13f / 96f)
+
+    @Test
+    fun aResultIsOnlyEverUsedForTheUrlItWasComputedFor() {
+        // The pane is kept while its URL changes from A to B. A's result must not be handed to B.
+        assertEquals(barred, resolveLetterbox("a", cached = null, computedUrl = "a", computed = barred))
+        assertNull(resolveLetterbox("b", cached = null, computedUrl = "a", computed = barred))
+        // Nothing computed yet: unknown, which the pane draws as the whole cover.
+        assertNull(resolveLetterbox("a", cached = null, computedUrl = null, computed = null))
+    }
+
+    @Test
+    fun theCachedResultForTheNewUrlWinsOverWhatWasComputedForTheOldOne() {
+        val full = ArtworkContent.Full
+        assertEquals(full, resolveLetterbox("b", cached = full, computedUrl = "a", computed = barred))
+        // And a cached result for the same URL wins over a stale computed one.
+        assertEquals(barred, resolveLetterbox("a", cached = barred, computedUrl = "a", computed = full))
+    }
+
+    @Test
+    fun theCacheKeepsOneResultPerUrlAndForgetsTheOldest() {
+        val cache = LetterboxCache(capacity = 2)
+        assertNull(cache.peek("a"))
+        cache.put("a", barred)
+        cache.put("b", ArtworkContent.Full)
+        assertEquals(barred, cache.peek("a"))
+        // Reading does not refresh: a is still the oldest, so the third entry evicts it.
+        cache.put("c", ArtworkContent.Full)
+        assertNull(cache.peek("a"))
+        assertEquals(ArtworkContent.Full, cache.peek("b"))
+        // Putting a URL again replaces its result and makes it the newest.
+        cache.put("b", barred)
+        cache.put("d", ArtworkContent.Full)
+        assertNull(cache.peek("c"))
+        assertEquals(barred, cache.peek("b"))
+    }
+
+    @Test
+    fun aSkipSequenceCropsEachCoverWithItsOwnBars() {
+        // Normal, letterboxed, normal: the pane's URL changes twice. Each cover gets exactly its own result.
+        val cache = LetterboxCache()
+        cache.put("normal1", ArtworkContent.Full)
+        cache.put("video", barred)
+        cache.put("normal2", ArtworkContent.Full)
+        var computedUrl: String? = null
+        var computed: ArtworkContent? = null
+        for ((url, expected) in listOf("normal1" to ArtworkContent.Full, "video" to barred, "normal2" to ArtworkContent.Full)) {
+            val shown = resolveLetterbox(url, cache.peek(url), computedUrl, computed)
+            assertEquals(expected, shown, url)
+            computedUrl = url
+            computed = shown
+        }
+    }
+
+    // endregion
+
+    // region the prepared bitmap is not the source
+
+    @Test
+    fun aBitmapWithTheSourceAspectKeepsTheFractions() {
+        val content = ArtworkContent(0f, 0.125f, 1f, 0.875f, sourceAspect = 4f / 3f)
+        val mapped = content.inBitmap(1600, 1200)
+        near(0.125f, mapped.top)
+        near(0.875f, mapped.bottom)
+        near(0f, mapped.left)
+    }
+
+    @Test
+    fun aPillarboxedCoverIsNotZoomedWhenTheBitmapIsCentreCroppedNarrower() {
+        // A 16:9 source with 4:3 content between bars at 0.125 and 0.875. The player's bitmap shows only the middle 31.6 percent
+        // of its width (a 9:16 crop), which lies entirely inside the picture, so nothing more may be cut from it.
+        val content = ArtworkContent(0.125f, 0f, 0.875f, 1f, sourceAspect = 16f / 9f)
+        val mapped = content.inBitmap(1080, 1920)
+        near(0f, mapped.left)
+        near(1f, mapped.right)
+        near(0f, mapped.top)
+        near(1f, mapped.bottom)
+    }
+
+    @Test
+    fun pillarBarsThatReachIntoTheVisibleMiddleAreCutInTheBitmapsOwnSpace() {
+        // A 4:3 source with bars 0.3 each side; the bitmap is a 2:3 crop, so it shows [0.25, 0.75] of the width.
+        val content = ArtworkContent(0.3f, 0f, 0.7f, 1f, sourceAspect = 4f / 3f)
+        val mapped = content.inBitmap(1000, 1500)
+        near(0.1f, mapped.left)
+        near(0.9f, mapped.right)
+    }
+
+    @Test
+    fun aBitmapCroppedShorterMapsTheLetterboxRowsIntoItsOwnSpace() {
+        // A 4:3 source with bars 0.125 top and bottom; a 2:1 bitmap shows the middle [0.1667, 0.8333] of the height,
+        // inside the picture, so it needs no further cut.
+        val content = ArtworkContent(0f, 0.125f, 1f, 0.875f, sourceAspect = 4f / 3f)
+        val mapped = content.inBitmap(2000, 1000)
+        near(0f, mapped.top)
+        near(1f, mapped.bottom)
+    }
+
+    @Test
+    fun anUnknownSourceOrBitmapIsLeftAlone() {
+        val content = ArtworkContent(0.1f, 0f, 0.9f, 1f)
+        near(0.1f, content.inBitmap(1080, 1920).left)
+        val known = ArtworkContent(0.1f, 0f, 0.9f, 1f, sourceAspect = 16f / 9f)
+        near(0.1f, known.inBitmap(0, 0).left)
+        assertTrue(ArtworkContent.Full.inBitmap(1080, 1920).isFull)
+    }
+
+    @Test
+    fun aDetectedPillarboxCarriesTheSourceAspectSoItCanBeMapped() {
+        val g = grid(left = 18, right = 18, width = 96, height = 128)
+        val content = detect(g, width = 360, height = 480, gridW = 96, gridH = 128)
+        near(360f / 480f, content.sourceAspect)
+    }
+
+    // endregion
 }

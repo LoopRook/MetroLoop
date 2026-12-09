@@ -46,3 +46,13 @@ internal fun immersiveHidesStatusBar(
     immersive: Boolean,
     lyricsOpen: Boolean,
 ): Boolean = immersiveArtShown(immersive, lyricsOpen)
+
+/**
+ * How much of the still poster shows. While an animated cover is on screen it steps aside as the animation fades in
+ * ([animationShown] 0 to 1). The moment the song on screen has no animated cover the video is gone, so the poster is fully
+ * there at once and never fades in from nothing, which would show the background for the length of the fade.
+ */
+internal fun immersivePosterAlpha(
+    animatedCoverOnScreen: Boolean,
+    animationShown: Float,
+): Float = if (animatedCoverOnScreen) 1f - animationShown.coerceIn(0f, 1f) else 1f

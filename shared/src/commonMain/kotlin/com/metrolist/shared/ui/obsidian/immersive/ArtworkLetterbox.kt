@@ -10,8 +10,11 @@
 package com.metrolist.shared.ui.obsidian.immersive
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import coil3.SingletonImageLoader
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
@@ -47,18 +50,59 @@ internal const val LETTERBOX_SAMPLE_EDGE = 128
 
 /**
  * The picture inside an image, as fractions of its width and height: the image without black letterbox rows or pillarbox
- * columns. [Full] means nothing was stripped.
+ * columns. [Full] means nothing was stripped. The fractions are in the space of the cover that was measured, which has the
+ * source's aspect ratio ([sourceAspect], width over height, or 0 when unknown).
  */
 internal class ArtworkContent(
     val left: Float,
     val top: Float,
     val right: Float,
     val bottom: Float,
+    val sourceAspect: Float = 0f,
 ) {
     val isFull: Boolean get() = left <= 0f && top <= 0f && right >= 1f && bottom >= 1f
 
+    /**
+     * The same picture in the space of a bitmap of [bitmapWidth] by [bitmapHeight]. The player's prepared cover can be a
+     * centre crop of the source (a different aspect ratio); then a fraction of the source is not a fraction of the bitmap, and
+     * applying it as is would zoom a pillarboxed cover by the width of its bars. The part of the source the bitmap shows is
+     * [visibleStart, visibleEnd] on the axis it was cropped on, and the picture is re-expressed inside it. A bitmap with the
+     * source's aspect ratio (or an unknown source) is returned as is.
+     */
+    fun inBitmap(
+        bitmapWidth: Int,
+        bitmapHeight: Int,
+    ): ArtworkContent {
+        if (sourceAspect <= 0f || bitmapWidth <= 0 || bitmapHeight <= 0 || isFull) return this
+        val bitmapAspect = bitmapWidth.toFloat() / bitmapHeight
+        val ratio = bitmapAspect / sourceAspect
+        if (abs(ratio - 1f) <= ASPECT_MATCH) return this
+        // Narrower than the source: the sides were cropped, so only the middle [start, end] of the width is there.
+        if (ratio < 1f) {
+            val start = (1f - ratio) / 2f
+            return ArtworkContent(
+                left = ((left - start) / ratio).coerceIn(0f, 1f),
+                top = top,
+                right = ((right - start) / ratio).coerceIn(0f, 1f),
+                bottom = bottom,
+                sourceAspect = bitmapAspect,
+            )
+        }
+        // Wider than the source: the top and bottom were cropped.
+        val visible = 1f / ratio
+        val start = (1f - visible) / 2f
+        return ArtworkContent(
+            left = left,
+            top = ((top - start) / visible).coerceIn(0f, 1f),
+            right = right,
+            bottom = ((bottom - start) / visible).coerceIn(0f, 1f),
+            sourceAspect = bitmapAspect,
+        )
+    }
+
     companion object {
         val Full = ArtworkContent(0f, 0f, 1f, 1f)
+        private const val ASPECT_MATCH = 0.01f
     }
 }
 
@@ -129,6 +173,7 @@ internal fun detectLetterbox(
         top = top / gridHeight.toFloat(),
         right = 1f - right / gridWidth.toFloat(),
         bottom = 1f - bottom / gridHeight.toFloat(),
+        sourceAspect = imageWidth.toFloat() / imageHeight,
     )
 }
 
@@ -145,32 +190,55 @@ private fun isBlack(argb: Int): Boolean {
     return (299 * red + 587 * green + 114 * blue) / 1000 <= LETTERBOX_BLACK_LEVEL
 }
 
-/** The last few covers' results, by URL, so a remount (lyrics closing, a cover coming back) does not scan again. Main thread only. */
-private val letterboxCache = LinkedHashMap<String, ArtworkContent>()
-private const val LETTERBOX_CACHE_SIZE = 24
-
-private fun cachedLetterbox(url: String): ArtworkContent? = letterboxCache.remove(url)?.also { letterboxCache[url] = it }
-
-private fun cacheLetterbox(
-    url: String,
-    content: ArtworkContent,
+/**
+ * The last few covers' results, by URL, so a remount (lyrics closing, a cover coming back) does not scan again. A plain
+ * read ([peek]) never changes it, so composition can look a URL up without side effects. Main thread only.
+ */
+internal class LetterboxCache(
+    private val capacity: Int = 24,
 ) {
-    letterboxCache.remove(url)
-    letterboxCache[url] = content
-    while (letterboxCache.size > LETTERBOX_CACHE_SIZE) letterboxCache.remove(letterboxCache.keys.first())
+    private val entries = LinkedHashMap<String, ArtworkContent>()
+
+    fun peek(url: String): ArtworkContent? = entries[url]
+
+    fun put(
+        url: String,
+        content: ArtworkContent,
+    ) {
+        entries.remove(url)
+        entries[url] = content
+        while (entries.size > capacity) entries.remove(entries.keys.first())
+    }
 }
 
+private val letterboxCache = LetterboxCache()
+
 /**
- * The picture inside the cover at [url], without its letterbox bars, or null while it is still being worked out.
- * The cover is decoded again at a small size that keeps its own aspect ratio (not the window-sized copy the player draws),
- * off the main thread, so the near-square guard sees the source and no frame pays for it. Results are cached by URL.
- * A failure answers [ArtworkContent.Full].
+ * What a pane for [url] knows about its cover: the cached result, or the result it computed for exactly this URL, or nothing.
+ * A result computed for another URL is never used: panes of the song-change transition are keyed by slot, so one pane shows
+ * several covers in turn and must not carry the last cover's bars over to the next.
+ */
+internal fun resolveLetterbox(
+    url: String,
+    cached: ArtworkContent?,
+    computedUrl: String?,
+    computed: ArtworkContent?,
+): ArtworkContent? = cached ?: computed?.takeIf { computedUrl == url }
+
+/**
+ * The picture inside the cover at [url], without its letterbox bars, or null while it is still being worked out (the caller
+ * draws the whole cover meanwhile). The cover is decoded again at a small size that keeps its own aspect ratio (not the
+ * window-sized copy the player draws), off the main thread, so the near-square guard sees the source and no frame pays for
+ * it. Results are cached by URL and keyed strictly by it. A failure answers [ArtworkContent.Full].
  */
 @Composable
 internal fun rememberArtworkContent(url: String): ArtworkContent? {
     val context = LocalPlatformContext.current
-    val content by produceState(initialValue = cachedLetterbox(url), url) {
-        if (value == null) {
+    var computedUrl by remember { mutableStateOf<String?>(null) }
+    var computed by remember { mutableStateOf<ArtworkContent?>(null) }
+    val known = resolveLetterbox(url, letterboxCache.peek(url), computedUrl, computed)
+    LaunchedEffect(url) {
+        if (letterboxCache.peek(url) == null) {
             val found =
                 withContext(Dispatchers.IO) {
                     runCatching {
@@ -192,9 +260,10 @@ internal fun rememberArtworkContent(url: String): ArtworkContent? {
                         }
                     }.getOrDefault(ArtworkContent.Full)
                 }
-            cacheLetterbox(url, found)
-            value = found
+            letterboxCache.put(url, found)
+            computed = found
+            computedUrl = url
         }
     }
-    return content
+    return known
 }

@@ -127,12 +127,16 @@ private fun ImmersiveArtworkPane(
     val window = LocalWindowInfo.current.containerSize
     val bitmap = rememberHeldArtworkBitmap(url, IntSize(window.width, window.height * 2 / 3))
     // Where the picture is inside the image, worked out off the main thread and cached by URL: a letterboxed cover is cropped to
-    // its picture, never its bars. Until it is known the pane draws nothing (the previous cover or the background shows).
+    // its picture, never its bars. Until it is known the whole cover is drawn, never nothing.
     val content = rememberArtworkContent(url)
     val crop = remember { ImmersiveCrop() }
+    // The picture is measured on the source; the bitmap may be a centre crop of it, so it is mapped into the bitmap's own space.
+    val picture =
+        remember(content, bitmap?.width, bitmap?.height) {
+            (content ?: ArtworkContent.Full).inBitmap(bitmap?.width ?: 0, bitmap?.height ?: 0)
+        }
     Canvas(modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) {
         val image = bitmap ?: return@Canvas
-        val picture = content ?: return@Canvas
         if (size.width <= 0f || size.height <= 0f) return@Canvas
         crop.fill(image.width.toFloat(), image.height.toFloat(), size.width, size.height, picture)
         drawCover(image, crop, size)

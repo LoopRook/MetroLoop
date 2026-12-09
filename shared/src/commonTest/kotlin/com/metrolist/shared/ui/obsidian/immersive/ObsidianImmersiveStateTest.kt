@@ -64,4 +64,14 @@ class ObsidianImmersiveStateTest {
         assertTrue(immersiveArtShown(immersive = true, lyricsOpen = false))
         assertTrue(immersiveHidesStatusBar(immersive = true, lyricsOpen = false))
     }
+
+    @Test
+    fun thePosterStepsAsideForAnAnimationAndIsFullAtOnceWhenThereIsNone() {
+        // An animated cover fading in: the poster fades out with it.
+        assertEquals(1f, immersivePosterAlpha(animatedCoverOnScreen = true, animationShown = 0f))
+        assertEquals(0.5f, immersivePosterAlpha(animatedCoverOnScreen = true, animationShown = 0.5f))
+        assertEquals(0f, immersivePosterAlpha(animatedCoverOnScreen = true, animationShown = 1f))
+        // Animated to still: the animation value is still 1 for the next 300 ms, but the video is gone, so no dip.
+        for (shown in listOf(0f, 0.3f, 1f)) assertEquals(1f, immersivePosterAlpha(animatedCoverOnScreen = false, animationShown = shown))
+    }
 }
