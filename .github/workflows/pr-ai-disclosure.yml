@@ -13,6 +13,8 @@ concurrency:
 
 jobs:
   disclosure:
+    # MetroLoop: upstream's PR bot. The fork does not require the disclosure line.
+    if: github.repository == 'MetrolistGroup/Metrolist'
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:

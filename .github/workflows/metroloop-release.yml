@@ -1,0 +1,137 @@
+name: MetroLoop release
+
+# MetroLoop: a pushed vX.Y.Z tag builds a signed release APK and publishes it as a
+# GitHub release. The in-app updater reads LoopRook/MetroLoop releases and downloads
+# the asset named Metrolist.apk, which scripts/collect_android_apks.py produces.
+on:
+  push:
+    tags:
+      - 'v*'
+
+# Minimal: create the release and upload the APK. No other repository access is needed.
+permissions:
+  contents: write
+
+concurrency:
+  group: metroloop-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Signed APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out the tagged commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Resolve and validate the version
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          # The updater compares the tag to its own versionName, and only plain
+          # versions are offered as stable updates, so suffixed tags are rejected.
+          [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || {
+            echo "MetroLoop release tags must be vMAJOR.MINOR.PATCH, not $GITHUB_REF_NAME" >&2
+            exit 1
+          }
+          declared="$(sed -n 's/^appVersion=//p' gradle.properties)"
+          test "$version" = "$declared" || {
+            echo "Tag $GITHUB_REF_NAME does not match appVersion=$declared in gradle.properties" >&2
+            exit 1
+          }
+          echo "value=$version" >> "$GITHUB_OUTPUT"
+
+      # Same JDK and Gradle setup as the inherited Android build.
+      - name: Prepare CI Gradle
+        uses: ./.github/actions/prepare-ci-gradle
+        with:
+          cache-scope: metroloop-release
+          # Signing variables are read at configuration time; keep them out of the cache entry.
+          persist-configuration-cache: 'false'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+        with:
+          accept-android-sdk-licenses: false
+          packages: ''
+
+      - name: Install Android SDK packages
+        shell: bash
+        run: android --sdk="$ANDROID_HOME" --no-metrics sdk install platform-tools < <(yes)
+
+      - name: Prepare signing keystore
+        shell: bash
+        env:
+          METROLOOP_KEYSTORE_BASE64: ${{ secrets.METROLOOP_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for name in METROLOOP_KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            [[ -n "${!name:-}" ]] || { echo "::error::Missing repository secret $name"; exit 1; }
+          done
+          umask 077
+          keystore="$RUNNER_TEMP/metroloop-release.keystore"
+          printf '%s' "$METROLOOP_KEYSTORE_BASE64" | base64 --decode > "$keystore"
+          test -s "$keystore" || { echo "::error::Decoded keystore is empty"; exit 1; }
+          # Fail here rather than halfway through minified linking.
+          keytool -list -keystore "$keystore" -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" > /dev/null
+          echo "KEYSTORE_PATH=$keystore" >> "$GITHUB_ENV"
+
+      - name: Build the signed release APK
+        shell: bash
+        env:
+          # androidApp/build.gradle.kts reads all four from the environment.
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          # Optional. Without them the release builds but last.fm scrobbling stays off.
+          LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
+          LASTFM_SECRET: ${{ secrets.LASTFM_SECRET }}
+        run: |
+          set -euo pipefail
+          ./gradlew :androidApp:assembleRelease \
+            --no-daemon --no-configuration-cache --max-workers="$(nproc)" \
+            "-Dorg.gradle.jvmargs=-Xmx8g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC -Dfile.encoding=UTF-8"
+
+      - name: Collect and verify the updater asset
+        shell: bash
+        env:
+          APP_VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          set -euo pipefail
+          # Produces dist/Metrolist.apk, the first name the updater prefers.
+          python3 scripts/collect_android_apks.py \
+            androidApp/build/outputs/apk/release dist "$APP_VERSION" release
+          test -s dist/Metrolist.apk || { echo "Release APK is missing or empty" >&2; exit 1; }
+          apksigners=("$ANDROID_HOME"/build-tools/*/apksigner)
+          test -x "${apksigners[-1]}" || { echo "apksigner was not found" >&2; exit 1; }
+          "${apksigners[-1]}" verify --verbose --print-certs dist/Metrolist.apk
+          (cd dist && sha256sum -- Metrolist.apk > SHA256SUMS)
+
+      - name: Publish the GitHub release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          # Upload into a draft, then publish, so the updater never sees an empty release.
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft --prerelease=false
+          else
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --verify-tag \
+              --title "$tag" --generate-notes --draft
+          fi
+          gh release upload "$tag" --repo "$GITHUB_REPOSITORY" \
+            dist/Metrolist.apk dist/SHA256SUMS --clobber
+          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" \
+            --draft=false --prerelease=false --latest

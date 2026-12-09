@@ -14,6 +14,10 @@ concurrency:
 
 jobs:
   prepare:
+    # MetroLoop: this pipeline publishes a Metrolist release and needs upstream signing,
+    # Sentry and Lyprio secrets. Fork releases are built by metroloop-release.yml.
+    # Every other job needs this one (directly or through publish), so they all skip too.
+    if: github.repository == 'MetrolistGroup/Metrolist'
     permissions:
       contents: read
       actions: read

@@ -17,6 +17,9 @@ concurrency:
 jobs:
   build:
     name: Android
+    # MetroLoop: release APKs for tags come from metroloop-release.yml; the fork has no
+    # upstream release secrets. Manual debug builds stay available.
+    if: github.repository == 'MetrolistGroup/Metrolist' || inputs.variant != 'release'
     uses: ./.github/workflows/reusable-android-build.yml
     permissions:
       contents: read
