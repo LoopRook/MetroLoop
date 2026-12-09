@@ -20,18 +20,20 @@ import com.metrolist.shared.settings.SongTransitionStyle
 import com.metrolist.shared.ui.theme.rememberReducedMotion
 import com.metrolist.shared.ui.utils.supportsNativeBlur
 
-/** Raw preference values, as stored. */
+/**
+ * The stored option values. They are always explicit: the old master switch and Auto were converted when the settings
+ * were first read (MetroLoopStyle.kt). A stray AUTO that nothing migrated counts as the Metrolist value.
+ */
 @Immutable
 data class ObsidianPrefs(
-    val master: Boolean = false,
-    val layout: ObsidianPlayerLayout = ObsidianPlayerLayout.AUTO,
-    val transition: SongTransitionStyle = SongTransitionStyle.AUTO,
-    val progress: ProgressBarStyle = ProgressBarStyle.AUTO,
-    val morph: ObsidianToggle = ObsidianToggle.AUTO,
-    val squish: ObsidianToggle = ObsidianToggle.AUTO,
-    val blurIn: ObsidianToggle = ObsidianToggle.AUTO,
-    val liveBackground: ObsidianToggle = ObsidianToggle.AUTO,
-    val immersiveArtwork: ObsidianToggle = ObsidianToggle.AUTO,
+    val layout: ObsidianPlayerLayout = ObsidianPlayerLayout.METROLIST,
+    val transition: SongTransitionStyle = SongTransitionStyle.METROLIST,
+    val progress: ProgressBarStyle = ProgressBarStyle.METROLIST,
+    val morph: ObsidianToggle = ObsidianToggle.OFF,
+    val squish: ObsidianToggle = ObsidianToggle.OFF,
+    val blurIn: ObsidianToggle = ObsidianToggle.OFF,
+    val liveBackground: ObsidianToggle = ObsidianToggle.OFF,
+    val immersiveArtwork: ObsidianToggle = ObsidianToggle.OFF,
 )
 
 /** Device capabilities that change what can be shown. */
@@ -72,57 +74,36 @@ data class ObsidianStyle(
     }
 }
 
-private fun ObsidianToggle.resolve(master: Boolean): Boolean =
-    when (this) {
-        ObsidianToggle.AUTO -> master
-        ObsidianToggle.ON -> true
-        ObsidianToggle.OFF -> false
-    }
+private fun ObsidianToggle.isOn(): Boolean = this == ObsidianToggle.ON
 
 /**
- * AUTO takes the Obsidian value when the master is on and the Metrolist value otherwise.
- * With motion disabled every transition becomes an instant swap (NONE) and morph, squish and blur-in
- * are off; the layout and the progress bar style are unchanged.
+ * Reads the explicit values. With motion disabled every transition becomes an instant swap (NONE) and morph, squish and
+ * blur-in are off; the layout, the progress bar style and the layout/state flags are unchanged.
  */
 fun resolveObsidianStyle(
     prefs: ObsidianPrefs,
     motionEnabled: Boolean,
     caps: ObsidianCaps,
 ): ObsidianStyle {
-    val master = prefs.master
-    val layout =
-        when (prefs.layout) {
-            ObsidianPlayerLayout.AUTO -> master
-            ObsidianPlayerLayout.OBSIDIAN -> true
-            ObsidianPlayerLayout.METROLIST -> false
-        }
     val transition =
         when (prefs.transition) {
-            SongTransitionStyle.AUTO -> if (master) SongTransitionKind.SKETCH_WAVE else SongTransitionKind.METROLIST
-            SongTransitionStyle.METROLIST -> SongTransitionKind.METROLIST
+            SongTransitionStyle.AUTO, SongTransitionStyle.METROLIST -> SongTransitionKind.METROLIST
             SongTransitionStyle.CLASSIC -> SongTransitionKind.CLASSIC
             SongTransitionStyle.SKETCH_WAVE -> SongTransitionKind.SKETCH_WAVE
         }
-    // MetroLoop: AUTO now resolves to the linear bar (Obsidian's own default); owner confirmed spec Q8.
-    val progress =
-        when (prefs.progress) {
-            ProgressBarStyle.AUTO -> if (master) ProgressBarStyle.OBSIDIAN_LINEAR else ProgressBarStyle.METROLIST
-            ProgressBarStyle.METROLIST -> ProgressBarStyle.METROLIST
-            ProgressBarStyle.OBSIDIAN_SQUIGGLY -> ProgressBarStyle.OBSIDIAN_SQUIGGLY
-            ProgressBarStyle.OBSIDIAN_LINEAR -> ProgressBarStyle.OBSIDIAN_LINEAR
-        }
-    val textBlurIn = motionEnabled && prefs.blurIn.resolve(master)
+    val progress = if (prefs.progress == ProgressBarStyle.AUTO) ProgressBarStyle.METROLIST else prefs.progress
+    val textBlurIn = motionEnabled && prefs.blurIn.isOn()
     return ObsidianStyle(
-        obsidianLayout = layout,
+        obsidianLayout = prefs.layout == ObsidianPlayerLayout.OBSIDIAN,
         transition = if (motionEnabled) transition else SongTransitionKind.NONE,
         progress = progress,
-        morph = motionEnabled && prefs.morph.resolve(master),
-        pressSquish = motionEnabled && prefs.squish.resolve(master),
+        morph = motionEnabled && prefs.morph.isOn(),
+        pressSquish = motionEnabled && prefs.squish.isOn(),
         textBlurIn = textBlurIn,
         nativeBlur = textBlurIn && caps.nativeBlur,
-        // Layout/state flags are not motion effects: they keep following the master with motion off.
-        liveBackground = prefs.liveBackground.resolve(master),
-        immersiveArtwork = prefs.immersiveArtwork.resolve(master),
+        // Layout/state flags are not motion effects: they stay as chosen with motion off.
+        liveBackground = prefs.liveBackground.isOn(),
+        immersiveArtwork = prefs.immersiveArtwork.isOn(),
     )
 }
 
@@ -137,7 +118,6 @@ fun rememberObsidianStyle(): ObsidianStyle {
     return resolveObsidianStyle(
         prefs =
             ObsidianPrefs(
-                master = settings.metroLoopObsidianMaster,
                 layout = settings.metroLoopPlayerLayout,
                 transition = settings.metroLoopSongTransition,
                 progress = settings.metroLoopProgressBar,

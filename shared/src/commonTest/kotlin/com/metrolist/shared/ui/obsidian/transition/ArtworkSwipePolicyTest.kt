@@ -56,15 +56,14 @@ class ArtworkSwipePolicyTest {
     }
 
     private fun resolved(
-        master: Boolean,
-        transition: SongTransitionStyle = SongTransitionStyle.AUTO,
+        transition: SongTransitionStyle,
         motion: Boolean = true,
         swipeEnabled: Boolean = true,
     ) = swipeArtworkMode(
         swipeEnabled = swipeEnabled,
         transition =
             resolveObsidianStyle(
-                ObsidianPrefs(master = master, transition = transition),
+                ObsidianPrefs(transition = transition),
                 motionEnabled = motion,
                 caps = ObsidianCaps(),
             ).transition,
@@ -73,18 +72,15 @@ class ArtworkSwipePolicyTest {
 
     @Test
     fun settingsCombinationsResolveToTheExpectedMode() {
-        // Master off, nothing chosen: Metrolist, slide as today.
-        assertEquals(SwipeArtworkMode.SLIDE, resolved(master = false))
-        // Master on: AUTO resolves to Sketch Wave.
-        assertEquals(SwipeArtworkMode.TRANSITION, resolved(master = true))
-        // Explicit choices win over the master.
-        assertEquals(SwipeArtworkMode.TRANSITION, resolved(master = false, transition = SongTransitionStyle.CLASSIC))
-        assertEquals(SwipeArtworkMode.SLIDE, resolved(master = true, transition = SongTransitionStyle.METROLIST))
+        // Metrolist transition: slide as today.
+        assertEquals(SwipeArtworkMode.SLIDE, resolved(SongTransitionStyle.METROLIST))
+        // Sketch Wave and Classic replace the slide.
+        assertEquals(SwipeArtworkMode.TRANSITION, resolved(SongTransitionStyle.SKETCH_WAVE))
+        assertEquals(SwipeArtworkMode.TRANSITION, resolved(SongTransitionStyle.CLASSIC))
         // Motion off: instant swap, slide as today, even with Sketch Wave chosen.
-        assertEquals(SwipeArtworkMode.SLIDE, resolved(master = true, motion = false))
-        assertEquals(SwipeArtworkMode.SLIDE, resolved(master = false, transition = SongTransitionStyle.SKETCH_WAVE, motion = false))
+        assertEquals(SwipeArtworkMode.SLIDE, resolved(SongTransitionStyle.SKETCH_WAVE, motion = false))
         // Swipe thumbnail off.
-        assertEquals(SwipeArtworkMode.OFF, resolved(master = true, swipeEnabled = false))
+        assertEquals(SwipeArtworkMode.OFF, resolved(SongTransitionStyle.SKETCH_WAVE, swipeEnabled = false))
     }
 }
 
