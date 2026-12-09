@@ -65,7 +65,7 @@ Obsidian's "analysis" is synthesised from a hash of the track id; there is no au
 | `S/playback/automix/AnalysisStore.kt`, `Sha1.kt`, `jvmSharedMain/.../FileAnalysisDirectory.kt` | Obsidian's analysis cache behaviour | One JSON file per track, atomic writes, small memory LRU, pruning by age, 5 s duration check; re-implemented, no source copied. SHA-1 is written from FIPS 180-4. |
 | `S/playback/automix/dsp/Fft.kt` | Cooley and Tukey (1965); Sorensen et al. (1987) | Textbook radix-2 FFT with the real-input packing; no source copied. |
 | `S/playback/automix/dsp/Stft.kt` | `librosa.stft` conventions (ISC) | Centred frames and periodic Hann window; written from the definition. |
-| `S/playback/automix/dsp/Resampler.kt` | Crochiere and Rabiner (1983); Kaiser (1974) | Polyphase FIR resampler with a Kaiser-windowed sinc; written from the references. |
+| `S/playback/automix/dsp/Resampler.kt` | Crochiere and Rabiner (1983); Kaiser (1974) | Polyphase FIR resampler with a Kaiser-windowed sinc, plus a 2:1 half-band mode (transition band centred on the new Nyquist; zero taps skipped); written from the references. |
 | `S/playback/automix/dsp/MelBank.kt` | Slaney, Auditory Toolbox (1998); `librosa.filters.mel` (ISC) | Slaney mel scale and area normalisation; re-derived, no source copied. |
 | `S/playback/automix/analysis/OnsetEnvelope.kt` | spectral flux (Masri 1996; Bello et al. 2005); `librosa.onset.onset_strength` (ISC) | Mean over mel bands of the half-wave rectified log-power difference; written from the definition. |
 | `S/playback/automix/analysis/TempoEstimator.kt` | Ellis, "Beat Tracking by Dynamic Programming" (2007); `librosa.beat.tempo` (ISC) | Autocorrelation with a log-normal prior at 120 BPM; the Fourier refinement is original. No source copied. |
