@@ -107,7 +107,6 @@ internal fun SettingsUiRegistryBuilder.registerAppearanceSettings(host: SharedSe
                     action(
                         id = "appIcon",
                         title = stringResource(Res.string.appearance_app_icon),
-                        description = stringResource(Res.string.appearance_app_icon_credit),
                         valueLabel = selectedIconLabel,
                         choices = appIconChoices,
                         onClick = onAppIconClick,
