@@ -28,7 +28,9 @@ internal class OnsetEnvelope(
     private val fftSize: Int = AnalysisParams.FRAME_SIZE,
     private val bands: Int = AnalysisParams.MEL_BANDS,
 ) : PowerFrameSink {
-    private val mel = MelBank(sampleRate, fftSize, bands)
+    // The mel bank stops at 80% of the Nyquist frequency: the half-band rate reducers fold 100-120% of the output Nyquist
+    // into the band just below it, so only the part under 80% is free of aliasing.
+    private val mel = MelBank(sampleRate, fftSize, bands, fMax = AnalysisParams.ONSET_BAND_FRACTION * sampleRate / 2.0)
     private val melPower = FloatArray(bands)
     private val previousDb = FloatArray(bands)
     private val lowBins = (AnalysisParams.LOW_BAND_HZ / (sampleRate.toDouble() / fftSize)).toInt()
@@ -40,11 +42,15 @@ internal class OnsetEnvelope(
     private val fluxValues = GrowableFloats(expectedFrames)
     private val lowFluxValues = GrowableFloats(expectedFrames)
     private val lowSquareValues = GrowableFloats(expectedFrames)
+    private val levelValues = GrowableFloats(expectedFrames)
 
     val frameCount: Int get() = fluxValues.size
     val flux: FloatArray get() = fluxValues.data
     val lowFlux: FloatArray get() = lowFluxValues.data
     val lowMeanSquare: FloatArray get() = lowSquareValues.data
+
+    /** Full-band mean-square level of each frame, for weighting by loudness. */
+    val frameMeanSquare: FloatArray get() = levelValues.data
 
     override fun onFrame(
         frameIndex: Int,
@@ -67,6 +73,10 @@ internal class OnsetEnvelope(
         lowFluxValues.add(if (frameIndex > 0) max(0f, amplitude - previousLow) else 0f)
         lowSquareValues.add(meanSquare)
         previousLow = amplitude
+
+        var total = power[0] + power[power.size - 1]
+        for (k in 1 until power.size - 1) total += 2f * power[k]
+        levelValues.add(total / (fftSize * windowEnergy))
     }
 
     private companion object {

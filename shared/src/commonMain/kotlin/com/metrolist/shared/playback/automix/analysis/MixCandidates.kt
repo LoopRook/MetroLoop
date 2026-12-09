@@ -27,6 +27,11 @@ internal object MixCandidates {
     private const val EDGE_FRACTION = 0.25
     private const val MIN_CHANGE = 0.3
 
+    // Cliffs and drops must change the bar level by this much; for a track with little dynamic range the bar is lowered
+    // in proportion (never below a quarter of it), so a compressed master still gets energy_cliff and main_drop candidates.
+    private const val FULL_RANGE = 0.5
+    private const val MIN_CHANGE_SHARE = 0.25
+
     // Without a trusted beat grid the times are not on downbeats; the scores are discounted accordingly.
     private const val UNTRUSTED_DISCOUNT = 0.8
     private const val MAX_PHRASE_CANDIDATES = 3
@@ -36,13 +41,16 @@ internal object MixCandidates {
         val audibleStart = structure.audibleStartMs
         val contentEnd = structure.contentEndMs
         if (contentEnd <= audibleStart) return MixCandidateLists(emptyList(), emptyList())
-        val discount = if (bars?.trusted == false) UNTRUSTED_DISCOUNT else 1.0
+        // No grid at all is as untrusted as an assumed one.
+        val discount = if (bars?.trusted == true) 1.0 else UNTRUSTED_DISCOUNT
+        val minChange = MIN_CHANGE * ((bars?.dynamicRange ?: 1.0) / FULL_RANGE).coerceIn(MIN_CHANGE_SHARE, 1.0)
 
         val mixIn = ArrayList<MixCandidate>()
         val mixOut = ArrayList<MixCandidate>()
 
-        // content_end is always available, and the least attractive way out.
-        mixOut += MixCandidate(contentEnd, score(0.4 * discount), MixCandidateType.CONTENT_END)
+        // content_end is always available, and the least attractive way out. Under a trusted grid it is moved back to the
+        // last bar line, so that a transition that ends there lands on a downbeat.
+        mixOut += MixCandidate(snapToBarLine(contentEnd, audibleStart, bars), score(0.4 * discount), MixCandidateType.CONTENT_END)
 
         if (bars == null) {
             mixIn += MixCandidate(audibleStart, score(0.45 * discount), MixCandidateType.PICKUP)
@@ -60,7 +68,7 @@ internal object MixCandidates {
         }
         // energy_cliff: the largest single-bar fall in the last quarter.
         val cliff = extreme(bars, contentEnd / 1000.0 - span * EDGE_FRACTION, contentEnd / 1000.0, rising = false)
-        if (cliff != null && cliff.second >= MIN_CHANGE &&
+        if (cliff != null && cliff.second >= minChange &&
             mixOut.none { it.type == MixCandidateType.OUTRO_START && near(it.timeMs, cliff.first, bars) }
         ) {
             mixOut += MixCandidate(ms(cliff.first), score((0.3 + 0.5 * cliff.second) * discount), MixCandidateType.ENERGY_CLIFF)
@@ -76,7 +84,7 @@ internal object MixCandidates {
         }
         // main_drop: the largest single-bar rise in the first quarter.
         val drop = extreme(bars, audibleStart / 1000.0, audibleStart / 1000.0 + span * EDGE_FRACTION, rising = true)
-        if (drop != null && drop.second >= MIN_CHANGE &&
+        if (drop != null && drop.second >= minChange &&
             mixIn.none { it.type == MixCandidateType.INTRO_DROP && near(it.timeMs, drop.first, bars) }
         ) {
             mixIn += MixCandidate(ms(drop.first), score((0.3 + 0.5 * drop.second) * discount), MixCandidateType.MAIN_DROP)
@@ -91,6 +99,21 @@ internal object MixCandidates {
             }
         }
         return sorted(mixIn, mixOut)
+    }
+
+    /** The last bar start at or before [timeMs] of a trusted grid (and after [floorMs]); [timeMs] itself without one. */
+    private fun snapToBarLine(
+        timeMs: Int,
+        floorMs: Int,
+        bars: BarGrid?,
+    ): Int {
+        if (bars == null || !bars.trusted) return timeMs
+        var best = -1
+        for (start in bars.startsSec) {
+            val ms = (start * 1000).roundToInt()
+            if (ms in (floorMs + 1)..timeMs && ms > best) best = ms
+        }
+        return if (best < 0) timeMs else best
     }
 
     private fun sorted(

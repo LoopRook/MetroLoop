@@ -17,18 +17,22 @@ import kotlin.math.roundToInt
 const val ANALYSIS_SCHEMA_VERSION = 1
 
 /** Version of the analysis algorithms. Bump it whenever a change would alter results for the same audio. */
-const val ANALYZER_VERSION = 2
+const val ANALYZER_VERSION = 3
 
 /**
  * What the analysis core learned about one track. Times are integer milliseconds from the start of the file.
  * Everything is optional in spirit: a track that is too short, silent or aperiodic gets `bpm = 0` and a low
  * confidence, and the planner falls back to timed fades.
+ *
+ * Unknown values: `contentEndMs == 0` means "no structure was found" (silent or too short), not "the content ends at
+ * time 0": check [hasStructure]. `introEndMs` and `outroStartMs` are null when no usable bar grid exists.
  */
 @Serializable
 data class TrackAnalysis(
     val schema: Int = ANALYSIS_SCHEMA_VERSION,
     val analyzerVersion: Int = ANALYZER_VERSION,
     val trackId: String,
+    /** The duration the caller reported (the player's), or the decoded length when none was given. */
     val durationMs: Long,
     /** Tempo in beats per minute, or 0 when no tempo was found. */
     val bpm: Float = 0f,
@@ -49,7 +53,36 @@ data class TrackAnalysis(
     val mixOutCandidates: List<MixCandidate> = emptyList(),
     val energyCurve: EnergyCurve? = null,
     val lowEnergyCurve: EnergyCurve? = null,
+    /**
+     * Length of audio the analyser actually decoded, in milliseconds; 0 when unknown (an analysis built by hand).
+     * Compare it with [durationMs] to see whether the whole track was read.
+     */
+    val decodedDurationMs: Long = 0L,
+    /**
+     * False when the analysis must not be trusted or cached: nothing was decoded, or the decode ended more than the
+     * tolerance (5 s) before the reported duration. [AnalysisStore] refuses to store such an analysis.
+     */
+    val complete: Boolean = true,
+    /** The components of [beatConfidence] and the downbeat confidence, so a planner can tell why a grid is weak. */
+    val confidenceParts: ConfidenceParts = ConfidenceParts(),
 ) {
+    /** True when the structure times (audible start, content end, candidates) mean something. */
+    val hasStructure: Boolean get() = contentEndMs > audibleStartMs
+
+    /** True when the decode is known to have ended more than [toleranceMs] before the end of the track. */
+    fun isTruncated(toleranceMs: Long = DEFAULT_TOLERANCE_MS): Boolean =
+        decodedDurationMs > 0L && decodedDurationMs < durationMs - toleranceMs
+
+    /** Cheap sanity checks on a decoded or hand-built analysis: ascending beats, no negative or inverted times. */
+    fun isConsistent(): Boolean {
+        if (durationMs < 0L || audibleStartMs < 0 || contentEndMs < 0) return false
+        if (contentEndMs != 0 && contentEndMs < audibleStartMs) return false
+        val times = beatTimesMs()
+        if (times.isNotEmpty() && times[0] < 0) return false
+        for (i in 1 until times.size) if (times[i] < times[i - 1]) return false
+        return true
+    }
+
     /** Beat times in milliseconds; empty when the track has no grid. */
     fun beatTimesMs(): IntArray = beats?.timesMs() ?: IntArray(0)
 
@@ -67,12 +100,33 @@ data class TrackAnalysis(
 
     companion object {
         const val BEATS_PER_BAR = 4
+
+        /** How far a decode may fall short of the reported duration before it counts as truncated. */
+        const val DEFAULT_TOLERANCE_MS = 5_000L
     }
 }
 
 /**
+ * The parts of the confidence in a beat grid, each 0..1. `beatConfidence` is the weakest of [tempo], [alignment] and
+ * [stability]; [downbeat] is how clearly one bar phase beat the others (about 0 when the bar phase is a guess, as in
+ * four-on-the-floor music or in 3/4 time).
+ */
+@Serializable
+data class ConfidenceParts(
+    /** How periodic the onset envelope is at the tempo. */
+    val tempo: Float = 0f,
+    /** How much stronger the beats are than the gaps between them (best of the full-band and the low-band envelope). */
+    val alignment: Float = 0f,
+    /** How well the beats sit on one regular grid; a single missed beat does not lower it. */
+    val stability: Float = 0f,
+    val downbeat: Float = 0f,
+)
+
+/**
  * Beat times stored as a grid plus small corrections: beat `i` is at `firstMs + round(i * intervalMs) + deviationsMs[i]`.
  * This keeps a 4-minute track to a few hundred bytes of JSON while reproducing every beat to the millisecond.
+ * Only [timeMs] and [timesMs] are authoritative: [intervalMs] is a Float, so `firstMs + index * intervalMs` computed by a
+ * caller drifts by up to half a millisecond on a long track.
  */
 @Serializable
 data class BeatGrid(

@@ -1,8 +1,10 @@
 package com.metrolist.shared.playback.automix.analysis
 
+import com.metrolist.shared.playback.automix.Fixtures
 import com.metrolist.shared.playback.automix.FloatArrayPcmSource
 import com.metrolist.shared.playback.automix.MixCandidateType
 import com.metrolist.shared.playback.automix.MusicalKey
+import com.metrolist.shared.playback.automix.RealisticFixtures
 import com.metrolist.shared.playback.automix.Signals
 import com.metrolist.shared.playback.automix.StructureFixtures
 import com.metrolist.shared.playback.automix.TrackAnalysis
@@ -11,6 +13,7 @@ import kotlinx.coroutines.test.runTest
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -64,10 +67,12 @@ class StructureKeyTest {
             val analysis = analyse(StructureFixtures.energyShaped().samples)
             val downbeats = analysis.downbeatTimesMs()
             for (c in analysis.mixOutCandidates + analysis.mixInCandidates) {
-                if (c.type == MixCandidateType.CONTENT_END) continue
                 val nearest = downbeats.minOf { abs(it - c.timeMs) }
                 assertTrue(nearest <= 120, "${c.type} at ${c.timeMs} is $nearest ms from a downbeat")
             }
+            // content_end is snapped back to the last bar line, and the stored contentEndMs stays the exact end.
+            val end = analysis.mixOutCandidates.first { it.type == MixCandidateType.CONTENT_END }
+            assertTrue(end.timeMs <= analysis.contentEndMs && analysis.contentEndMs - end.timeMs <= 2_100)
         }
 
     @Test
@@ -142,6 +147,67 @@ class StructureKeyTest {
             val analysis = analyse(FloatArray(22_050 * 20))
             assertNull(analysis.key)
             assertEquals(0, analysis.contentEndMs)
+            assertFalse(analysis.hasStructure)
+            assertTrue(analysis.complete)
             assertTrue(analysis.mixOutCandidates.isEmpty())
+        }
+
+    @Test
+    fun aCompressedMasterStillHasItsIntroAndItsOutro() =
+        runTest {
+            val fixture = RealisticFixtures.compressedMaster()
+            val analysis = analyse(fixture.samples)
+            val introError = abs(analysis.introEndMs!! / 1000.0 - fixture.introEndSec)
+            val outroError = abs(analysis.outroStartMs!! / 1000.0 - fixture.outroStartSec)
+            println(
+                "automix-metric: compressed master (2 dB outro, 0.6 dB sections) -> introEnd=${analysis.introEndMs} ms " +
+                    "(error ${introError * 1000} ms), outroStart=${analysis.outroStartMs} ms (error ${outroError * 1000} ms), " +
+                    "mix-out=${analysis.mixOutCandidates}",
+            )
+            assertTrue(introError <= fixture.barSec, "introEnd error $introError s")
+            assertTrue(outroError <= fixture.barSec, "outroStart error $outroError s")
+            assertEquals(MixCandidateType.OUTRO_START, analysis.mixOutCandidates.first().type)
+        }
+
+    @Test
+    fun aLoudCountInBeforeAQuietIntroIsNotTheStartOfTheBody() =
+        runTest {
+            val fixture = RealisticFixtures.countInQuietIntroBody()
+            val analysis = analyse(fixture.scene.samples)
+            val barSec = 4 * 60.0 / 128.0
+            val introError = abs(analysis.introEndMs!! / 1000.0 - fixture.bodyStartSec)
+            val top = analysis.mixInCandidates.first()
+            println(
+                "automix-metric: count-in + quiet intro -> bpm=${analysis.bpm}, audibleStart=${analysis.audibleStartMs} ms, " +
+                    "introEnd=${analysis.introEndMs} ms (body at ${fixture.bodyStartSec * 1000} ms), top mix-in=$top",
+            )
+            assertTrue(abs(analysis.bpm - 128f) <= 0.5f, "bpm ${analysis.bpm}")
+            assertTrue(introError <= barSec, "introEnd error $introError s")
+            assertEquals(MixCandidateType.INTRO_DROP, top.type)
+            assertTrue(abs(top.timeMs / 1000.0 - fixture.bodyStartSec) <= barSec)
+        }
+
+    @Test
+    fun aTenSecondSilenceGapGetsNoBeatsBarsOrPhrases() =
+        runTest {
+            val scene = RealisticFixtures.silenceGap()
+            val analysis = analyse(scene.samples)
+            val beats = analysis.beatTimesMs().map { it / 1000.0 }
+            val f = Fixtures.fMeasure(beats.toDoubleArray(), scene.beatTimesSec)
+            val inGap = { ms: Int -> ms / 1000.0 in 91.5..98.5 }
+            println(
+                "automix-metric: 90 s music + 10 s silence + 40 s music -> bpm=${analysis.bpm}, F=$f, " +
+                    "beats in the gap=${analysis.beatTimesMs().count(inGap)}, " +
+                    "downbeats in the gap=${analysis.downbeatTimesMs().count(inGap)}, " +
+                    "contentEnd=${analysis.contentEndMs} ms, mix-out=${analysis.mixOutCandidates}",
+            )
+            assertTrue(abs(analysis.bpm - 120f) <= 0.5f, "bpm ${analysis.bpm}")
+            assertTrue(f >= 0.9, "F-measure $f")
+            assertEquals(0, analysis.beatTimesMs().count(inGap))
+            assertEquals(0, analysis.downbeatTimesMs().count(inGap))
+            assertTrue(analysis.phraseBoundariesMs.none(inGap))
+            // The way out of the track is its real end, not the silence in the middle.
+            assertTrue(analysis.contentEndMs in 139_000..140_000, "contentEnd ${analysis.contentEndMs}")
+            assertTrue(analysis.mixOutCandidates.all { it.timeMs > 99_000 })
         }
 }

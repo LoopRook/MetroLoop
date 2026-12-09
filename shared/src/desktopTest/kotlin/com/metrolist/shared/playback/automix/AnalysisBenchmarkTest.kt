@@ -44,15 +44,24 @@ class AnalysisBenchmarkTest {
         sampleRate: Int,
         lines: MutableList<String>,
     ) {
-        val analysisRate = if (sampleRate == 44_100) 22_050 else sampleRate / 2
-        // The last entry is the pre-perf-pass path: one polyphase conversion of every source to 22,050 Hz.
-        val variants =
-            arrayListOf(
-                Triple(analysisRate, true, "half-band (used by the analyser)"),
-                Triple(analysisRate, false, "polyphase, 72 dB (not used for 2:1)"),
-            )
+        // What the analyser does: halve (half-band) while the result stays at 22,050 Hz or more and the rate is above 24 kHz,
+        // else one polyphase conversion to 22,050 Hz (32 kHz).
+        val analysisRate =
+            when (sampleRate) {
+                44_100 -> 22_050
+                48_000 -> 24_000
+                else -> AnalysisParams.NOMINAL_RATE
+            }
+        val halves = analysisRate * 2 == sampleRate
+        val variants = ArrayList<Triple<Int, Boolean, String>>()
+        if (halves) {
+            variants += Triple(analysisRate, true, "half-band (used by the analyser)")
+            variants += Triple(analysisRate, false, "polyphase, 72 dB (not used for 2:1)")
+        } else {
+            variants += Triple(analysisRate, false, "polyphase (used by the analyser)")
+        }
         if (analysisRate != AnalysisParams.NOMINAL_RATE) {
-            variants += Triple(AnalysisParams.NOMINAL_RATE, false, "polyphase to 22,050 Hz (previous path)")
+            variants += Triple(AnalysisParams.NOMINAL_RATE, false, "polyphase to 22,050 Hz (the path before the perf pass)")
         }
         for ((outRate, halfband, label) in variants) {
             val resampler = Resampler(sampleRate, outRate, halfband = halfband)
@@ -72,7 +81,7 @@ class AnalysisBenchmarkTest {
             run()
             lines += "  stage rate reduction $sampleRate->$outRate, $label: %.0f ms".format(millis { run() })
         }
-        val resampler = Resampler(sampleRate, analysisRate, halfband = true)
+        val resampler = Resampler(sampleRate, analysisRate, halfband = halves)
         val converted = FloatArray(resampler.maxOutputLength(samples.size) + resampler.maxFinishLength)
         var count = resampler.process(samples, 0, samples.size, converted, 0)
         count += resampler.finish(converted, count)
@@ -95,7 +104,7 @@ class AnalysisBenchmarkTest {
         val java = System.getProperty("java.version")
         val cores = Runtime.getRuntime().availableProcessors()
         lines += "automix benchmark: ${seconds}s mono synthetic, JVM $java, $cores cores"
-        for (sampleRate in intArrayOf(44_100, 48_000)) {
+        for (sampleRate in intArrayOf(44_100, 48_000, 32_000)) {
             val samples = syntheticTrack(sampleRate)
             lines += "source $sampleRate Hz:"
             stageTimings(samples, sampleRate, lines)
@@ -109,10 +118,17 @@ class AnalysisBenchmarkTest {
                 assertTrue(last?.beatTimesMs()?.isNotEmpty() == true, "run $run found no beats: not a real analysis")
                 lines += "  full analysis run $run${if (run == 1) " (cold JIT)" else ""}: %.0f ms".format(ms)
             }
+            if (sampleRate == 44_100) {
+                // The caller may not know the duration: the buffers then start at a default size and grow.
+                val unknown = FloatArrayPcmSource(samples, sampleRate)
+                val ms = millis { last = runBlocking { TrackAnalyzer().analyze("benchmark", unknown, 0L) } }
+                lines += "  full analysis, durationMs = 0: %.0f ms".format(ms)
+            }
             val result = last
             assertNotNull(result)
             val beats = result.beatTimesMs().size
             lines += "  result: bpm=${result.bpm}, beatConfidence=${result.beatConfidence}, beats=$beats, key=${result.key}"
+            lines += "  confidence parts: ${result.confidenceParts}"
         }
         lines.forEach { println("automix-benchmark: $it") }
         File("build/automix-benchmark.txt").also { it.parentFile?.mkdirs() }.writeText(lines.joinToString("\n") + "\n")

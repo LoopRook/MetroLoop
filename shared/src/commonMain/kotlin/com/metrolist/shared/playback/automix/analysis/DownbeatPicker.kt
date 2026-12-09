@@ -24,15 +24,31 @@ internal class DownbeatResult(
 
 internal object DownbeatPicker {
     private const val BEATS_PER_BAR = 4
-    private const val CHROMA_WEIGHT = 0.5
+    private const val FULL_WEIGHT = 0.75
+    private const val CHROMA_WEIGHT = 0.15
 
-    // Frames before and after a beat in which its bass onset is looked for.
-    private const val FRAMES_BEFORE = 3
-    private const val FRAMES_AFTER = 1
+    // How far above its average one beat's cue may count, and the percentile at which each cue is capped first. The harmony
+    // change at a beat is spiky in percussive music, and one odd beat can move the average of a phase: a cue is capped at
+    // its 90th percentile (a real accent on one beat in four lies above it and is not touched) before it is compared.
+    private const val MAX_RELATIVE = 4.0
+    private const val MAX_RELATIVE_CHROMA = 1.0
+    private const val CAP_QUANTILE = 0.9
+
+    // Frames before and after a beat over which its onset is added up. An onset is smeared over about two frames each way
+    // (a frame is 93 ms), so a narrower window cuts off part of the rise for some positions of the beat inside a frame;
+    // at a tempo whose beat is not a whole number of frames the four beats of a bar fall at different positions, which
+    // would look like an accent on one of them. Ten frames are still less than the distance to an offbeat hat.
+    private const val FRAMES_BEFORE = 4
+    private const val FRAMES_AFTER = 5
 
     /**
-     * Picks the bar phase. [lowFlux] is the per-frame increase of the sub-150 Hz amplitude; [chromaNovelty], when
-     * given, is one value per beat: how much the harmony changes at that beat. Needs at least two bars of beats.
+     * Picks the bar phase from three beat-synchronous cues, each taken relative to its own average over all beats (so a
+     * cue that is the same on every beat, like a kick on each beat of four-on-the-floor, adds nothing and cannot dilute
+     * the others): [lowFlux], the per-frame increase of the sub-150 Hz amplitude; [fullFlux], the full-band onset
+     * envelope, which a crash or a new chord on the first beat of a bar raises; and [chromaNovelty], one value per beat,
+     * how much the harmony changes at that beat. Needs at least two bars of beats. The confidence is the lead of the best
+     * phase over the runner-up, relative to the best: about 0 when no beat stands out, as in 3/4 time or with a kick on
+     * every beat and nothing else.
      */
     fun pick(
         beatTimesSec: DoubleArray,
@@ -40,27 +56,22 @@ internal object DownbeatPicker {
         frameCount: Int,
         frameRate: Double,
         chromaNovelty: FloatArray? = null,
+        fullFlux: FloatArray? = null,
     ): DownbeatResult {
         val n = beatTimesSec.size
         if (n < 2 * BEATS_PER_BAR) return DownbeatResult(0, 0f)
-        val strength = DoubleArray(n)
-        var mean = 0.0
-        for (k in 0 until n) {
-            val f = (beatTimesSec[k] * frameRate).roundToInt()
-            var m = 0f
-            for (i in max(0, f - FRAMES_BEFORE)..min(frameCount - 1, f + FRAMES_AFTER)) m = max(m, lowFlux[i])
-            strength[k] = m.toDouble()
-            mean += m
+        val low = atBeats(beatTimesSec, lowFlux, frameCount, frameRate)
+        val lowMean = low.average()
+        if (lowMean <= 1e-12 && (fullFlux == null || atBeats(beatTimesSec, fullFlux, frameCount, frameRate).average() <= 1e-12)) {
+            return DownbeatResult(0, 0f)
         }
-        mean /= n
-        if (mean <= 1e-12) return DownbeatResult(0, 0f)
-        for (k in 0 until n) strength[k] /= mean
+        val strength = DoubleArray(n) { 1.0 }
+        addRelative(strength, low, 1.0, MAX_RELATIVE)
+        if (fullFlux != null) addRelative(strength, atBeats(beatTimesSec, fullFlux, frameCount, frameRate), FULL_WEIGHT, MAX_RELATIVE)
         if (chromaNovelty != null && chromaNovelty.size == n) {
-            var cm = 0.0
-            for (v in chromaNovelty) cm += v
-            cm /= n
-            if (cm > 1e-12) for (k in 0 until n) strength[k] += CHROMA_WEIGHT * chromaNovelty[k] / cm
+            addRelative(strength, DoubleArray(n) { chromaNovelty[it].toDouble() }, CHROMA_WEIGHT, MAX_RELATIVE_CHROMA)
         }
+        for (k in 0 until n) strength[k] = strength[k].coerceAtLeast(0.0)
 
         val score = DoubleArray(BEATS_PER_BAR)
         val counts = IntArray(BEATS_PER_BAR)
@@ -76,4 +87,33 @@ internal object DownbeatPicker {
         val confidence = if (score[best] <= 0.0) 0.0 else ((score[best] - second) / score[best]).coerceIn(0.0, 1.0)
         return DownbeatResult(best, confidence.toFloat())
     }
+
+    /** Adds `weight * (x / mean(x) - 1)` to [strength], the second factor kept within -1 and [maxRelative]. */
+    private fun addRelative(
+        strength: DoubleArray,
+        x: DoubleArray,
+        weight: Double,
+        maxRelative: Double,
+    ) {
+        val sorted = x.copyOf().also { it.sort() }
+        val cap = sorted[((x.size - 1) * CAP_QUANTILE).toInt()]
+        val capped = DoubleArray(x.size) { minOf(x[it], cap) }
+        val mean = capped.average()
+        if (mean <= 1e-12) return
+        for (k in x.indices) strength[k] += weight * (capped[k] / mean - 1.0).coerceIn(-1.0, maxRelative)
+    }
+
+    /** The sum of [signal] (a rise per frame) over the few frames around each beat. */
+    private fun atBeats(
+        beatTimesSec: DoubleArray,
+        signal: FloatArray,
+        frameCount: Int,
+        frameRate: Double,
+    ): DoubleArray =
+        DoubleArray(beatTimesSec.size) { k ->
+            val f = (beatTimesSec[k] * frameRate).roundToInt()
+            var sum = 0.0
+            for (i in max(0, f - FRAMES_BEFORE)..min(frameCount - 1, f + FRAMES_AFTER)) sum += signal[i]
+            sum
+        }
 }

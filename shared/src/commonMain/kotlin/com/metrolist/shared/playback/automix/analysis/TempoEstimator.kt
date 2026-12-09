@@ -34,21 +34,35 @@ internal object TempoEstimator {
     // Standard deviation of the prior, in octaves.
     private const val PRIOR_OCTAVES = 1.0
     private const val MIN_SECONDS = 6.0
+    private const val HALVE_ABOVE_BPM = 165.0
+    private const val HALVE_RATIO = 0.85
 
-    /** Estimates the dominant tempo of `envelope[0 until count]` (frames at [frameRate] per second), or null if there is none. */
+    /**
+     * Estimates the dominant tempo of `envelope[0 until count]` (frames at [frameRate] per second), or null if there is none.
+     * With [weights] (0..1 per frame, see [FrameWeights]) quiet frames count for less, so a long quiet intro or a stretch
+     * of silence cannot set the tempo of a track whose body plays at another one.
+     */
     fun estimate(
         envelope: FloatArray,
         count: Int,
         frameRate: Double,
+        weights: FloatArray? = null,
     ): TempoEstimate? {
         if (count < MIN_SECONDS * frameRate) return null
         val x = DoubleArray(count)
         var mean = 0.0
-        for (i in 0 until count) mean += envelope[i]
-        mean /= count
+        var weightSum = 0.0
+        for (i in 0 until count) {
+            val w = if (weights == null) 1.0 else weights[i].toDouble()
+            mean += w * envelope[i]
+            weightSum += w
+        }
+        if (weightSum <= 0.0) return null
+        mean /= weightSum
         var energy = 0.0
         for (i in 0 until count) {
-            x[i] = envelope[i] - mean
+            val w = if (weights == null) 1.0 else weights[i].toDouble()
+            x[i] = w * (envelope[i] - mean)
             energy += x[i] * x[i]
         }
         if (energy < 1e-9 * count) return null
@@ -109,9 +123,12 @@ internal object TempoEstimator {
     }
 
     /**
-     * Fixes the two octave errors that survive the prior without breaking real slow tempos: a result right at the
-     * bottom of the range is doubled when the double tempo is about as periodic, and one right at the top is halved.
-     * A track at 87 BPM is left alone: nothing in 60-70 or 180-200 is involved.
+     * Fixes the octave errors that survive the prior without breaking real slow tempos: a result right at the bottom of
+     * the range is doubled when the double tempo is about as periodic, and a fast one (above 165 BPM, where the prior
+     * is almost symmetric between a tempo and its half: 87 against 174) is halved when the half tempo is nearly as
+     * periodic. A busy eighth-note hi-hat can make 174 the stronger autocorrelation peak of an 87 BPM track; halving
+     * puts the grid on the beats and not on the eighth notes. A track that really is at 174 BPM is reported as 87, which
+     * is the same grid on every second beat; a planner that folds tempos by two sees no difference.
      */
     private fun octaveCheck(
         r: DoubleArray,
@@ -123,9 +140,9 @@ internal object TempoEstimator {
             val double = interpolate(r, frameRate * 60.0 / (bpm * 2.0))
             if (double >= 0.9 * here) return bpm * 2.0
         }
-        if (bpm > 180.0 && bpm / 2.0 >= MIN_BPM) {
+        if (bpm > HALVE_ABOVE_BPM && bpm / 2.0 >= MIN_BPM) {
             val half = interpolate(r, frameRate * 60.0 / (bpm / 2.0))
-            if (half >= 0.9 * here) return bpm / 2.0
+            if (half >= HALVE_RATIO * here) return bpm / 2.0
         }
         return bpm
     }
