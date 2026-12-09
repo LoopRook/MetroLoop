@@ -1,0 +1,296 @@
+/**
+ * Metrolist Project (C) 2026
+ * Licensed under GPL-3.0 | See git history for contributors
+ *
+ * MetroLoop (Metrolist fork), GPL-3.0. Decoder half of Automix analysis (task A5).
+ */
+
+package com.metrolist.android.playback.automix
+
+import android.media.MediaCodec
+import android.media.MediaDataSource
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import com.metrolist.shared.playback.SeekableMediaSource
+import com.metrolist.shared.playback.automix.MonoPcmSource
+import java.io.IOException
+import java.nio.ByteOrder
+
+/**
+ * Streams one audio track of a container (opus in ogg or webm, aac in m4a, mp3) as mono float PCM at the
+ * decoder's native rate, the form [com.metrolist.shared.playback.automix.TrackAnalyzer] reads.
+ *
+ * Nothing is resampled here. Memory stays at one decoder output buffer plus a few kilobytes: input is fed
+ * only when the decoder asks for it, and output is converted block by block as [read] consumes it.
+ * `read` blocks on the codec, so call it from a background thread. A source is single-use.
+ *
+ * [abort] may be called from any thread. It closes the underlying data source so that a read blocked on
+ * the network fails promptly; the owner must still call [close] from the reading thread.
+ */
+class MediaCodecPcmSource private constructor(
+    private val extractor: MediaExtractor,
+    private val codec: MediaCodec,
+    private val dataSource: AutoCloseable?,
+    /** Duration the container reports, or 0 when it does not say. */
+    val containerDurationMs: Long,
+    val mime: String,
+) : MonoPcmSource,
+    AutoCloseable {
+    private val info = MediaCodec.BufferInfo()
+    private var channels = 1
+    private var float = false
+    private var inputDone = false
+    private var outputDone = false
+    private var closed = false
+
+    @Volatile
+    private var aborted = false
+
+    private var pending = FloatArray(INITIAL_PENDING)
+    private var pendingPos = 0
+    private var pendingEnd = 0
+    private var shorts = ShortArray(0)
+
+    override var sampleRate: Int = 0
+        private set
+
+    /** Wall time spent inside the codec and extractor (everything except the caller's own work), in nanoseconds. */
+    var decodeNanos: Long = 0L
+        private set
+
+    /** The part of [decodeNanos] spent before the first sample was available. */
+    var primeNanos: Long = 0L
+        private set
+
+    /** PCM frames delivered so far, at the native rate. */
+    var framesRead: Long = 0L
+        private set
+
+    /** Decodes until the output format is known, because HE-AAC and similar can differ from the container's header. */
+    private fun prime() {
+        val start = System.nanoTime()
+        try {
+            while (sampleRate == 0) {
+                if (!pump()) throw IOException("Decoder produced no audio")
+            }
+        } finally {
+            primeNanos = System.nanoTime() - start
+            decodeNanos += primeNanos
+        }
+    }
+
+    override fun read(
+        buffer: FloatArray,
+        offset: Int,
+        length: Int,
+    ): Int {
+        if (length <= 0) return 0
+        val start = System.nanoTime()
+        try {
+            while (pendingPos == pendingEnd) {
+                if (!pump()) return -1
+            }
+            val n = minOf(length, pendingEnd - pendingPos)
+            pending.copyInto(buffer, offset, pendingPos, pendingPos + n)
+            pendingPos += n
+            framesRead += n
+            return n
+        } finally {
+            decodeNanos += System.nanoTime() - start
+        }
+    }
+
+    /** Feeds the codec and converts one output buffer into [pending]. Returns false once the stream has ended and drained. */
+    private fun pump(): Boolean {
+        if (aborted) throw IOException("Analysis source aborted")
+        pendingPos = 0
+        pendingEnd = 0
+        var idleRounds = 0
+        while (pendingEnd == 0) {
+            if (outputDone) return false
+            if (!inputDone) feed()
+            val index = codec.dequeueOutputBuffer(info, DEQUEUE_TIMEOUT_US)
+            when {
+                index >= 0 -> {
+                    try {
+                        if (info.size > 0) convert(index)
+                        if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) outputDone = true
+                    } finally {
+                        codec.releaseOutputBuffer(index, false)
+                    }
+                    idleRounds = 0
+                }
+
+                index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                    readOutputFormat(codec.outputFormat)
+                }
+
+                index == MediaCodec.INFO_TRY_AGAIN_LATER -> {
+                    if (aborted) throw IOException("Analysis source aborted")
+                    // A healthy codec answers well inside this; a stuck one must not hang the worker.
+                    if (++idleRounds > MAX_IDLE_ROUNDS) throw IOException("Decoder stalled")
+                }
+            }
+        }
+        return true
+    }
+
+    private fun feed() {
+        val index = codec.dequeueInputBuffer(0L)
+        if (index < 0) return
+        val input = checkNotNull(codec.getInputBuffer(index))
+        val size = extractor.readSampleData(input, 0)
+        if (size < 0) {
+            codec.queueInputBuffer(index, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+            inputDone = true
+        } else {
+            codec.queueInputBuffer(index, 0, size, extractor.sampleTime.coerceAtLeast(0L), 0)
+            extractor.advance()
+        }
+    }
+
+    private fun readOutputFormat(format: MediaFormat) {
+        val rate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+        val count = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+        if (sampleRate != 0 && rate != sampleRate) throw IOException("Sample rate changed mid-stream: $sampleRate to $rate")
+        sampleRate = rate
+        channels = count.coerceAtLeast(1)
+        val encoding = if (format.containsKey(KEY_PCM_ENCODING)) format.getInteger(KEY_PCM_ENCODING) else ENCODING_PCM_16BIT
+        float = encoding == ENCODING_PCM_FLOAT
+        if (!float && encoding != ENCODING_PCM_16BIT) throw IOException("Unsupported PCM encoding $encoding")
+    }
+
+    private fun convert(index: Int) {
+        // Some codecs deliver data before announcing a format; the input format is then the best information.
+        if (sampleRate == 0) readOutputFormat(codec.outputFormat)
+        val out = checkNotNull(codec.getOutputBuffer(index))
+        out.position(info.offset)
+        out.limit(info.offset + info.size)
+        out.order(ByteOrder.nativeOrder())
+        val frames = info.size / ((if (float) 4 else 2) * channels)
+        if (frames <= 0) return
+        if (pending.size < frames) pending = FloatArray(frames)
+        val samples = frames * channels
+        if (float) {
+            val floats = out.asFloatBuffer()
+            for (frame in 0 until frames) {
+                var sum = 0f
+                for (c in 0 until channels) sum += floats.get()
+                pending[frame] = sum / channels
+            }
+        } else {
+            if (shorts.size < samples) shorts = ShortArray(samples)
+            out.asShortBuffer().get(shorts, 0, samples)
+            val scale = 1f / (32768f * channels)
+            if (channels == 1) {
+                for (frame in 0 until frames) pending[frame] = shorts[frame] * scale
+            } else if (channels == 2) {
+                for (frame in 0 until frames) pending[frame] = (shorts[2 * frame] + shorts[2 * frame + 1]) * scale
+            } else {
+                var at = 0
+                for (frame in 0 until frames) {
+                    var sum = 0
+                    for (c in 0 until channels) sum += shorts[at++]
+                    pending[frame] = sum * scale
+                }
+            }
+        }
+        pendingEnd = frames
+    }
+
+    /** Safe from any thread: makes a read that is blocked on the data source fail, and later reads throw. */
+    fun abort() {
+        aborted = true
+        runCatching { dataSource?.close() }
+    }
+
+    override fun close() {
+        if (closed) return
+        closed = true
+        runCatching { codec.stop() }
+        runCatching { codec.release() }
+        runCatching { extractor.release() }
+        runCatching { dataSource?.close() }
+    }
+
+    companion object {
+        private const val DEQUEUE_TIMEOUT_US = 10_000L
+        private const val MAX_IDLE_ROUNDS = 1_500
+        private const val INITIAL_PENDING = 8_192
+        private const val KEY_PCM_ENCODING = "pcm-encoding"
+        private const val ENCODING_PCM_16BIT = 2
+        private const val ENCODING_PCM_FLOAT = 4
+
+        /**
+         * Opens the first audio track found by [configure], which must call one of `MediaExtractor.setDataSource`.
+         * [dataSource] is closed with the source (and by [abort]). Throws [IOException] when no audio is decodable;
+         * everything already opened is released in that case.
+         */
+        fun open(
+            dataSource: AutoCloseable?,
+            configure: (MediaExtractor) -> Unit,
+        ): MediaCodecPcmSource {
+            val extractor = MediaExtractor()
+            var codec: MediaCodec? = null
+            try {
+                configure(extractor)
+                val track =
+                    (0 until extractor.trackCount).firstOrNull {
+                        extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
+                    } ?: throw IOException("No audio track")
+                val format = extractor.getTrackFormat(track)
+                val mime = checkNotNull(format.getString(MediaFormat.KEY_MIME))
+                extractor.selectTrack(track)
+                val durationMs = if (format.containsKey(MediaFormat.KEY_DURATION)) format.getLong(MediaFormat.KEY_DURATION) / 1000L else 0L
+                val created = MediaCodec.createDecoderByType(mime)
+                codec = created
+                created.configure(format, null, null, 0)
+                created.start()
+                return MediaCodecPcmSource(extractor, created, dataSource, durationMs, mime).also { source ->
+                    try {
+                        source.prime()
+                    } catch (e: Throwable) {
+                        source.close()
+                        throw e
+                    }
+                }
+            } catch (e: Throwable) {
+                if (codec != null) {
+                    runCatching { codec.release() }
+                }
+                runCatching { extractor.release() }
+                runCatching { dataSource?.close() }
+                throw e
+            }
+        }
+    }
+}
+
+/** A [MediaDataSource] over the byte source that playback itself uses, so network access, ranges and headers behave identically. */
+class ExtractorMediaDataSource(
+    private val source: SeekableMediaSource,
+    private val size: Long,
+) : MediaDataSource() {
+    @Volatile
+    private var closed = false
+
+    override fun readAt(
+        position: Long,
+        buffer: ByteArray,
+        offset: Int,
+        size: Int,
+    ): Int {
+        if (closed) throw IOException("Closed")
+        if (size == 0) return 0
+        if (position >= this.size) return -1
+        return source.readAtMediaPosition(position, buffer, offset, size)
+    }
+
+    override fun getSize(): Long = size
+
+    override fun close() {
+        if (closed) return
+        closed = true
+        source.close()
+    }
+}

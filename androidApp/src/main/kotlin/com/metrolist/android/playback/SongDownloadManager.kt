@@ -62,6 +62,7 @@ class SongDownloadManager(
     private val context: Context,
     private val audioCacheManager: AudioCacheManager,
     private val database: MusicDatabase,
+    private val onDownloaded: (SongItem) -> Unit = {},
 ) {
     private val activeDownloads = ConcurrentHashMap<String, DownloadTask>()
     private val queueLock = Any()
@@ -319,6 +320,7 @@ class SongDownloadManager(
                     }
                     showAggregateNotification(force = true)
                 }
+                if (!task.control.isCancelled) onDownloaded(song)
             } catch (e: Exception) {
                 // A cancelled resolver flight must not cancel the queue worker while its own job is still active.
                 currentCoroutineContext().ensureActive()

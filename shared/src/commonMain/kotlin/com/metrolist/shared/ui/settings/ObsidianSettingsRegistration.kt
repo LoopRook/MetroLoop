@@ -115,5 +115,18 @@ internal fun SettingsPageRegistryBuilder.obsidianStyleGroup(settings: Settings) 
             choices = toggleChoices,
             selectedChoiceId = settings.metroLoopImmersiveArtwork.name,
         ) { settings.metroLoopImmersiveArtwork = ObsidianToggle.valueOf(it) }
+        automixRow(settings)
     }
+}
+
+// MetroLoop A5: the Automix switch, kept in its own function so the settings rework (T16, "Between songs":
+// Off / Crossfade / Automix) can replace this row with its choice. It only reads and writes `metroLoopAutomix`.
+@Composable
+internal fun SettingsGroupRegistryBuilder.automixRow(settings: Settings) {
+    switch(
+        id = "metroloopAutomix",
+        title = stringResource(Res.string.metroloop_automix),
+        description = stringResource(Res.string.metroloop_automix_desc),
+        checked = settings.metroLoopAutomix,
+    ) { settings.metroLoopAutomix = it }
 }
