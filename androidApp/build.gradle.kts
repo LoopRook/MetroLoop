@@ -205,14 +205,26 @@ val branding =
 fun brand(key: String): String = branding.getProperty(key) ?: error("metroloop.properties is missing $key")
 // The shared app_name string (a Compose resource, also shown on desktop) cannot read the file, so a mismatch fails the build instead.
 val sharedAppName =
-    providers
-        .fileContents(rootProject.layout.projectDirectory.file("shared/src/commonMain/composeResources/values/strings.xml"))
-        .asText
-        .map { Regex("""<string name="app_name"[^>]*>([^<]*)</string>""").find(it)?.groupValues?.get(1) ?: "" }
-        .get()
+    DocumentBuilderFactory
+        .newInstance()
+        .apply { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
+        .newDocumentBuilder()
+        .parse(rootProject.file("shared/src/commonMain/composeResources/values/strings.xml"))
+        .getElementsByTagName("string")
+        .let { nodes -> (0 until nodes.length).map { nodes.item(it) as Element }.firstOrNull { it.getAttribute("name") == "app_name" } }
+        ?.textContent
+        ?.trim()
 check(sharedAppName == brand("displayName")) {
     "app_name in shared/.../values/strings.xml is \"$sharedAppName\" but metroloop.properties displayName is \"${brand("displayName")}\""
 }
+// The launcher icon must exist as a resource, so a typo in iconResource fails here and not at install time.
+check(
+    brand("iconResource").split("/").let { (type, name) ->
+        rootProject.file("androidApp/src/main/res").listFiles { dir -> dir.name.startsWith(type) }.orEmpty().any { dir ->
+            dir.listFiles { file -> file.nameWithoutExtension == name }.orEmpty().isNotEmpty()
+        }
+    },
+) { "iconResource ${brand("iconResource")} in metroloop.properties has no matching file under androidApp/src/main/res" }
 val bundledLanguageParser =
     DocumentBuilderFactory
         .newInstance()
@@ -284,7 +296,7 @@ android {
         applicationId = brand("appId") // MetroLoop: metroloop.properties
         minSdk = 24
         targetSdk = 37
-        versionCode = 156
+        versionCode = 157
         versionName = appVersion
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -415,6 +427,11 @@ android {
         disable += "PluralsCandidate"
         disable += "UnusedResources"
     }
+}
+// MetroLoop: versionCode must never go below the floor recorded in metroloop.properties (raise the floor after each release).
+val currentVersionCode = android.defaultConfig.versionCode ?: 0
+check(currentVersionCode >= brand("versionCodeFloor").toInt()) {
+    "versionCode $currentVersionCode is below versionCodeFloor ${brand("versionCodeFloor")} in metroloop.properties"
 }
 
 val generateAndroidStrings =

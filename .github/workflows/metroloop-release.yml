@@ -32,6 +32,8 @@ jobs:
       - name: Resolve and validate the version
         id: version
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           version="${GITHUB_REF_NAME#v}"
@@ -47,6 +49,19 @@ jobs:
             exit 1
           }
           echo "value=$version" >> "$GITHUB_OUTPUT"
+          # The updater offers a release when its versionCode is higher than the installed one (the name restarted at 0.1.0),
+          # so every release needs a code above the floor and above every earlier release's code.
+          code="$(sed -nE 's/^[[:space:]]*versionCode[[:space:]]*=[[:space:]]*([0-9]+).*/\1/p' androidApp/build.gradle.kts | head -n 1)"
+          floor="$(sed -n 's/^versionCodeFloor=//p' metroloop.properties | tr -d '[:space:]')"
+          [[ "$code" =~ ^[0-9]+$ && "$floor" =~ ^[0-9]+$ ]] || { echo "Could not read versionCode ($code) or versionCodeFloor ($floor)" >&2; exit 1; }
+          test "$code" -ge "$floor" || { echo "versionCode $code is below versionCodeFloor $floor" >&2; exit 1; }
+          previous="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].body // ""' \
+            | sed -nE 's/.*metroloop-version-code:[[:space:]]*([0-9]+).*/\1/p' | sort -n | tail -n 1)"
+          if [[ -n "$previous" && "$code" -le "$previous" ]]; then
+            echo "versionCode $code is not above the previous release's $previous; raise it in androidApp/build.gradle.kts" >&2
+            exit 1
+          fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
 
       # Same JDK and Gradle setup as the inherited Android build.
       - name: Prepare CI Gradle
@@ -127,15 +142,22 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION_CODE: ${{ steps.version.outputs.code }}
         run: |
           set -euo pipefail
           tag="$GITHUB_REF_NAME"
+          marker="<!-- metroloop-version-code: $VERSION_CODE -->"
           # Upload into a draft, then publish, so the updater never sees an empty release.
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft --prerelease=false
           else
             gh release create "$tag" --repo "$GITHUB_REPOSITORY" --verify-tag \
               --title "$tag" --generate-notes --draft
+          fi
+          # The in-app updater reads the versionCode from the release body; keep the generated notes and put the marker first.
+          body="$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json body --jq .body)"
+          if [[ "$body" != *"metroloop-version-code:"* ]]; then
+            gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --notes "$(printf '%s\n\n%s' "$marker" "$body")"
           fi
           gh release upload "$tag" --repo "$GITHUB_REPOSITORY" \
             "dist/$APK_NAME" dist/SHA256SUMS --clobber
