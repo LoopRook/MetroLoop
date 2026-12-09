@@ -109,6 +109,14 @@ class AutomixAnalysisScheduler(
     private val wake = Channel<Unit>(Channel.CONFLATED)
     private var worker: Job? = null
 
+    /** Priority of the analysis and decode threads (an Android nice-style value); the debug hook overrides it for measurements. */
+    @Volatile
+    internal var analysisPriority: Int = Process.THREAD_PRIORITY_BACKGROUND
+
+    /** Decode on a second thread so decoding and analysis overlap; the debug hook switches it off to compare. */
+    @Volatile
+    internal var pipelined: Boolean = true
+
     @Volatile
     private var resolver: (suspend (SongItem) -> PlaybackResource?)? = null
 
@@ -302,8 +310,8 @@ class AutomixAnalysisScheduler(
         val a = result.analysis
         if (useCache) store.put(a)
         Timber.tag(TAG).i(
-            "analysed id=%s kind=%s src=%s fmt=%s rate=%dHz decodeMs=%d analyseMs=%d setupMs=%d totalMs=%d cpuMs=%d " +
-                "audioSec=%d bpm=%.1f conf=%.2f downbeatConf=%.2f key=%s heapKb=%d->%d",
+            "analysed id=%s kind=%s src=%s fmt=%s rate=%dHz decodeMs=%d analyseMs=%d waitMs=%d setupMs=%d totalMs=%d cpuMs=%d " +
+                "audioSec=%d bpm=%.1f conf=%.2f downbeatConf=%.2f key=%s pipelined=%s prio=%d heapKb=%d->%d",
             trackId,
             label,
             input.kind,
@@ -311,6 +319,7 @@ class AutomixAnalysisScheduler(
             result.sampleRate,
             result.decodeMs,
             result.analyseMs,
+            result.waitMs,
             result.setupMs,
             totalMs,
             result.cpuMs,
@@ -319,6 +328,8 @@ class AutomixAnalysisScheduler(
             a.beatConfidence,
             a.downbeatConfidence,
             a.key,
+            pipelined,
+            analysisPriority,
             heapBefore,
             usedHeapKb(),
         )
@@ -334,6 +345,7 @@ class AutomixAnalysisScheduler(
         val setupMs: Long,
         val cpuMs: Long,
         val audioMs: Long,
+        val waitMs: Long,
     ) {
         fun report(totalMs: Long) = AnalysisReport(analysis, mime, sampleRate, decodeMs, analyseMs, setupMs, totalMs, cpuMs)
     }
@@ -344,6 +356,7 @@ class AutomixAnalysisScheduler(
         durationMs: Long,
         respectSetting: Boolean,
     ): Decoded {
+        Process.setThreadPriority(analysisPriority)
         val cpuStart = Debug.threadCpuTimeNanos()
         val wallStart = System.nanoTime()
         val source =
@@ -356,12 +369,15 @@ class AutomixAnalysisScheduler(
         val openedAt = System.nanoTime()
         val openMs = (openedAt - wallStart) / NANOS_PER_MS
         Timber.tag(TAG).d("opened id=%s src=%s fmt=%s rate=%dHz openMs=%d", trackId, input.kind, source.mime, source.sampleRate, openMs)
+        val prefetch = if (pipelined) PrefetchingPcmSource(source, analysisPriority) else null
         try {
-            val analysis = analyzer.analyze(trackId, GateSource(source) { !respectSetting || isEnabled() }, durationMs)
+            val pcm = GateSource(prefetch ?: source, source::sampleRate) { !respectSetting || isEnabled() }
+            val analysis = analyzer.analyze(trackId, pcm, durationMs)
             val wallNanos = System.nanoTime() - wallStart
             val decodeNanos = source.decodeNanos
             val setupNanos = (openedAt - wallStart) - source.primeNanos
-            val analyseNanos = wallNanos - decodeNanos - setupNanos
+            val waitNanos = prefetch?.waitNanos ?: decodeNanos
+            val analyseNanos = wallNanos - setupNanos - waitNanos
             return Decoded(
                 analysis = analysis,
                 mime = source.mime,
@@ -371,23 +387,24 @@ class AutomixAnalysisScheduler(
                 setupMs = setupNanos / NANOS_PER_MS,
                 cpuMs = (Debug.threadCpuTimeNanos() - cpuStart) / NANOS_PER_MS,
                 audioMs = source.framesRead * 1000L / source.sampleRate,
+                waitMs = waitNanos / NANOS_PER_MS,
             )
         } catch (e: Throwable) {
             // An abort from the watcher surfaces as an IOException; report it as the cancellation it is.
             currentCoroutineContext().ensureActive()
             throw e
         } finally {
-            source.close()
+            (prefetch ?: source).close()
         }
     }
 
     /** Stops an analysis when the feature is switched off mid-track; cancellation ends it without caching a partial result. */
     private class GateSource(
-        private val delegate: MediaCodecPcmSource,
+        private val delegate: MonoPcmSource,
+        override val sampleRate: Int,
         private val enabled: () -> Boolean,
     ) : MonoPcmSource {
         private var blocks = 0
-        override val sampleRate: Int get() = delegate.sampleRate
 
         override fun read(
             buffer: FloatArray,

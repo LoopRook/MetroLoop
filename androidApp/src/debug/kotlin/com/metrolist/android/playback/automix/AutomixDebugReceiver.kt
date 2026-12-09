@@ -11,8 +11,8 @@
  *
  * Extras: `doc` (a document id under the configured download folder), `uri` (a content: or file: URI), or `url` (an
  * http(s) stream; add `--el size <bytes>`); `id` (cache key, default "debug"); `dur` (seconds, default 0); `repeat`
- * (default 1). An analysis ignores the Automix switch, never reads or writes the analysis cache, and logs on tag
- * MetroLoopAutomix.
+ * (default 1); `prio` (thread priority, default 10); `pipe` (decode on a second thread, default true). An analysis
+ * ignores the Automix switch, never reads or writes the analysis cache, and logs on tag MetroLoopAutomix.
  *
  * The broadcast receiver (`am broadcast -n .../AutomixDebugReceiver`) takes the same extras but does not keep the
  * process alive. It also accepts `list` (a document id; logs its children) and `setting` (a boolean that sets the
@@ -119,6 +119,8 @@ private suspend fun runDebugAnalysis(intent: Intent) {
             requireBoundedRange = false,
         )
     val durationMs = intent.getIntExtra("dur", 0) * 1000L
+    if (intent.hasExtra("prio")) scheduler.analysisPriority = intent.getIntExtra("prio", 0)
+    if (intent.hasExtra("pipe")) scheduler.pipelined = intent.getBooleanExtra("pipe", true)
     repeat(intent.getIntExtra("repeat", 1)) { run ->
         val label = "DEBUG#${run + 1}"
         val outcome = scheduler.analyzeResource(id, resource, durationMs, label, useCache = false, respectSetting = false)

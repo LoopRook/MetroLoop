@@ -87,14 +87,17 @@ class MediaCodecPcmSource private constructor(
         if (length <= 0) return 0
         val start = System.nanoTime()
         try {
-            while (pendingPos == pendingEnd) {
-                if (!pump()) return -1
+            // Fill the whole request: the analyser's per-call work is small but not free, and codec buffers hold one frame.
+            var filled = 0
+            while (filled < length) {
+                if (pendingPos == pendingEnd && !pump()) break
+                val n = minOf(length - filled, pendingEnd - pendingPos)
+                pending.copyInto(buffer, offset + filled, pendingPos, pendingPos + n)
+                pendingPos += n
+                filled += n
             }
-            val n = minOf(length, pendingEnd - pendingPos)
-            pending.copyInto(buffer, offset, pendingPos, pendingPos + n)
-            pendingPos += n
-            framesRead += n
-            return n
+            framesRead += filled
+            return if (filled == 0) -1 else filled
         } finally {
             decodeNanos += System.nanoTime() - start
         }
@@ -108,7 +111,10 @@ class MediaCodecPcmSource private constructor(
         var idleRounds = 0
         while (pendingEnd == 0) {
             if (outputDone) return false
-            if (!inputDone) feed()
+            // Keep every input buffer full: one frame per round trip would leave the codec idle between binder calls.
+            while (!inputDone && feed()) {
+                // queued one access unit; try the next
+            }
             val index = codec.dequeueOutputBuffer(info, DEQUEUE_TIMEOUT_US)
             when {
                 index >= 0 -> {
@@ -135,18 +141,20 @@ class MediaCodecPcmSource private constructor(
         return true
     }
 
-    private fun feed() {
+    /** Queues one access unit if the codec has a free input buffer. Returns false when it has none or the input has ended. */
+    private fun feed(): Boolean {
         val index = codec.dequeueInputBuffer(0L)
-        if (index < 0) return
+        if (index < 0) return false
         val input = checkNotNull(codec.getInputBuffer(index))
         val size = extractor.readSampleData(input, 0)
         if (size < 0) {
             codec.queueInputBuffer(index, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
             inputDone = true
-        } else {
-            codec.queueInputBuffer(index, 0, size, extractor.sampleTime.coerceAtLeast(0L), 0)
-            extractor.advance()
+            return false
         }
+        codec.queueInputBuffer(index, 0, size, extractor.sampleTime.coerceAtLeast(0L), 0)
+        extractor.advance()
+        return true
     }
 
     private fun readOutputFormat(format: MediaFormat) {
@@ -214,8 +222,8 @@ class MediaCodecPcmSource private constructor(
     }
 
     companion object {
-        private const val DEQUEUE_TIMEOUT_US = 10_000L
-        private const val MAX_IDLE_ROUNDS = 1_500
+        private const val DEQUEUE_TIMEOUT_US = 5_000L
+        private const val MAX_IDLE_ROUNDS = 3_000
         private const val INITIAL_PENDING = 8_192
         private const val KEY_PCM_ENCODING = "pcm-encoding"
         private const val ENCODING_PCM_16BIT = 2
