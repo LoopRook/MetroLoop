@@ -1190,7 +1190,13 @@ fun PlayerScreen(
     platform.PlayerWindowEffects(
         hideSystemBars = shouldHideSystemBars,
         // MetroLoop: T14b Immersive hides the status bar alone.
-        hideStatusBars = mlStyle.hidesStatusBarOnly(isInPipMode, shouldHideSystemBars, bottomSheetState.isExpanded, uiState.isLyricsVisible),
+        hideStatusBars =
+            mlStyle.hidesStatusBarOnly(
+                isInPipMode = isInPipMode,
+                hidesSystemBars = shouldHideSystemBars,
+                sheetExpanded = bottomSheetState.isExpanded,
+                lyricsVisible = uiState.isLyricsVisible,
+            ),
         lockLandscape =
             !isTv && isFullscreen && !bottomSheetState.isCollapsed && !bottomSheetState.isDismissed && !isInPipMode,
         lightStatusBars = (textBackgroundColor.luminance() < 0.5f).takeIf { playerContentState.isVisible },
@@ -2432,7 +2438,7 @@ fun PlayerScreen(
                                                     playbackTrackKey = viewModel::currentTrackKey,
                                                     onPrevious = viewModel::previous,
                                                     onNext = viewModel::next,
-                                                    onSwipeNavigate = mlSwipe.onNavigate, // MetroLoop: marks the change source and direction
+                                                    onSwipeNavigate = mlSwipe.onNavigate, // MetroLoop: marks change source and direction
                                                     modifier =
                                                         Modifier
                                                             .fillMaxWidth()
@@ -2541,7 +2547,7 @@ fun PlayerScreen(
                                                                             clipInOverlayDuringTransition = OverlayClip(albumArtShape),
                                                                         ).aspectRatio(1f)
                                                                         .clip(albumArtShape)
-                                                                        .then(mlScene.cardModifier), // MetroLoop: H6 bottom fade, T14 hidden with Immersive
+                                                                        .then(mlScene.cardModifier), // MetroLoop: H6, T14
                                                             ) {
                                                                 // MetroLoop: Classic / Sketch Wave song-change transition; Metrolist's art is unchanged.
                                                                 mlScene.artworkCard(
