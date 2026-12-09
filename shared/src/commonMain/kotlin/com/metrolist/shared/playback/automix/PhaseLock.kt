@@ -53,6 +53,57 @@ object BeatPhase {
     }
 
     /**
+     * The beat grid with the tracker's beat-to-beat jitter taken out: every beat is replaced by the value at its index of the
+     * straight line fitted (least squares) through its [halfWindow] neighbours on each side. B4 found that the stored grids of the
+     * B2 session move by a median of 17 ms from one beat to the next against their own local tempo (an onset tracker's frame and
+     * onset noise; the steadiest electronic tracks show it too), so a phase error measured against the raw grids moves by about
+     * 25 ms from beat to beat even when the audio does not move at all: no lock can hold "within 20 ms" against that. A
+     * nine-beat fit keeps every tempo change slower than about two bars and removes the jitter.
+     */
+    fun smoothedGrid(
+        beatsMs: IntArray,
+        halfWindow: Int = SMOOTH_HALF_WINDOW,
+    ): IntArray {
+        if (beatsMs.size < 3 || halfWindow <= 0) return beatsMs.copyOf()
+        // A gap (a stretch where the tracker found no beat) or a doubled beat breaks the grid into segments; the fit never
+        // reaches across one, so it does not bend the beats on either side of it.
+        val steps = IntArray(beatsMs.size - 1) { beatsMs[it + 1] - beatsMs[it] }
+        val typical = steps.sorted()[steps.size / 2]
+        val segment = IntArray(beatsMs.size)
+        for (i in 1 until beatsMs.size) {
+            val step = steps[i - 1]
+            segment[i] = segment[i - 1] + if (step > typical * 3 / 2 || step < typical / 2) 1 else 0
+        }
+        return IntArray(beatsMs.size) { i ->
+            var from = maxOf(0, i - halfWindow)
+            var to = minOf(beatsMs.size - 1, i + halfWindow)
+            while (segment[from] != segment[i]) from++
+            while (segment[to] != segment[i]) to--
+            if (to - from < 2) return@IntArray beatsMs[i]
+            val n = to - from + 1
+            var sk = 0.0
+            var st = 0.0
+            for (k in from..to) {
+                sk += k
+                st += beatsMs[k]
+            }
+            val mk = sk / n
+            val mt = st / n
+            var num = 0.0
+            var den = 0.0
+            for (k in from..to) {
+                num += (k - mk) * (beatsMs[k] - mt)
+                den += (k - mk) * (k - mk)
+            }
+            val slope = if (den > 0.0) num / den else 0.0
+            round(mt + slope * (i - mk)).toInt()
+        }
+    }
+
+    /** Beats on each side of the fit in [smoothedGrid]. */
+    const val SMOOTH_HALF_WINDOW = 4
+
+    /**
      * Where to hold the incoming track before it starts so that, once it is actually playing, its beat meets the outgoing one.
      * The incoming track starts [startLatencyMs] after the command, and the outgoing track has by then moved on by that much
      * plus however far past [plannedStartMs] it already was ([outgoingPositionMs]); during that time the incoming one would
@@ -174,8 +225,13 @@ class PhaseLock(
     private val minRate: Float = MIN_RATE,
     private val maxRate: Float = MAX_RATE,
     private val horizonMs: Double = HORIZON_MS,
+    /** The most a correction moves the rate either way (B4: the nudge phase uses a wider bound than the slow lock). */
+    private val maxCorrection: Float = MAX_CORRECTION,
+    /** The median window ([SAMPLES] for the slow lock; the nudge uses a shorter one, so it reacts and stops sooner). */
+    private val samples: Int = SAMPLES,
 ) {
-    private val window = DoubleArray(SAMPLES)
+    private val minSamples = minOf(MIN_SAMPLES, samples)
+    private val window = DoubleArray(samples)
     private var filled = 0
     private var next = 0
     private var correcting = false
@@ -210,15 +266,15 @@ class PhaseLock(
         }
         if (errorMs == null || errorMs.isNaN()) return rateFor(correction)
         window[next] = errorMs
-        next = (next + 1) % SAMPLES
-        if (filled < SAMPLES) filled++
-        if (filled < MIN_SAMPLES) return baseRate
+        next = (next + 1) % samples
+        if (filled < samples) filled++
+        if (filled < minSamples) return baseRate
         // The median of what there is (3 samples at first, up to 5): reacts after 300 ms but is smoother as the window fills.
         val median = window.copyOf(filled).sorted()[filled / 2]
         lastMedianMs = median
         if (firstMedianMs == null) firstMedianMs = median
         // Positive error: the incoming beat is early, slow it; negative: it is late, speed it up.
-        val asked = if (abs(median) <= DEADBAND_MS) 0f else (-median / horizonMs).toFloat().coerceIn(-MAX_CORRECTION, MAX_CORRECTION)
+        val asked = if (abs(median) <= DEADBAND_MS) 0f else (-median / horizonMs).toFloat().coerceIn(-maxCorrection, maxCorrection)
         // A noisy measurement must not swing the rate back and forth: reversing a correction takes two medians in a row on the
         // other side (the B2 log's errors jump by 40-50 ms between neighbouring ticks). Starting one or ending one is immediate.
         val reversing = heldWanted != 0f && asked != 0f && (asked > 0f) != (heldWanted > 0f)
@@ -369,15 +425,92 @@ class TickGate(
  */
 class PhaseLockLoop(
     val baseRate: Float,
-    private val outBeatsMs: IntArray,
-    private val incBeatsMs: IntArray,
+    outBeatsMs: IntArray,
+    incBeatsMs: IntArray,
     private val periodMs: Double,
     private val outgoingTarget: Float = 1f,
     private val outgoingRampMs: Long = 0L,
     private val outgoingStart: Float = 1f,
     horizonMs: Double = PhaseLock.HORIZON_MS,
+    /** B4: start with a nudge (see [NudgePolicy]): a fast, measured correction while the incoming track is held quiet. */
+    private val nudgeEnabled: Boolean = false,
+    /** The planned blend length, for the nudge decision (how much of it the deadline leaves). */
+    private val blendMs: Long = 0L,
+    /** B4: measure against the grids with the tracker's beat-to-beat jitter taken out ([BeatPhase.smoothedGrid]). */
+    private val smoothGrids: Boolean = true,
 ) {
+    private val outBeatsMs = if (smoothGrids) BeatPhase.smoothedGrid(outBeatsMs) else outBeatsMs
+    private val incBeatsMs = if (smoothGrids) BeatPhase.smoothedGrid(incBeatsMs) else incBeatsMs
+    private val outMeanMs = meanInterval(this.outBeatsMs)
+    private val incMeanMs = meanInterval(this.incBeatsMs)
+
+    /**
+     * B4: how far the two tracks' local tempi have drifted from their average ratio (the one the matched rate is built on) at
+     * these positions, as a factor on the rate (1 when they have not, or without smoothed grids). Live and older recordings
+     * move their tempo by a percent or more over a minute; a lock that only corrects the offset follows such a drift with a
+     * lag of drift x horizon (1% over a 2 s horizon is 20 ms behind all the time). Taking the drift from the grids up front
+     * leaves the lock only the offset. Held to [MAX_DRIFT] either way, so a beat the tracker slipped cannot swing the rate.
+     */
+    fun driftFactor(
+        outPositionMs: Long,
+        incPositionMs: Long,
+    ): Float {
+        if (!smoothGrids || outMeanMs <= 0.0 || incMeanMs <= 0.0) return 1f
+        val o = localInterval(outBeatsMs, outPositionMs) ?: return 1f
+        val i = localInterval(incBeatsMs, incPositionMs) ?: return 1f
+        return ((i / incMeanMs) / (o / outMeanMs)).toFloat().coerceIn(1f - MAX_DRIFT, 1f + MAX_DRIFT)
+    }
+
+    private fun localInterval(
+        beats: IntArray,
+        positionMs: Long,
+    ): Double? {
+        if (beats.size < 2 || positionMs < beats.first() || positionMs > beats.last()) return null
+        val j = MatchedMixPlanner.nearestIndex(beats, positionMs)
+        val from = maxOf(0, j - DRIFT_SPAN)
+        val to = minOf(beats.size - 1, j + DRIFT_SPAN)
+        if (to <= from) return null
+        // The median step around here, so a gap where the tracker found no beat does not read as a slow tempo.
+        val steps = IntArray(to - from) { beats[from + it + 1] - beats[from + it] }.sorted()
+        return steps[steps.size / 2].toDouble()
+    }
+
     private val gate = TickGate(PhaseLock.EASE_INTERVAL_MS)
+    private val nudgeLock =
+        PhaseLock(baseRate, RELATIVE_MIN, RELATIVE_MAX, NudgePolicy.HORIZON_MS, NudgePolicy.MAX_RATE, NudgePolicy.SAMPLES)
+    private var nudgeState = if (nudgeEnabled) NudgeState.WAITING else NudgeState.DONE
+    private var nudgeAborted = false
+    private var nudgeStartedAtMs = 0L
+    private var nudgeEndedAtMs = 0L
+    private var nudgePeak = 0f
+    private val nudgeLog = ArrayDeque<String>()
+
+    private enum class NudgeState { WAITING, ACTIVE, DONE }
+
+    /** How the nudge ended or why it did not happen (a [NudgePolicy] reason), null while it is still open or when it is off. */
+    var nudgeResult: String? = null
+        private set
+
+    /** The first settled median the nudge decided on, in ms (positive: the incoming beat was early). */
+    var nudgeMeasuredMs: Double? = null
+        private set
+
+    /** The median offset when the nudge ended: what was left after it. */
+    var nudgeResidualMs: Double? = null
+        private set
+
+    /** How long the burst ran, in ms (0 when none). */
+    var nudgeDurationMs: Long = 0L
+        private set
+
+    /** True while the incoming track is held quiet for the nudge (see [incomingCap]). */
+    val nudgeOpen: Boolean get() = nudgeState != NudgeState.DONE
+
+    /** True after a skip stopped a running nudge and the rate is still on its way back to the base. */
+    val unwinding: Boolean get() = nudgeAborted && rate != baseRate
+
+    /** Lines for the log (`nudge=...`), oldest first; each is returned once. */
+    fun takeNudgeLog(): String? = nudgeLog.removeFirstOrNull()
 
     // The lock works on the rate relative to the outgoing track with room either side of the base (a pair at the 10% limit has
     // none inside 0.9..1.1); what is heard (relative x outgoing speed) is held to 0.9..1.1 below.
@@ -418,7 +551,116 @@ class PhaseLockLoop(
      * the first [PhaseLock.SAMPLES] settled samples), or null until then. Positive: the incoming beat started early. The
      * engine turns it into the next mix's start latency ([BeatPhase.calibratedLatencyMs]).
      */
-    val settledErrorMs: Double? get() = lock.firstMedianMs
+    val settledErrorMs: Double? get() = nudgeLock.firstMedianMs ?: lock.firstMedianMs
+
+    /** The samples counted after the nudge was over (or from the settle on when there is none): the audible part of the blend. */
+    var audibleSamples: Int = 0
+        private set
+    var audibleWithinTwentyMs: Int = 0
+        private set
+
+    /**
+     * The incoming gain the planned curve may not exceed now: [NudgePolicy.HOLD_GAIN] while the nudge is open (the correction
+     * is finished before the incoming track passes -12 dB or 25% of the blend), then rising back to 1 at
+     * [NudgePolicy.RELEASE_PER_SECOND]. Always 1 without a nudge.
+     */
+    fun incomingCap(nowMs: Long): Float =
+        when {
+            !nudgeEnabled -> {
+                1f
+            }
+
+            nudgeState != NudgeState.DONE -> {
+                NudgePolicy.HOLD_GAIN
+            }
+
+            else -> {
+                (
+                    NudgePolicy.HOLD_GAIN + NudgePolicy.RELEASE_PER_SECOND *
+                        (nowMs - nudgeEndedAtMs).coerceAtLeast(
+                            0L,
+                        ) / 1000f
+                ).coerceAtMost(1f)
+            }
+        }
+
+    /** A skip during the blend: a running burst stops now and the rate goes back to the base (the ramp of a skip is not a nudge). */
+    fun abortNudge(nowMs: Long) {
+        if (nudgeState == NudgeState.ACTIVE) nudgeAborted = true
+        if (nudgeState != NudgeState.DONE) finishNudge(nowMs, NudgePolicy.REASON_SKIP)
+    }
+
+    private fun finishNudge(
+        nowMs: Long,
+        reason: String,
+    ) {
+        val ran = nudgeState == NudgeState.ACTIVE
+        nudgeState = NudgeState.DONE
+        nudgeEndedAtMs = nowMs
+        nudgeResult = reason
+        nudgeResidualMs = nudgeLock.lastMedianMs
+        nudgeDurationMs = if (ran) nowMs - nudgeStartedAtMs else 0L
+        nudgeLog +=
+            "nudge=${if (ran) "burst" else "none"} method=rate result=$reason measuredMs=${nudgeMeasuredMs?.let { tenth(it) } ?: "n/a"} " +
+            "residualMs=${nudgeResidualMs?.let { tenth(it) } ?: "n/a"} burstMs=$nudgeDurationMs peakPct=${tenth(nudgePeak * 100.0)}"
+    }
+
+    /** One tick of the nudge phase: the target rate (relative, before the slew). Moves the state on the first median and at the end. */
+    private fun nudgeTarget(
+        nowMs: Long,
+        progress: Float,
+        incomingGain: Float,
+        usableError: Double?,
+        drift: Float,
+    ): Float {
+        if (!NudgePolicy.windowOpen(progress, incomingGain)) {
+            // Out of time (or the incoming track got loud): whatever is left is the slow lock's.
+            finishNudge(nowMs, if (nudgeState == NudgeState.ACTIVE) NudgePolicy.REASON_DEADLINE else NudgePolicy.REASON_LATE)
+            return baseRate
+        }
+        // The window of three samples gives the median; the command is the nudge's own law (see [NudgePolicy.command]).
+        nudgeLock.update(nowMs, progress, usableError)
+        val median = nudgeLock.lastMedianMs ?: return baseRate
+        if (nudgeState == NudgeState.WAITING) {
+            nudgeMeasuredMs = median
+            val heard = rate * outgoingRate
+            val decision =
+                NudgePolicy.decide(
+                    median,
+                    progress,
+                    incomingGain,
+                    blendMs,
+                    rateRoomUp = PhaseLock.MAX_RATE / heard - 1f,
+                    rateRoomDown = 1f - PhaseLock.MIN_RATE / heard,
+                )
+            when (decision) {
+                is NudgePolicy.Decision.Skip -> {
+                    finishNudge(nowMs, decision.reason)
+                    return baseRate
+                }
+
+                is NudgePolicy.Decision.Burst -> {
+                    nudgeState = NudgeState.ACTIVE
+                    nudgeStartedAtMs = nowMs
+                    nudgeLog +=
+                        "nudge=start method=rate measuredMs=${tenth(median)} direction=${decision.direction} " +
+                        "expectedMs=${decision.expectedMs} partial=${decision.partial}"
+                }
+            }
+        }
+        val command = NudgePolicy.command(median, rate / (baseRate * drift) - 1f)
+        // Over when nothing is left to ask for and the measurement agrees; a command of 0 on a median that is still out (the
+        // burst it predicts has not reached the ear yet) only holds the rate for a tick.
+        if (command == 0f && abs(median) <= NudgePolicy.DONE_WITHIN_MS) {
+            finishNudge(nowMs, NudgePolicy.REASON_SETTLED)
+            return baseRate
+        }
+        if (nowMs - nudgeStartedAtMs >= NudgePolicy.MAX_BURST_MS) {
+            finishNudge(nowMs, NudgePolicy.REASON_DEADLINE)
+            return baseRate
+        }
+        return baseRate * (1f + command)
+    }
 
     class Tick(
         val errorMs: Double?,
@@ -446,6 +688,10 @@ class PhaseLockLoop(
         progress: Float,
         outPositionMs: Long,
         incPositionMs: Long,
+        /** The incoming gain now, so the nudge ends before it passes -12 dB. */
+        incomingGain: Float = 0f,
+        /** False when the two positions do not come from comparable sources (see [MeasurementSource]): no sample steers anything. */
+        trusted: Boolean = true,
     ): Tick? {
         if (!gate.due(nowMs)) return null
         if (!started) {
@@ -461,18 +707,41 @@ class PhaseLockLoop(
             allSamples++
             if (abs(error) <= WITHIN_MS) allWithinTwentyMs++
         }
+        if (error != null && !settling && nudgeState == NudgeState.DONE) {
+            audibleSamples++
+            if (abs(error) <= WITHIN_MS) audibleWithinTwentyMs++
+        }
         if (error != null && !settling) {
             samples++
             if (abs(error) <= WITHIN_MS) withinTwentyMs++
             maxAbsErrorMs = max(maxAbsErrorMs, abs(error))
         }
         val correctionsBefore = lock.corrections
-        val target = lock.update(nowMs, progress, if (settling) null else error)
+        val usable = if (settling || !trusted) null else error
+        val drift = driftFactor(outPositionMs, incPositionMs)
+        val target =
+            when {
+                nudgeAborted -> baseRate
+                nudgeState != NudgeState.DONE -> nudgeTarget(nowMs, progress, incomingGain, usable, drift)
+                else -> lock.update(nowMs, progress, usable)
+            } * drift
+        // After the window closed in this very tick the slow lock has no samples yet; it acts from its third.
+        val nudging = nudgeState == NudgeState.ACTIVE || nudgeAborted
         val incomingBefore = incomingRate
         val outgoingBefore = outgoingRate
         outgoingRate = RateEase.rateAt(outgoingStart, outgoingTarget, nowMs - startedAtMs, outgoingRampMs)
         // The slewed rate, held so that the heard incoming rate stays inside 0.9..1.1 of the user's speed whatever the lock asked.
-        rate = RateSlew.step(rate, target).coerceIn(PhaseLock.MIN_RATE / outgoingRate, PhaseLock.MAX_RATE / outgoingRate)
+        // A nudge moves the rate in steps of up to 4% (the slow lock's 0.3% would take 2.7 s to reach the burst); then the slew is the slow one.
+        val step =
+            if (nudging ||
+                (nudgeEnabled && nudgeState == NudgeState.DONE && nowMs - nudgeEndedAtMs < UNWIND_MS)
+            ) {
+                NudgePolicy.STEP
+            } else {
+                PhaseLock.EASE_STEP
+            }
+        rate = RateSlew.step(rate, target, step).coerceIn(PhaseLock.MIN_RATE / outgoingRate, PhaseLock.MAX_RATE / outgoingRate)
+        if (nudgeState == NudgeState.ACTIVE) nudgePeak = max(nudgePeak, abs(rate / baseRate - 1f))
         return Tick(
             error,
             rate,
@@ -481,7 +750,7 @@ class PhaseLockLoop(
             incomingRate != incomingBefore,
             outgoingRate != outgoingBefore,
             lock.corrections != correctionsBefore,
-            lock.lastMedianMs,
+            lock.lastMedianMs ?: nudgeLock.lastMedianMs,
             settling,
         )
     }
@@ -490,9 +759,13 @@ class PhaseLockLoop(
     fun summary(): String {
         val share = if (samples > 0) "${round(100.0 * withinTwentyMs / samples).toInt()}%" else "n/a"
         val all = if (allSamples > 0) "${round(100.0 * allWithinTwentyMs / allSamples).toInt()}%" else "n/a"
+        val audible = if (audibleSamples > 0) "${round(100.0 * audibleWithinTwentyMs / audibleSamples).toInt()}%" else "n/a"
         return "samples=$samples within20ms=$share maxAbsMs=${tenth(maxAbsErrorMs)} corrections=$corrections " +
             "rate=${tenth4(incomingRate.toDouble())} outgoingRate=${tenth4(outgoingRate.toDouble())} " +
-            "allSamples=$allSamples within20msAll=$all settledMs=${settledErrorMs?.let { tenth(it) } ?: "n/a"}"
+            "allSamples=$allSamples within20msAll=$all settledMs=${settledErrorMs?.let { tenth(it) } ?: "n/a"} " +
+            "nudge=${nudgeResult ?: if (nudgeEnabled) "open" else "off"} nudgeMeasuredMs=${nudgeMeasuredMs?.let { tenth(it) } ?: "n/a"} " +
+            "nudgeResidualMs=${nudgeResidualMs?.let { tenth(it) } ?: "n/a"} nudgeBurstMs=$nudgeDurationMs " +
+            "audibleSamples=$audibleSamples within20msAudible=$audible"
     }
 
     companion object {
@@ -504,6 +777,22 @@ class PhaseLockLoop(
 
         /** The first part of a mix in which the incoming player's reported position is not used (see [tick]). */
         const val SETTLE_MS = 400L
+
+        /** The drift factor is held to this either way (see [driftFactor]). */
+        const val MAX_DRIFT = 0.03f
+
+        /** Beats on each side over which the local beat interval is taken. */
+        const val DRIFT_SPAN = 4
+
+        /** The typical beat interval of a grid: the median of its steps (a gap where the tracker found no beat does not count). */
+        private fun meanInterval(beats: IntArray): Double {
+            if (beats.size < 2) return 0.0
+            val steps = IntArray(beats.size - 1) { beats[it + 1] - beats[it] }.sorted()
+            return steps[steps.size / 2].toDouble()
+        }
+
+        /** After a nudge ended the rate still unwinds at the nudge's step for this long, so an 8% burst is not left to the 0.3% slew. */
+        private const val UNWIND_MS = 600L
 
         fun tenth(value: Double): Double = round(value * 10.0) / 10.0
 

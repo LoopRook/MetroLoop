@@ -109,7 +109,8 @@ class PhaseLockLoopTest {
     fun withoutAnyTickTheSummaryReportsNoSamples() {
         val loop = PhaseLockLoop(1f, grid(120.0), grid(120.0), 500.0)
         assertEquals(
-            "samples=0 within20ms=n/a maxAbsMs=0.0 corrections=0 rate=1.0 outgoingRate=1.0 allSamples=0 within20msAll=n/a settledMs=n/a",
+            "samples=0 within20ms=n/a maxAbsMs=0.0 corrections=0 rate=1.0 outgoingRate=1.0 allSamples=0 within20msAll=n/a settledMs=n/a " +
+                "nudge=off nudgeMeasuredMs=n/a nudgeResidualMs=n/a nudgeBurstMs=0 audibleSamples=0 within20msAudible=n/a",
             loop.summary(),
         )
     }

@@ -18,6 +18,7 @@ import com.metrolist.shared.playback.automix.AutomixDecision // MetroLoop: Autom
 import com.metrolist.shared.playback.automix.AutomixPlan // MetroLoop: Automix
 import com.metrolist.shared.playback.automix.AutomixTransitions // MetroLoop: Automix
 import com.metrolist.shared.playback.automix.BeatPhase // MetroLoop: Automix phase B
+import com.metrolist.shared.playback.automix.MeasurementSource // MetroLoop: Automix B4
 import com.metrolist.shared.playback.automix.MixTiming // MetroLoop: Automix
 import com.metrolist.shared.playback.automix.PhaseLock // MetroLoop: Automix phase B
 import com.metrolist.shared.playback.automix.PhaseLockLoop // MetroLoop: Automix phase B
@@ -889,10 +890,12 @@ internal class AndroidQueueTransitions(
                         mix.curve.fallShape,
                     )
                     if (matchRun != null) {
+                        val startSources = player.automixPositionSources()
                         Timber.tag(AUTOMIX_TAG).i(
                             "match start rate=%.4f outgoingRate=%.4f octave=%.1f bpm=%.1f->%.1f holdMs=%d startLatencyMs=%d " +
                                 "beatOffsetMs=%s bars=%d " +
-                                "preRoll(cue=%d outAtPreRoll=%d behind=%d renderedAfterMs=%d incStepMs=%d clamped=%b unclampedHold=%d)",
+                                "preRoll(cue=%d outAtPreRoll=%d behind=%d renderedAfterMs=%d incStepMs=%d clamped=%b unclampedHold=%d) " +
+                                "source=%s/%s outLatencyMs=%s incLatencyMs=%s outRoute=%s incRoute=%s",
                             matchRun.baseRate,
                             matchRun.outgoingTarget,
                             matchRun.octave,
@@ -909,6 +912,12 @@ internal class AndroidQueueTransitions(
                             player.nextPlaybackPositionMs - holdMs,
                             preRollClamped,
                             unclampedHoldMs,
+                            startSources.outgoing,
+                            startSources.incoming,
+                            startSources.outgoingLatencyMs ?: "n/a",
+                            startSources.incomingLatencyMs ?: "n/a",
+                            startSources.outgoingRouteType ?: "n/a",
+                            startSources.incomingRouteType ?: "n/a",
                         )
                     }
                 }
@@ -976,8 +985,12 @@ internal class AndroidQueueTransitions(
                             )
                     }
                     // MetroLoop: Automix shapes the gains with the plan's curve and headroom; the progress (and the skip ramp) is shared.
+                    // MetroLoop: Automix B4. While the nudge corrects the beat the incoming gain is held at -14 dB (never above -12 dB
+                    // or past 25% of the blend before the correction is over); a skip ramps the gains on purpose and is never held.
+                    val nowMs = SystemClock.elapsedRealtime()
+                    val incomingCap = if (matchRun != null && crossfadeSkip == null) matchRun.incomingCap(nowMs) else 1f
                     val (outgoingGain, incomingGain) =
-                        mix?.gainsAt(progress)?.let { it.outgoing to it.incoming } ?: playbackCrossfadeGains(progress)
+                        mix?.gainsAt(progress, incomingCap)?.let { it.outgoing to it.incoming } ?: playbackCrossfadeGains(progress)
                     // A skip ramps the gains on purpose, so only the planned fade is held to the step bound.
                     if (mix != null && crossfadeSkip == null) {
                         if (abs(incomingGain - lastGain) > maxGainStep) maxGainStepAtProgress = progress
@@ -985,8 +998,14 @@ internal class AndroidQueueTransitions(
                         lastGain = incomingGain
                     }
                     // MetroLoop: Automix phase B3 keeps the two beats together by nudging the incoming speed.
+                    // MetroLoop: Automix B4. A skip stops a running nudge; its burst rate then goes back to the base before the skip
+                    // ramp is heard.
+                    if (matchRun != null && crossfadeSkip != null) matchRun.onSkip(nowMs)
+                    if (matchRun != null && crossfadeSkip != null && matchRun.unwinding) {
+                        matchRun.step(player, nowMs, progress, incomingGain)
+                    }
                     if (matchRun != null && crossfadeSkip == null) {
-                        if (matchRun.step(player, SystemClock.elapsedRealtime(), progress)) outgoingMoved = true
+                        if (matchRun.step(player, nowMs, progress, incomingGain)) outgoingMoved = true
                         // B3: the first settled error says how far the pre-roll was off; the next mix pre-rolls with that.
                         matchRun.takeSettledError()?.let { settled ->
                             // Only a pre-roll the limit did not cut calibrates, and one mix moves the estimate by at most 80 ms: the
@@ -1115,6 +1134,10 @@ internal class AndroidQueueTransitions(
                 outgoingRampMs = RateEase.outgoingRampMs(mix.endMs - mix.startMs),
                 outgoingStart = outgoingStart,
                 horizonMs = PhaseLock.horizonFor(mix.endMs - mix.startMs),
+                // MetroLoop: Automix B4. A fast, measured correction while the incoming track is held quiet; the slow lock keeps it
+                // afterwards.
+                nudgeEnabled = true,
+                blendMs = mix.endMs - mix.startMs,
             ),
             grids.incoming,
         )
@@ -1163,10 +1186,31 @@ internal class AndroidQueueTransitions(
             player: AndroidPlaybackPlayer,
             nowMs: Long,
             progress: Float,
+            incomingGain: Float,
         ): Boolean {
             val outPositionMs = player.getRealtimePositionMs()
             val incPositionMs = player.nextPlaybackPositionMs
-            val tick = loop.tick(nowMs, progress, outPositionMs, incPositionMs)
+            // MetroLoop: Automix B4. The two positions are only compared when they come from the same kind of source (audio timestamp
+            // or fallback).
+            val sources = player.automixPositionSources()
+            val trusted = MeasurementSource.trusted(sources.outgoing, sources.incoming)
+            val tick = loop.tick(nowMs, progress, outPositionMs, incPositionMs, incomingGain, trusted)
+            while (true) {
+                val line = loop.takeNudgeLog() ?: break
+                Timber.tag(AUTOMIX_TAG).i(
+                    "%s source=%s/%s trusted=%b outLatencyMs=%s incLatencyMs=%s outRoute=%s incRoute=%s progress=%.2f incomingGain=%.2f",
+                    line,
+                    sources.outgoing,
+                    sources.incoming,
+                    trusted,
+                    sources.outgoingLatencyMs ?: "n/a",
+                    sources.incomingLatencyMs ?: "n/a",
+                    sources.outgoingRouteType ?: "n/a",
+                    sources.incomingRouteType ?: "n/a",
+                    progress,
+                    incomingGain,
+                )
+            }
             if (tick == null) return loop.outgoingRate != 1f
             if (tick.incomingChanged) player.setNextPlaybackRate(tick.incomingRate)
             if (tick.outgoingChanged) player.setPrimaryPlaybackRate(tick.outgoingRate)
@@ -1174,7 +1218,8 @@ internal class AndroidQueueTransitions(
                 logged = true
                 lastLogMs = nowMs
                 Timber.tag(AUTOMIX_TAG).d(
-                    "phase err=%sms%s rate=%.4f outgoingRate=%.4f median=%sms corrections=%d progress=%.2f outPos=%d incPos=%d",
+                    "phase err=%sms%s rate=%.4f outgoingRate=%.4f median=%sms corrections=%d progress=%.2f outPos=%d incPos=%d " +
+                        "src=%s/%s gain=%.2f nudge=%s",
                     tick.errorMs?.let { "%.1f".format(it) } ?: "n/a",
                     if (tick.settling) "(settling)" else "",
                     tick.incomingRate,
@@ -1184,10 +1229,23 @@ internal class AndroidQueueTransitions(
                     progress,
                     outPositionMs,
                     incPositionMs,
+                    sources.outgoing,
+                    sources.incoming,
+                    incomingGain,
+                    if (loop.nudgeOpen) "open" else loop.nudgeResult ?: "off",
                 )
             }
             return loop.outgoingRate != 1f
         }
+
+        /** The incoming gain the plan's curve may not exceed now (see [PhaseLockLoop.incomingCap]). */
+        fun incomingCap(nowMs: Long): Float = loop.incomingCap(nowMs)
+
+        /** A skip: stops a running nudge. */
+        fun onSkip(nowMs: Long) = loop.abortNudge(nowMs)
+
+        /** True while a stopped nudge's rate is still going back to the base. */
+        val unwinding: Boolean get() = loop.unwinding
 
         fun summary(): String = loop.summary()
 

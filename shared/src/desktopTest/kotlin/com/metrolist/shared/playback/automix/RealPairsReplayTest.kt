@@ -22,6 +22,11 @@ import kotlin.test.assertTrue
  * a measurement of the phone: the plan's acceptance ("within 20 ms for 90% of the mix") can only be measured on the phone.
  */
 class RealPairsReplayTest {
+    private companion object {
+        /** A rate change reaches the ear about 150 ms (3 frames of 50 ms) late: the audio already in the output buffer plays first. */
+        const val RATE_DELAY_FRAMES = 3
+    }
+
     private val json = Json { ignoreUnknownKeys = true }
     private val root: JsonObject =
         json
@@ -143,6 +148,11 @@ class RealPairsReplayTest {
     private fun runLoop(
         p: AutomixPlan,
         startErrorMs: Double,
+        nudge: Boolean = false,
+        noiseMs: Double = 0.0,
+        seed: Int = 1,
+        smooth: Boolean = false,
+        leadMs: Long = 0L,
     ): LoopStats {
         val out = tracks.getValue(p.trackId)
         val inc = tracks.getValue(p.nextTrackId)
@@ -159,18 +169,54 @@ class RealPairsReplayTest {
                 outgoingTarget = match.outgoingRate,
                 outgoingRampMs = rampMs,
                 horizonMs = PhaseLock.horizonFor(p.fadeDurationMs),
+                nudgeEnabled = nudge,
+                blendMs = p.fadeDurationMs,
+                smoothGrids = smooth,
             )
-        var outPos = outBeats[MatchedMixPlanner.nearestIndex(outBeats, p.transitionStartMs)].toDouble()
-        var incPos = incBeats[MatchedMixPlanner.nearestIndex(incBeats, p.incomingCueMs)] + startErrorMs * match.incomingRate
+        // The yardstick: the true offset of the simulated audio (no report bias, no jitter) against the grids without the
+        // tracker's beat-to-beat jitter, the same for every variant. The audible part is where the plan's own curve has the
+        // incoming track at -12 dB or louder (progress 0.16 on), the same for every variant too.
+        val smOut = BeatPhase.smoothedGrid(outBeats)
+        val smInc = BeatPhase.smoothedGrid(incBeats)
+        var trueAll = 0
+        var trueAllWithin = 0
+        var trueAudible = 0
+        var trueAudibleWithin = 0
+        val random = kotlin.random.Random(seed)
+        val applied = ArrayList<Pair<Float, Float>>()
+        // A muted lead-in (a what-if, not built): the incoming track starts [lead] before the blend, as far as its cue allows.
+        val lead = minOf(leadMs, (p.incomingCueMs / match.incomingRate).toLong())
+        var outPos = outBeats[MatchedMixPlanner.nearestIndex(outBeats, p.transitionStartMs)].toDouble() - lead
+        var incPos =
+            incBeats[MatchedMixPlanner.nearestIndex(incBeats, p.incomingCueMs)] + startErrorMs * match.incomingRate -
+                lead * match.incomingRate
         val durationMs = p.fadeDurationMs
         val rates = ArrayList<Pair<Long, Float>>()
-        var t = 0L
+        var t = -lead
         while (t <= durationMs) {
-            val progress = (t.toFloat() / durationMs).coerceAtMost(1f)
-            val tick = loop.tick(5_000_000L + t, progress, outPos.toLong(), (incPos + freshPlayerBias(t)).toLong())
-            if (tick != null) rates += t to tick.incomingRate
-            outPos += 50.0 * loop.outgoingRate
-            incPos += 50.0 * loop.incomingRate
+            val progress = (t.coerceAtLeast(0L).toFloat() / durationMs).coerceAtMost(1f)
+            val now = 5_000_000L + t
+            val gain = minOf(GainCurve.EQUAL_POWER.incoming(progress), loop.incomingCap(now))
+            val jitter = if (noiseMs > 0.0) (random.nextDouble() * 2 - 1) * noiseMs else 0.0
+            val tick = loop.tick(now, progress, outPos.toLong(), (incPos + freshPlayerBias(t + lead) + jitter).toLong(), gain)
+            if (tick != null) {
+                rates += t to tick.incomingRate
+                val heardRelative = applied.lastOrNull()?.let { it.second / it.first } ?: match.incomingRate
+                val trueError = BeatPhase.errorMs(smOut, outPos.toLong(), smInc, incPos.toLong(), heardRelative, match.beatMs)
+                trueError?.takeIf { t >= 0L }?.let { e ->
+                    trueAll++
+                    if (abs(e) <= 20.0) trueAllWithin++
+                    if (GainCurve.EQUAL_POWER.incoming(progress) >= NudgePolicy.GAIN_LIMIT) {
+                        trueAudible++
+                        if (abs(e) <= 20.0) trueAudibleWithin++
+                    }
+                }
+            }
+            // A rate change is heard only once the audio already in the output buffer has played: about 150 ms (3 frames) late.
+            applied += loop.outgoingRate to loop.incomingRate
+            val (outRate, incRate) = applied[maxOf(0, applied.size - 1 - RATE_DELAY_FRAMES)]
+            outPos += 50.0 * outRate
+            incPos += 50.0 * incRate
             t += 50
         }
         var swing = 0f
@@ -185,6 +231,15 @@ class RealPairsReplayTest {
             loop.corrections,
             rates.minOf { it.second },
             rates.maxOf { it.second },
+            loop.audibleSamples,
+            loop.audibleWithinTwentyMs,
+            loop.nudgeResult,
+            loop.nudgeDurationMs,
+            loop.nudgeResidualMs,
+            trueAll,
+            trueAllWithin,
+            trueAudible,
+            trueAudibleWithin,
         )
     }
 
@@ -195,6 +250,15 @@ class RealPairsReplayTest {
         val corrections: Int,
         val minHeard: Float,
         val maxHeard: Float,
+        val audibleSamples: Int = 0,
+        val audibleWithin: Int = 0,
+        val nudgeResult: String? = null,
+        val nudgeBurstMs: Long = 0L,
+        val nudgeResidualMs: Double? = null,
+        val trueAll: Int = 0,
+        val trueAllWithin: Int = 0,
+        val trueAudible: Int = 0,
+        val trueAudibleWithin: Int = 0,
     )
 
     private val matchedPlans get() = plans.filter { it.match?.isMatched == true }
@@ -272,5 +336,121 @@ class RealPairsReplayTest {
         // The slew alone allows 3% in a second; on this noise the rate has to stay well inside that and not chatter.
         assertTrue(worstSwing <= 0.03f + 1e-4f, "swing $worstSwing")
         assertTrue(worstReversals <= 10, "reversals $worstReversals")
+    }
+
+    // ---- B4: the nudge against the B3 loop, on the real grids with the +-100 ms start latency spread -----------------------------------
+
+    private class Pooled(
+        val loggedAll: Double,
+        val trueAll: Double,
+        val trueAudible: Double,
+        val residualMedian: Double,
+        val nudged: Int,
+        val runs: Int,
+        val results: Map<String, Int>,
+        val swing: Float,
+        val heard: Pair<Float, Float>,
+    ) {
+        fun line(name: String) =
+            "$name: logged within20msAll ${"%.0f".format(loggedAll)}%, true all ${"%.0f".format(trueAll)}%, " +
+                "true audible ${"%.0f".format(trueAudible)}%" +
+                (
+                    if (nudged > 0 ||
+                        results.isNotEmpty()
+                    ) {
+                        "; nudges $nudged/$runs $results median residual ${"%.1f".format(residualMedian)} ms"
+                    } else {
+                        ""
+                    }
+                ) +
+                "; swing ${"%.4f".format(swing)}, heard ${heard.first}..${heard.second}"
+    }
+
+    private fun pooledSpread(
+        nudge: Boolean,
+        smooth: Boolean,
+        noiseMs: Double,
+        spread: List<Double>,
+        leadMs: Long = 0L,
+    ): Pooled {
+        var samples = 0
+        var within = 0
+        var trueAll = 0
+        var trueAllWithin = 0
+        var trueAudible = 0
+        var trueAudibleWithin = 0
+        var swing = 0f
+        var lo = 9f
+        var hi = 0f
+        val residuals = ArrayList<Double>()
+        val results = HashMap<String, Int>()
+        var runs = 0
+        var nudged = 0
+        for ((i, p) in matchedPlans.withIndex()) {
+            for ((j, e) in spread.withIndex()) {
+                val s = runLoop(p, e, nudge, noiseMs, seed = 100 * i + j, smooth = smooth, leadMs = leadMs)
+                runs++
+                samples += s.samples
+                within += s.within
+                trueAll += s.trueAll
+                trueAllWithin += s.trueAllWithin
+                trueAudible += s.trueAudible
+                trueAudibleWithin += s.trueAudibleWithin
+                swing = maxOf(swing, s.swingPerSecond)
+                lo = minOf(lo, s.minHeard)
+                hi = maxOf(hi, s.maxHeard)
+                s.nudgeResult?.let { results.merge(it, 1, Int::plus) }
+                if (s.nudgeBurstMs > 0) nudged++
+                s.nudgeResidualMs?.let { residuals += abs(it) }
+            }
+        }
+        val sorted = residuals.sorted()
+        return Pooled(
+            100.0 * within / samples,
+            100.0 * trueAllWithin / trueAll.coerceAtLeast(1),
+            100.0 * trueAudibleWithin / trueAudible.coerceAtLeast(1),
+            sorted.getOrElse(sorted.size / 2) { 0.0 },
+            nudged,
+            runs,
+            results,
+            swing,
+            lo to hi,
+        )
+    }
+
+    @Test
+    fun theNudgeAgainstTheB3LoopOnTheLatencySpread() {
+        // The start latency swings by about 100 ms either way from mix to mix (B3 review); every matched plan of the log is run at each.
+        val spread = listOf(-100.0, -75.0, -50.0, -25.0, 0.0, 25.0, 50.0, 75.0, 100.0)
+        println(
+            "NUDGE blends ms ${matchedPlans.map { it.fadeDurationMs }.sorted()} cues ms ${matchedPlans.map { it.incomingCueMs }.sorted()}",
+        )
+        println("NUDGE ${matchedPlans.size} matched plans x ${spread.size} start errors; rate changes heard 150 ms late")
+        val measured = HashMap<String, Pooled>()
+        for (noise in listOf(0.0, 10.0, 25.0)) {
+            val b3 = pooledSpread(nudge = false, smooth = false, noiseMs = noise, spread = spread)
+            val b3Smooth = pooledSpread(nudge = false, smooth = true, noiseMs = noise, spread = spread)
+            val b4Raw = pooledSpread(nudge = true, smooth = false, noiseMs = noise, spread = spread)
+            val b4 = pooledSpread(nudge = true, smooth = true, noiseMs = noise, spread = spread)
+            println("NUDGE noise +-${noise.toInt()} ms")
+            println("NUDGE   " + b3.line("B3 loop (before)"))
+            println("NUDGE   " + b3Smooth.line("B3 loop, smoothed grids"))
+            println("NUDGE   " + b4Raw.line("B4 nudge, raw grids"))
+            println("NUDGE   " + b4.line("B4 nudge + smoothed grids (after)"))
+            if (noise == 10.0) {
+                val lead = pooledSpread(nudge = true, smooth = true, noiseMs = noise, spread = spread, leadMs = 2_000L)
+                println("NUDGE   " + lead.line("what-if, not built: B4 with a 2 s muted lead-in before the blend"))
+                measured["b3"] = b3
+                measured["b4"] = b4
+            }
+        }
+        val b3 = measured.getValue("b3")
+        val b4 = measured.getValue("b4")
+        assertTrue(b4.heard.first >= 0.9f - 1e-4f && b4.heard.second <= 1.1f + 1e-4f, "heard ${b4.heard}")
+        // The nudge must help on the yardstick that is the same for both. Floors a little below what this measured when written
+        // (B3 43% / 47%, B4 76% / 84% at +-10 ms noise; see reports/automix-b4.md).
+        assertTrue(b4.trueAll >= b3.trueAll + 25.0, "true all: B4 ${b4.trueAll} against B3 ${b3.trueAll}")
+        assertTrue(b4.trueAll >= 70.0, "true all: B4 ${b4.trueAll}")
+        assertTrue(b4.trueAudible >= 78.0, "true audible: B4 ${b4.trueAudible} against B3 ${b3.trueAudible}")
     }
 }
