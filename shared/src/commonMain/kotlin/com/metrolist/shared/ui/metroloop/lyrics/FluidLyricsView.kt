@@ -13,6 +13,7 @@
 
 package com.metrolist.shared.ui.metroloop.lyrics
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
@@ -34,7 +35,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.drawWithContent
@@ -44,13 +44,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.metrolist.shared.api.lyrics.LyricsUtils
 import com.metrolist.shared.generated.resources.Res
+import com.metrolist.shared.generated.resources.local
 import com.metrolist.shared.generated.resources.lyrics_not_found
 import com.metrolist.shared.generated.resources.lyrics_provided_by
+import com.metrolist.shared.model.lyricsProviderUrl
 import com.metrolist.shared.playback.PlaybackSeekSource
 import com.metrolist.shared.repository.isLocalLyricsProvider
 import com.metrolist.shared.settings.MetroLoopToggle
@@ -59,6 +62,7 @@ import com.metrolist.shared.ui.components.lyrics.rememberSmoothLyricsPositionSta
 import com.metrolist.shared.ui.components.lyrics.resolveLyricsTextColor
 import com.metrolist.shared.ui.metroloop.lyrics.core.StyledRow
 import com.metrolist.shared.ui.metroloop.lyrics.core.buildStyledRows
+import com.metrolist.shared.ui.player.LocalPlayerPlatform
 import com.metrolist.shared.ui.player.LocalPlayerPositionActive
 import com.metrolist.shared.ui.player.LyricsViewWithPosition
 import com.metrolist.shared.ui.player.collectWhilePlayerActive
@@ -131,7 +135,7 @@ internal fun FluidLyricsView(params: LyricsHostParams) {
 
     val lyricOffsetMs =
         remember(params.timingOffsetMs, globalOffsetMs) { LyricsUtils.combinedLyricsOffsetMs(params.timingOffsetMs, globalOffsetMs) }
-    val activeRows by remember(rows) { derivedStateOf(structuralEqualityPolicy()) { fluidActiveRows(rows, positionState.longValue) } }
+    val activeMask by remember(rows) { derivedStateOf { fluidActiveMask(rows, positionState.longValue) } }
     val primaryIndex by remember(rows) { derivedStateOf { fluidPrimaryIndex(rows, positionState.longValue) } }
     val focusIndex by remember(rows) { derivedStateOf { fluidFocusIndex(rows, positionState.longValue) } }
     val songHasEndLane = remember(rows) { fluidSongHasEndLane(rows) }
@@ -176,6 +180,11 @@ internal fun FluidLyricsView(params: LyricsHostParams) {
     val blurEnabled = Settings.shared.metroLoopLyricsBlur != MetroLoopToggle.OFF
     val platformBlur = supportsNativeBlur()
     val seekEnabled = Settings.shared.lyricsClickToSeek
+    // Long press shares or copies the line through the same platform action Metrolist's own view uses (null where there is none).
+    val shareLyrics = LocalPlayerPlatform.current.lyricsShareAction(viewModel)
+    val uriHandler = LocalUriHandler.current
+    val providerUrl = lyricsProviderUrl(params.provider, uiState.lyricsMeta?.sourceId, uiState.lyricsMeta?.lyricSource)
+    val displayedProvider = if (isLocalLyricsProvider(params.provider)) stringResource(Res.string.local) else params.provider
     val density = LocalDensity.current
 
     BoxWithConstraints(modifier = params.modifier.fillMaxSize()) {
@@ -184,6 +193,26 @@ internal fun FluidLyricsView(params: LyricsHostParams) {
         val bottomPadding = maxHeight * FluidSpec.BOTTOM_PADDING_FRACTION
         val fadePx = with(density) { FluidSpec.FADE_DP.dp.toPx() }
         val fadeFraction = (fadePx / heightPx.coerceAtLeast(1f)).coerceIn(0.02f, 0.2f)
+
+        // The edge fade needs a full-list offscreen layer. Skip it where that is the costly part: phones without native blur (older,
+        // weaker GPUs) and when motion is reduced. The brush is built once per size, not per frame.
+        val edgeFade = platformBlur && !reducedMotion
+        val fadeBrush =
+            remember(fadeFraction) {
+                Brush.verticalGradient(
+                    colorStops =
+                        arrayOf(
+                            0f to Color.Transparent,
+                            fadeFraction * 0.5f to Color.Black.copy(alpha = 0.12f),
+                            fadeFraction to Color.Black.copy(alpha = 0.86f),
+                            fadeFraction * 1.4f to Color.Black,
+                            1f - fadeFraction * 1.4f to Color.Black,
+                            1f - fadeFraction to Color.Black.copy(alpha = 0.86f),
+                            1f - fadeFraction * 0.5f to Color.Black.copy(alpha = 0.12f),
+                            1f to Color.Transparent,
+                        ),
+                )
+            }
 
         LazyColumn(
             state = listState,
@@ -197,30 +226,21 @@ internal fun FluidLyricsView(params: LyricsHostParams) {
             modifier =
                 Modifier
                     .fillMaxSize()
-                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                    .drawWithContent {
-                        drawContent()
-                        drawRect(
-                            brush =
-                                Brush.verticalGradient(
-                                    colorStops =
-                                        arrayOf(
-                                            0f to Color.Transparent,
-                                            fadeFraction * 0.5f to Color.Black.copy(alpha = 0.12f),
-                                            fadeFraction to Color.Black.copy(alpha = 0.86f),
-                                            fadeFraction * 1.4f to Color.Black,
-                                            1f - fadeFraction * 1.4f to Color.Black,
-                                            1f - fadeFraction to Color.Black.copy(alpha = 0.86f),
-                                            1f - fadeFraction * 0.5f to Color.Black.copy(alpha = 0.12f),
-                                            1f to Color.Transparent,
-                                        ),
-                                ),
-                            blendMode = BlendMode.DstIn,
-                        )
-                    },
+                    .then(
+                        if (edgeFade) {
+                            Modifier
+                                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                                .drawWithContent {
+                                    drawContent()
+                                    drawRect(brush = fadeBrush, blendMode = BlendMode.DstIn)
+                                }
+                        } else {
+                            Modifier
+                        },
+                    ),
         ) {
             items(count = rows.size, key = { it }) { index ->
-                val active = index in activeRows
+                val active = fluidIsActive(activeMask, index)
                 val distance = fluidVisualDistance(index, primaryIndex, active)
                 val cascadeShift = Modifier.graphicsLayer { translationY = cascade.offsetFor(index) }
                 when (val row = rows[index]) {
@@ -242,6 +262,7 @@ internal fun FluidLyricsView(params: LyricsHostParams) {
                             sizeScale = sizeScale,
                             seekEnabled = seekEnabled,
                             onClick = { seekTo(params, row.line.startMs, index, "line") { browsing = false } },
+                            onLongClick = shareLyrics,
                             modifier = cascadeShift,
                         )
                     }
@@ -260,14 +281,18 @@ internal fun FluidLyricsView(params: LyricsHostParams) {
                     }
                 }
             }
-            val provider = params.provider?.takeIf { it.isNotBlank() && !isLocalLyricsProvider(it) }
+            val provider = displayedProvider?.takeIf { it.isNotBlank() }
             if (provider != null) {
                 item(key = "provider") {
                     Text(
                         text = stringResource(Res.string.lyrics_provided_by, provider),
                         color = textColor.copy(alpha = textColor.alpha * 0.5f),
                         fontSize = 12.sp,
-                        modifier = Modifier.fillMaxWidth().padding(start = FluidSpec.GLOW_ROOM_DP.dp, top = 24.dp),
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .then(if (providerUrl != null) Modifier.clickable { uriHandler.openUri(providerUrl) } else Modifier)
+                                .padding(start = FluidSpec.GLOW_ROOM_DP.dp, top = 24.dp),
                     )
                 }
             }

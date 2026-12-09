@@ -300,4 +300,43 @@ class FluidFocusTest {
         assertTrue(fluidSongHasEndLane(listOf(line(0, 0, 1, LineAlign.END))))
         assertFalse(fluidSongHasEndLane(song))
     }
+
+    // ---- fix round: the allocation-free lit-row mask, on-screen test, edge room
+
+    @Test
+    fun theLitRowMaskAgreesWithTheListOfLitRowsAtEveryPosition() {
+        val overlap = listOf(line(0, 1000, 5000), line(1, 2000, 3000), line(2, 4000, 4500), gap(4500, 9000), line(3, 9000, 9500))
+        for (rows in listOf(song, overlap)) {
+            for (position in 0L..10_000L step 50L) {
+                val mask = fluidActiveMask(rows, position)
+                val fromMask = rows.indices.filter { fluidIsActive(mask, it) }
+                assertEquals(fluidActiveRows(rows, position), fromMask, "position $position")
+            }
+        }
+    }
+
+    @Test
+    fun theMaskIsTheSameWhileTheLitRowsAreTheSame() {
+        assertEquals(fluidActiveMask(song, 1100), fluidActiveMask(song, 1900))
+        assertTrue(fluidActiveMask(song, 1900) != fluidActiveMask(song, 2400))
+        assertEquals(0L, fluidActiveMask(song, 10))
+        assertFalse(fluidIsActive(fluidActiveMask(song, 10), 0))
+    }
+
+    @Test
+    fun aRowThatOnlySitsInTheEmptyPaddingIsNotOnScreen() {
+        // list 1000 px high with 300 px of top padding: content offset 0 is at y = 300
+        assertTrue(fluidRowOnScreen(offset = 0, size = 100, beforeContentPadding = 300, viewportHeight = 1000))
+        assertTrue(fluidRowOnScreen(offset = -350, size = 100, beforeContentPadding = 300, viewportHeight = 1000))
+        assertFalse(fluidRowOnScreen(offset = -400, size = 100, beforeContentPadding = 300, viewportHeight = 1000))
+        assertTrue(fluidRowOnScreen(offset = 699, size = 100, beforeContentPadding = 300, viewportHeight = 1000))
+        assertFalse(fluidRowOnScreen(offset = 700, size = 100, beforeContentPadding = 300, viewportHeight = 1000))
+    }
+
+    @Test
+    fun aLineKeepsGlowRoomOnTheSideItIsAlignedTo() {
+        assertEquals(FluidLanePadding(10, 0), fluidEdgeRoom(LineAlign.START))
+        assertEquals(FluidLanePadding(0, 10), fluidEdgeRoom(LineAlign.END))
+        assertEquals(FluidLanePadding(10, 10), fluidEdgeRoom(LineAlign.CENTER))
+    }
 }

@@ -113,8 +113,9 @@ fun buildStyledRows(
  * centred, a person sits on one side and the side flips when the singer changes, and a song that would
  * sit almost entirely on the right is mirrored. Lines with no singer are [LineAlign.START]. With
  * [respectAgents] off the lanes are gone (every person is [LineAlign.START], no mirroring) but a group is still
- * [LineAlign.CENTER], exactly as Metrolist's own view does for the same setting, so switching the lyrics style does
- * not change which lines are centred (T25).
+ * [LineAlign.CENTER], exactly as Metrolist's own view does for group lines with the same setting, so switching the lyrics style
+ * does not change which group lines are centred (T25). For people and lines with no singer Metrolist uses the user's alignment
+ * row, which the fork styles lock, so those are always [LineAlign.START] here.
  */
 internal fun assignLineAligns(
     lines: List<StyledLine>,

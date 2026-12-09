@@ -60,6 +60,37 @@ internal fun fluidActiveRows(
     return active
 }
 
+/**
+ * The same lit rows as [fluidActiveRows], packed in a Long so the per-frame check allocates nothing: the row that started last
+ * (plus one) above bit 8, and bit k set when row `latest - 1 - k` is also lit. Equal masks mean equal lit rows.
+ */
+internal fun fluidActiveMask(
+    rows: List<StyledRow>,
+    positionMs: Long,
+): Long {
+    val latest = fluidLatestStarted(rows, positionMs)
+    if (latest < 0) return 0L
+    var bits = 0L
+    for (k in 0 until FLUID_ACTIVE_LOOKBACK) {
+        val i = latest - 1 - k
+        if (i < 0) break
+        if (positionMs < rows[i].endMs) bits = bits or (1L shl k)
+    }
+    return ((latest + 1).toLong() shl 8) or bits
+}
+
+/** Whether row [index] is lit under [mask] from [fluidActiveMask]. */
+internal fun fluidIsActive(
+    mask: Long,
+    index: Int,
+): Boolean {
+    val latest = (mask shr 8).toInt() - 1
+    if (latest < 0 || index > latest) return false
+    if (index == latest) return true
+    val k = latest - 1 - index
+    return k < FLUID_ACTIVE_LOOKBACK && (mask and (1L shl k)) != 0L
+}
+
 /** The row the lit line is: the one that started last, or 0 before the first row (the first line waits at the focus position). */
 internal fun fluidPrimaryIndex(
     rows: List<StyledRow>,
@@ -202,3 +233,29 @@ internal fun fluidLanePadding(
 
 /** True when any line sits on the end lane, which is what turns the duet padding on. */
 internal fun fluidSongHasEndLane(rows: List<StyledRow>): Boolean = rows.any { it is StyledRow.Line && it.line.align == LineAlign.END }
+
+/**
+ * Whether a row is on screen. [offset] is the row's offset from the list's content start (as in `LazyListItemInfo.offset`), so on
+ * screen it sits [beforeContentPadding] lower. A row that only sits in the empty space below the last line, or above the first,
+ * is not counted.
+ */
+internal fun fluidRowOnScreen(
+    offset: Int,
+    size: Int,
+    beforeContentPadding: Int,
+    viewportHeight: Int,
+): Boolean {
+    val top = offset + beforeContentPadding
+    return top + size > 0 && top < viewportHeight
+}
+
+/**
+ * Room in dp that a line keeps for its glow and blur on each side: on the side it is aligned to (start for START, end for END, both
+ * for CENTER), where the text sits near the edge and a 6 dp glow or a blur would otherwise be cut.
+ */
+internal fun fluidEdgeRoom(align: LineAlign): FluidLanePadding =
+    when (align) {
+        LineAlign.START -> FluidLanePadding(FluidSpec.GLOW_ROOM_DP, 0)
+        LineAlign.END -> FluidLanePadding(0, FluidSpec.GLOW_ROOM_DP)
+        LineAlign.CENTER -> FluidLanePadding(FluidSpec.GLOW_ROOM_DP, FluidSpec.GLOW_ROOM_DP)
+    }

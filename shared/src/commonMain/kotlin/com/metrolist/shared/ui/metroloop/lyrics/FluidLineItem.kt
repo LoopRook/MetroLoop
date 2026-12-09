@@ -11,7 +11,7 @@ package com.metrolist.shared.ui.metroloop.lyrics
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Column
@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RenderEffect
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
@@ -41,7 +42,6 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.metrolist.shared.model.LyricsEntry
-import com.metrolist.shared.model.WordTimestamp
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.ui.components.lyrics.words.LyricsAnimationStyle
 import com.metrolist.shared.ui.components.lyrics.words.WordLevelLyrics
@@ -50,13 +50,24 @@ import com.metrolist.shared.ui.metroloop.lyrics.core.LineAlign
 import com.metrolist.shared.ui.metroloop.lyrics.core.LineTiming
 import com.metrolist.shared.ui.metroloop.lyrics.core.LyricsMotionTokens
 import com.metrolist.shared.ui.metroloop.lyrics.core.StyledLine
+import kotlin.math.roundToInt
 
-/** The words a word-synced line is drawn with: real, timed, main-voice words only. Empty means the line is lit whole. */
-internal fun fluidMainWords(entry: LyricsEntry?): List<WordTimestamp> =
-    entry
-        ?.words
-        ?.filter { !it.isBackground && !it.isLineTimed && it.endTime > it.startTime }
-        .orEmpty()
+/** Caches the blur effect of a row, so a blur that holds still does not allocate a new effect on every draw. */
+internal class FluidBlurCache {
+    private var radiusPx = -1f
+    private var effect: RenderEffect? = null
+
+    fun effectFor(radius: Float): RenderEffect? {
+        if (radius <= 0.01f) return null
+        // Quantised to a quarter pixel: a blur that is easing in or out reuses an effect for a few frames.
+        val quantised = (radius * 4f).roundToInt() / 4f
+        if (quantised != radiusPx) {
+            radiusPx = quantised
+            effect = BlurEffect(quantised, quantised, TileMode.Decal)
+        }
+        return effect
+    }
+}
 
 private fun fluidTextStyle(
     sizeScale: Float,
@@ -112,6 +123,7 @@ internal fun FluidLineItem(
     sizeScale: Float,
     seekEnabled: Boolean,
     onClick: () -> Unit,
+    onLongClick: ((String) -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -126,15 +138,19 @@ internal fun FluidLineItem(
     val lineScale by animateFloatAsState(FluidFalloff.scale(isActive, pressed), lineSpec, label = "fluidScale")
 
     val animationStyle = LyricsAnimationStyle.fromString(Settings.shared.lyricsAnimationStyle)
-    val mainWords = remember(entry) { fluidMainWords(entry) }
-    val wordWipe = line.timing == LineTiming.WORD && animationStyle != LyricsAnimationStyle.NONE && mainWords.isNotEmpty()
+    val romanizationOn = Settings.shared.isLyricsRomanizationActive
+    val romanizeAsMain = Settings.shared.lyricsRomanizeAsMain
+    val showOriginal = Settings.shared.lyricsShowOriginalLyrics
+    val showTranslations = Settings.shared.lyricsShowTranslations
+    val texts =
+        remember(entry, line, romanizationOn, romanizeAsMain, showOriginal, showTranslations) {
+            fluidLineTexts(entry, line, romanizationOn, romanizeAsMain, showOriginal, showTranslations)
+        }
+    val wordWipe =
+        line.timing == LineTiming.WORD &&
+            animationStyle != LyricsAnimationStyle.NONE &&
+            texts.mainWords.any { it.endTime > it.startTime }
 
-    // A word line keeps its unsung part dim while it is lit, and the wipe brightens it. Any other line is lit whole.
-    val baseAlpha by animateFloatAsState(
-        if (wordWipe && isActive) FluidSpec.DIM_BASE_ALPHA else 1f,
-        lineSpec,
-        label = "fluidBaseAlpha",
-    )
     val glow by animateFloatAsState(
         if (isActive && !wordWipe) LyricsMotionTokens.FLUID_GLOW_ALPHA else 0f,
         tween(LyricsMotionTokens.FLUID_GLOW_MS),
@@ -152,37 +168,37 @@ internal fun FluidLineItem(
             fluidTextStyle(sizeScale, FluidSpec.BACKING_SIZE_SP, FluidSpec.BACKING_LINE_HEIGHT_SP, FontWeight.ExtraBold)
         }
 
-    val showTranslations = Settings.shared.lyricsShowTranslations
-    val showRomanized = Settings.shared.isLyricsRomanizationActive
-    val romanized = line.romanized?.takeIf { showRomanized && !it.equals(line.text, ignoreCase = true) }
-    val translation =
-        line.translation?.replace(' ', ' ')?.trim()?.takeIf {
-            showTranslations && it.isNotBlank() && !it.equals(line.text, ignoreCase = true) && !it.equals(romanized, ignoreCase = true)
-        }
-
+    val room = fluidEdgeRoom(line.align)
     val lane = fluidLanePadding(line.align, songHasEndLane)
     val textAlign = line.align.toTextAlign()
     val density = LocalDensity.current
     val glowPx = with(density) { LyricsMotionTokens.FLUID_GLOW_RADIUS_DP.dp.toPx() }
+    val blurCache = remember { FluidBlurCache() }
+    val shareText = remember(line, texts) { fluidShareText(line, texts) }
 
     Column(
         modifier =
             modifier
                 .fillMaxWidth()
                 .padding(
-                    start = (FluidSpec.GLOW_ROOM_DP + lane.startDp).dp,
-                    end = lane.endDp.dp,
+                    start = (room.startDp + lane.startDp).dp,
+                    end = (room.endDp + lane.endDp).dp,
                     bottom = FluidSpec.ITEM_GAP_DP.dp,
                 ).graphicsLayer {
                     alpha = lineAlpha
                     scaleX = lineScale
                     scaleY = lineScale
                     transformOrigin = TransformOrigin(line.align.pivotX(), 0.5f)
-                    val radius = blurDp.dp.toPx()
-                    renderEffect = if (radius > 0.01f) BlurEffect(radius, radius, TileMode.Decal) else null
+                    renderEffect = blurCache.effectFor(blurDp.dp.toPx())
                 }.then(
-                    if (seekEnabled) {
-                        Modifier.clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
+                    if (seekEnabled || onLongClick != null) {
+                        Modifier.combinedClickable(
+                            interactionSource = interaction,
+                            indication = null,
+                            role = Role.Button,
+                            onClick = { if (seekEnabled) onClick() },
+                            onLongClick = onLongClick?.let { share -> { share(shareText) } },
+                        )
                     } else {
                         Modifier
                     },
@@ -191,13 +207,13 @@ internal fun FluidLineItem(
     ) {
         if (wordWipe && entry != null) {
             WordLevelLyrics(
-                mainText = entry.text,
-                words = mainWords,
+                mainText = texts.main,
+                words = texts.mainWords,
                 isActiveLine = isActive,
                 positionProvider = { positionMs() + lyricOffsetMs },
                 adjustedEndTimeMs = line.endMs + lyricOffsetMs,
                 lyricStyle = mainStyle,
-                lineColor = { textColor.copy(alpha = textColor.alpha * baseAlpha) },
+                lineColor = { textColor },
                 expressiveAccent = textColor,
                 isBackground = false,
                 focusedAlpha = { FluidSpec.DIM_BASE_ALPHA },
@@ -220,14 +236,14 @@ internal fun FluidLineItem(
                     null
                 }
             Text(
-                text = line.text,
+                text = texts.main,
                 style = mainStyle.copy(color = textColor, shadow = shadow),
                 textAlign = textAlign,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
-        romanized?.let { SecondaryText(it, secondaryStyle, textColor, textAlign) }
-        translation?.let { SecondaryText(it, secondaryStyle, textColor, textAlign) }
+        texts.secondary?.let { SecondaryText(it, secondaryStyle, textColor, textAlign) }
+        texts.translation?.let { SecondaryText(it, secondaryStyle, textColor, textAlign) }
         line.backing?.let { backing ->
             FluidBackingVocals(
                 backing = backing,
