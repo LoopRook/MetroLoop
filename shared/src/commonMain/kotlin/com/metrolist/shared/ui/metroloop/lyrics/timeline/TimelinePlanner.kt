@@ -87,11 +87,15 @@ fun planTimeline(
     val drafts = ArrayList<Draft>(ordered.size)
     ordered.forEachIndexed { i, row ->
         when (row) {
-            is StyledRow.Gap ->
+            is StyledRow.Gap -> {
                 if (config.minGapMs > 0 && row.endMs - row.startMs >= TimelinePlanner.MIN_PHRASE_MS) {
                     drafts += Draft.instrumental(row.startMs, row.endMs)
                 }
-            is StyledRow.Line -> lineDrafts(row.line, ordered.getOrNull(i + 1)?.startMs, config)?.let { drafts += it }
+            }
+
+            is StyledRow.Line -> {
+                lineDrafts(row.line, ordered.getOrNull(i + 1)?.startMs, config)?.let { drafts += it }
+            }
         }
     }
     val withGaps = mergeInstrumentals(fillHoles(spreadStarts(drafts), config.minGapMs))

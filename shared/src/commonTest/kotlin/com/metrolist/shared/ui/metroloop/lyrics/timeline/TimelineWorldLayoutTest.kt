@@ -222,16 +222,24 @@ class TimelineWorldLayoutTest {
     @Test
     fun withoutAStageWidthNothingIsScaled() {
         val plan = planOf(lyric(0, 0, 1000, wordCount = 1))
-        assertEquals(1.0, TimelineWorldLayout.build(plan, listOf(listOf(3000f)), m).nodes[0].slots[0].scale)
+        assertEquals(
+            1.0,
+            TimelineWorldLayout
+                .build(plan, listOf(listOf(3000f)), m)
+                .nodes[0]
+                .slots[0]
+                .scale,
+        )
     }
 
     @Test
     fun theCacheMeasuresEachTextOnceAndSurvivesAPlanRebuild() {
         var calls = 0
-        val cache = TimelineWidthCache {
-            calls++
-            it.length * 10f
-        }
+        val cache =
+            TimelineWidthCache {
+                calls++
+                it.length * 10f
+            }
         val plan = planOf(lyric(0, 0, 2000, 2), lyric(1, 2000, 4000, 2))
         TimelineWorldLayout.build(plan, m, 390.0, cache::widthOf)
         val first = calls

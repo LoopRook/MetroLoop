@@ -223,9 +223,27 @@ class TimelinePlannerTest {
     fun aWordAtTheLimitIsLeftAloneAndOneOverIsCut() {
         val at = "z".repeat(36)
         val over = "z".repeat(37)
-        assertEquals(1, plan(evenRow(0, 3000, at)).phrases.single().words.size)
-        assertEquals(2, plan(evenRow(0, 3000, over)).phrases.single().words.size)
-        assertEquals(1, plan(evenRow(0, 3000, over), config = TimelinePlannerConfig(maxWordUnits = 0)).phrases.single().words.size)
+        assertEquals(
+            1,
+            plan(evenRow(0, 3000, at))
+                .phrases
+                .single()
+                .words.size,
+        )
+        assertEquals(
+            2,
+            plan(evenRow(0, 3000, over))
+                .phrases
+                .single()
+                .words.size,
+        )
+        assertEquals(
+            1,
+            plan(evenRow(0, 3000, over), config = TimelinePlannerConfig(maxWordUnits = 0))
+                .phrases
+                .single()
+                .words.size,
+        )
     }
 
     @Test

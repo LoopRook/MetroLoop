@@ -3,7 +3,6 @@
 package com.metrolist.shared.ui.metroloop.lyrics.timeline
 
 import kotlin.math.abs
-import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -441,7 +440,13 @@ class TimelineCameraTest {
         val target = WorldPoint(before.x + 20.0, before.y)
         assertEquals(target, f.step(1000L + 16L * 30, 1000.0 + 16.0 * 30, target, planVersion = 1))
         assertEquals(TimelineCameraStep.CUT, f.lastStep)
-        assertEquals(TimelineCameraStep.TRACKING, run { f.step(1000L + 16L * 31, 1000.0 + 16.0 * 31, target, 1); f.lastStep })
+        assertEquals(
+            TimelineCameraStep.TRACKING,
+            run {
+                f.step(1000L + 16L * 31, 1000.0 + 16.0 * 31, target, 1)
+                f.lastStep
+            },
+        )
     }
 
     @Test
