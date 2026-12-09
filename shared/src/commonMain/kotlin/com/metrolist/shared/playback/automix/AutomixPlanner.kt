@@ -4,14 +4,17 @@
  *
  * MetroLoop (Metrolist fork), GPL-3.0. The branch order, parameters and fallbacks follow the planner of Obsidian Music
  * v3.5.1 by Varun (github.com/Varun7009), as recorded in plans/piece3-automix.md section 1.3. Those parameters were
- * read from Obsidian's decompiled planner; this file re-implements the rules in fresh code and copies and transliterates
- * none of it. Where the decompilation was ambiguous, or Obsidian's rule needs data MetroLoop does not have yet (vocal
- * activity, tempo-matching), the rule is simplified or left out and the difference is listed in reports/automix-a6.md.
+ * read from Obsidian's decompiled planner. The rules are re-implemented here in new code: the names of three helpers
+ * (incomingCuePoint, capIncomingSkip, alignedStart) are kept from the decompiled planner for traceability, but their bodies
+ * are written fresh and no decompiled code is copied. Where the decompilation was ambiguous, or Obsidian's rule needs data
+ * MetroLoop does not have yet (vocal activity, tempo-matching), the rule is simplified or left out and the difference is
+ * listed in reports/automix-a6.md.
  * The analysis it plans on is measured from audio (Obsidian's is synthesised), so low-confidence handling is original.
  */
 
 package com.metrolist.shared.playback.automix
 
+import com.metrolist.shared.utils.Logger
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
@@ -33,6 +36,11 @@ data class PlannerSettings(
     /** Off means plain timed fades of [fallbackFadeSec] (4-30 s). */
     val dynamicAnalysis: Boolean = true,
     val fallbackFadeSec: Int = 8,
+    /**
+     * Obsidian's "advanced" switch. Off (phase A): mixes use plain equal-power gains and are held to 8 s, because no pair
+     * traits exist yet. On: mixes use the FILTER shapes (0.8 / 1.6) and may run to 12 s. Timed fades never use the shapes.
+     */
+    val advanced: Boolean = false,
 )
 
 /** Queue facts the caller already knows. */
@@ -51,8 +59,10 @@ object AutomixPlanner {
     private val LIVE_TEXT = Regex("\\b(podcast|episode|audiobook|live|concert|performance)\\b", RegexOption.IGNORE_CASE)
 
     private const val DEFAULT_BEAT_MS = 500.0
+    private const val TAG = "AutomixPlanner"
 
     const val REASON_NO_DURATION = "no-duration"
+    const val REASON_NO_NEXT = "no-next-track"
     const val REASON_REPEAT_ONE = "repeat-one-gapless-restart"
     const val REASON_SAME_SONG = "same-song-gapless-restart"
     const val REASON_SAME_ALBUM = "same-album-gapless"
@@ -65,17 +75,72 @@ object AutomixPlanner {
     const val REASON_BEAT_ONLY = "automix-planned-beat-only"
     const val REASON_FALLBACK_PREFIX = "automix-fallback-"
 
+    /**
+     * Plans the transition from [current] into [next] (null when the queue has no next item). Never throws: an unexpected
+     * failure is logged once and answered with a short timed fade, so the playback service cannot be taken down by a plan.
+     * A plan is only meaningful for this pair: it carries [AutomixPlan.nextTrackId], and the caller re-plans on queue edits.
+     */
     fun plan(
         current: PlannerTrack,
-        next: PlannerTrack,
+        next: PlannerTrack?,
         currentAnalysis: TrackAnalysis?,
         nextAnalysis: TrackAnalysis?,
         positionMs: Long,
         settings: PlannerSettings = PlannerSettings(),
         queue: PlannerQueueState = PlannerQueueState(),
+    ): AutomixPlan = planWith(current, next, currentAnalysis, nextAnalysis, positionMs, settings, queue) { it.reportedBeatsPerBar() }
+
+    /** [plan] with the beats-per-bar source injected, so tests can stand in for an analyser that reports a metre. */
+    internal fun planWith(
+        current: PlannerTrack,
+        next: PlannerTrack?,
+        currentAnalysis: TrackAnalysis?,
+        nextAnalysis: TrackAnalysis?,
+        positionMs: Long,
+        settings: PlannerSettings,
+        queue: PlannerQueueState,
+        beatsPerBar: (TrackAnalysis) -> Int?,
+    ): AutomixPlan {
+        val plan =
+            try {
+                planChecked(current, next, currentAnalysis, nextAnalysis, positionMs, settings, queue, beatsPerBar)
+            } catch (e: Exception) {
+                Logger.e(TAG, "Automix planning failed for ${current.id}; using a timed fade", e)
+                emergencyPlan(current, next, positionMs)
+            }
+        return plan.copy(nextTrackId = next?.id.orEmpty())
+    }
+
+    /** Last resort after an unexpected exception: a short timed fade at the end, or a blocked plan if even that fails. */
+    private fun emergencyPlan(
+        current: PlannerTrack,
+        next: PlannerTrack?,
+        positionMs: Long,
+    ): AutomixPlan =
+        try {
+            if (current.durationMs <= 0L) {
+                AutomixPlan.blocked(current.id, REASON_NO_DURATION)
+            } else {
+                val nextDuration = next?.durationMs?.takeIf { it > 0L } ?: C.DEFAULT_NEXT_DURATION_MS
+                rescueMix(current.id, current.durationMs, positionMs.coerceAtLeast(0L), nextDuration, "unexpected-error")
+            }
+        } catch (e: Exception) {
+            AutomixPlan.blocked(current.id, REASON_FALLBACK_PREFIX + "unexpected-error")
+        }
+
+    private fun planChecked(
+        current: PlannerTrack,
+        next: PlannerTrack?,
+        currentAnalysis: TrackAnalysis?,
+        nextAnalysis: TrackAnalysis?,
+        positionMs: Long,
+        settings: PlannerSettings,
+        queue: PlannerQueueState,
+        beatsPerBar: (TrackAnalysis) -> Int?,
     ): AutomixPlan {
         val duration = current.durationMs
         if (duration <= 0L) return AutomixPlan.blocked(current.id, REASON_NO_DURATION)
+        if (next == null) return AutomixPlan.blocked(current.id, REASON_NO_NEXT)
 
         // Never mix a song into itself (owner decision Q7): the player restarts it without a gap instead.
         if (queue.repeatOne) return gapless(current.id, duration, REASON_REPEAT_ONE)
@@ -85,12 +150,9 @@ object AutomixPlanner {
         val nextDuration = nextDuration(next, nextAnalysis)
         val position = positionMs.coerceAtLeast(0L)
 
+        // Obsidian's order: short tracks, then the user's manual fade, then analysis, and only then the live/podcast rule.
         if (duration < C.MIN_SMART_DURATION_MS) {
             val fade = limitByIncoming(shortTrackFade(duration), nextDuration)
-            return timed(current.id, duration, position, duration, fade, 0L, REASON_SHORT_TRACK, C.MIN_START_POSITION_SHORT_MS)
-        }
-        if (LIVE_TEXT.containsMatchIn(itemText(current) + " " + itemText(next))) {
-            val fade = limitByIncoming(C.EQUAL_POWER_FADE_MS, nextDuration)
             return timed(
                 trackId = current.id,
                 duration = duration,
@@ -98,16 +160,15 @@ object AutomixPlanner {
                 endMs = duration,
                 fade = fade,
                 cue = 0L,
-                reason = REASON_LIVE,
-                minPosition = C.MIN_START_POSITION_MS,
-                style = PlanStyle.EQUAL_POWER,
-                curve = GainCurve.EQUAL_POWER,
+                nextDuration = nextDuration,
+                reason = REASON_SHORT_TRACK,
+                minPosition = C.MIN_START_POSITION_SHORT_MS,
             )
         }
         if (!settings.dynamicAnalysis) {
             val wanted = (settings.fallbackFadeSec * 1_000L).coerceIn(C.MIN_FADE_MS, C.MAX_MANUAL_FADE_MS)
             val fade = limitByIncoming(min(wanted, duration / 2), nextDuration)
-            return timed(current.id, duration, position, duration, fade, 0L, REASON_MANUAL, C.MIN_START_POSITION_MS)
+            return timed(current.id, duration, position, duration, fade, 0L, nextDuration, REASON_MANUAL, C.MIN_START_POSITION_MS)
         }
 
         // An analysis that is stale, foreign, empty or incomplete counts as no analysis at all. A whole analysis whose beat
@@ -118,14 +179,42 @@ object AutomixPlanner {
         if (out == null || inc == null) {
             return fallbackMix(current.id, duration, position, nextDuration, out, inc, REASON_PLANNED)
         }
+        if (isLive(current, next)) return liveFade(current.id, duration, position, nextDuration)
+
         val trust = minOf(out.gridTrust(), inc.gridTrust())
         val mix =
             when (trust) {
                 GridTrust.NONE -> return fallbackMix(current.id, duration, position, nextDuration, out, inc, REASON_LOW_CONFIDENCE)
-                GridTrust.BEATS -> beatOnlyMix(current.id, duration, position, nextDuration, out, inc)
-                GridTrust.BARS -> smartMix(current.id, duration, position, nextDuration, out, inc)
+                GridTrust.BEATS -> beatOnlyMix(current.id, duration, position, nextDuration, out, inc, settings, beatsPerBar(out))
+                GridTrust.BARS -> smartMix(current.id, duration, position, nextDuration, out, inc, settings)
             }
         return mix ?: rescueMix(current.id, duration, position, nextDuration, "invalid-window")
+    }
+
+    private fun isLive(
+        current: PlannerTrack,
+        next: PlannerTrack,
+    ): Boolean = LIVE_TEXT.containsMatchIn(itemText(current) + " " + itemText(next))
+
+    private fun liveFade(
+        trackId: String,
+        duration: Long,
+        position: Long,
+        nextDuration: Long,
+    ): AutomixPlan {
+        val fade = limitByIncoming(C.EQUAL_POWER_FADE_MS, nextDuration)
+        return timed(
+            trackId = trackId,
+            duration = duration,
+            position = position,
+            endMs = duration,
+            fade = fade,
+            cue = 0L,
+            nextDuration = nextDuration,
+            reason = REASON_LIVE,
+            minPosition = C.MIN_START_POSITION_MS,
+            style = PlanStyle.EQUAL_POWER,
+        )
     }
 
     /** How much of an analysis's grid can be planned on. Ordered, so the weaker of two tracks decides. */
@@ -154,7 +243,10 @@ object AutomixPlanner {
     private fun shortTrackFade(duration: Long): Long =
         min(C.SHORT_TRACK_MAX_FADE_MS, max(duration / C.SHORT_TRACK_DIVISOR, C.SHORT_TRACK_MIN_FADE_MS))
 
-    /** A fixed-length overlap that ends at [endMs]. */
+    /**
+     * A fixed-length overlap that ends at [endMs]. Timed fades always use plain equal-power gains (Obsidian's non-advanced
+     * sound), and the incoming cue is held to 25% of the incoming track whatever the caller asked for.
+     */
     private fun timed(
         trackId: String,
         duration: Long,
@@ -162,22 +254,23 @@ object AutomixPlanner {
         endMs: Long,
         fade: Long,
         cue: Long,
+        nextDuration: Long,
         reason: String,
         minPosition: Long,
         style: PlanStyle = PlanStyle.TIMED,
-        curve: GainCurve = GainCurve.FILTER,
     ): AutomixPlan {
         val start = (endMs - fade).coerceAtLeast(0L)
         return AutomixPlan(
             trackId = trackId,
-            shouldStart = shouldStart(position, start, duration, minPosition),
+            shouldStart = shouldStart(position, start, endMs, minPosition),
             transitionStartMs = start,
             transitionEndMs = endMs,
-            incomingCueMs = cue,
+            incomingCueMs = min(cue, (nextDuration * C.MAX_INCOMING_SKIP_FRACTION).toLong()).coerceAtLeast(0L),
             fadeDurationMs = endMs - start,
-            gainCurve = curve,
+            gainCurve = GainCurve.EQUAL_POWER,
             style = style,
             reason = reason,
+            isRealMix = style != PlanStyle.EQUAL_POWER,
         )
     }
 
@@ -204,9 +297,8 @@ object AutomixPlanner {
         val contentEnd = out?.contentEndMs?.toLong() ?: 0L
         val silent = duration - contentEnd
         val end = if (contentEnd > 0L && silent > C.INTERIOR_ANCHOR_MS && silent <= C.MAX_DISCARDED_MUSIC_MS) contentEnd else duration
-        val wanted = max(C.INCOMING_CUE_MS, inc?.audibleStartMs?.toLong() ?: 0L)
-        val cue = min(wanted, (nextDuration * C.MAX_INCOMING_SKIP_FRACTION).toLong())
-        return timed(trackId, duration, position, end, fade, cue, reason, C.MIN_START_POSITION_MS)
+        val cue = max(C.INCOMING_CUE_MS, inc?.audibleStartMs?.toLong() ?: 0L)
+        return timed(trackId, duration, position, end, fade, cue, nextDuration, reason, C.MIN_START_POSITION_MS)
     }
 
     /** The analysis was usable but produced a window that makes no sense: a short timed fade at the end. */
@@ -218,7 +310,17 @@ object AutomixPlanner {
         why: String,
     ): AutomixPlan {
         val fade = limitByIncoming((duration / C.RESCUE_DIVISOR).coerceIn(C.RESCUE_FADE_MIN_MS, C.RESCUE_FADE_MAX_MS), nextDuration)
-        return timed(trackId, duration, position, duration, fade, C.INCOMING_CUE_MS, REASON_FALLBACK_PREFIX + why, C.MIN_START_POSITION_MS)
+        return timed(
+            trackId = trackId,
+            duration = duration,
+            position = position,
+            endMs = duration,
+            fade = fade,
+            cue = C.INCOMING_CUE_MS,
+            nextDuration = nextDuration,
+            reason = REASON_FALLBACK_PREFIX + why,
+            minPosition = C.MIN_START_POSITION_MS,
+        )
     }
 
     // ---- The analysed mix ---------------------------------------------------------------------------------------
@@ -230,6 +332,7 @@ object AutomixPlanner {
         nextDuration: Long,
         out: TrackAnalysis,
         inc: TrackAnalysis,
+        settings: PlannerSettings,
     ): AutomixPlan? {
         val contentEnd = resolveContentEnd(out, duration)
         val anchor = chooseAnchor(out, contentEnd, position)
@@ -244,11 +347,11 @@ object AutomixPlanner {
                 C.OVERLAP_MIN_MS
             }
         val maxFade =
-            minOf(
-                if (beatOut > 0.0) C.MAX_FADE_BEATS * beatOut else C.MAX_FADE_MS.toDouble(),
-                C.MAX_FADE_MS.toDouble(),
-                C.MAX_FADE_TRACK_FRACTION * anchor,
-                C.MAX_FADE_TRACK_FRACTION * nextDuration,
+            fadeCeiling(
+                limit = if (beatOut > 0.0) C.MAX_FADE_BEATS * beatOut else C.MAX_FADE_MS.toDouble(),
+                end = anchor,
+                nextDuration = nextDuration,
+                settings = settings,
             )
 
         val latest = (nextDuration * C.MAX_INCOMING_SKIP_FRACTION).toLong()
@@ -275,7 +378,7 @@ object AutomixPlanner {
         val startMs = max(start, contentEnd - leadLimit).roundToLong()
         val endMs = anchor.roundToLong()
         val fadeMs = endMs - startMs
-        if (startMs < 0L || fadeMs < min(C.MIN_FADE_MS, C.SHORT_TRACK_MIN_FADE_MS) || endMs > duration) return null
+        if (startMs < 0L || fadeMs < fadeFloor(anchor, nextDuration) || endMs > duration) return null
 
         // The incoming track begins early enough that its mix-in point lands inside the fade, but never before it is audible.
         val incomingStart = if (distinctMixIn) max(audible, cue - fadeMs) else cue
@@ -283,22 +386,57 @@ object AutomixPlanner {
 
         return AutomixPlan(
             trackId = trackId,
-            shouldStart = shouldStart(position, startMs, duration, C.MIN_START_POSITION_MS),
+            shouldStart = shouldStart(position, startMs, endMs, C.MIN_START_POSITION_MS),
             transitionStartMs = startMs,
             transitionEndMs = endMs,
             incomingCueMs = cueMs,
             fadeDurationMs = fadeMs,
-            gainCurve = GainCurve.FILTER,
+            gainCurve = mixCurve(settings),
             style = PlanStyle.MIX,
             reason = REASON_SMART,
         )
     }
 
+    /** Plain equal power unless the advanced switch is on, which selects Obsidian's FILTER shapes. */
+    private fun mixCurve(settings: PlannerSettings): GainCurve = if (settings.advanced) GainCurve.FILTER else GainCurve.EQUAL_POWER
+
+    /**
+     * The shortest analysed fade: 4 s, giving way only when the music cannot carry it, i.e. never more than half the
+     * incoming track or half the time before the mix-out point. So the floor is min(4 s, incoming / 2, end / 2).
+     */
+    private fun fadeFloor(
+        end: Double,
+        nextDuration: Long,
+    ): Long = min(C.MIN_FADE_MS, min(nextDuration / 2, (end / 2).toLong())).coerceAtLeast(1L)
+
+    /**
+     * The longest analysed fade: [limit] (beats), 8 s without pair traits (12 s when advanced), 40% of the mix-out time and
+     * of the incoming track, but never below [fadeFloor], so a short incoming track gets a fade of half its length instead
+     * of one under 4 s that would swallow it.
+     */
+    private fun fadeCeiling(
+        limit: Double,
+        end: Double,
+        nextDuration: Long,
+        settings: PlannerSettings,
+    ): Double {
+        val cap = if (settings.advanced) C.MAX_FADE_MS else C.MAX_FADE_NO_TRAITS_MS
+        val raw =
+            minOf(
+                limit,
+                cap.toDouble(),
+                C.MAX_FADE_TRACK_FRACTION * end,
+                C.MAX_FADE_TRACK_FRACTION * nextDuration,
+            )
+        return max(raw, fadeFloor(end, nextDuration).toDouble())
+    }
+
     /**
      * A mix on beats only, for a grid whose beats are trusted and whose bars are not. Nothing is anchored to a bar or a
-     * phrase: the window ends on the last beat at or before the content end (no outro or other bar-derived exit), lasts a
-     * whole number of beats (8 or 16 where the limits allow, so the phrase is still likely to line up), starts on a beat,
-     * and the incoming cue is moved onto a beat of its own track.
+     * phrase: the window ends on the last beat at or before the content end (no outro or other bar-derived exit), starts on
+     * a beat, lasts a whole number of beats, and the incoming cue is moved onto a beat of its own track. The length is two
+     * or four bars of [perBar] beats when the analyser reports a metre, else 8 or 16 beats. There is no phrase guarantee:
+     * without a trusted bar phase the window can open on any beat of a bar.
      */
     private fun beatOnlyMix(
         trackId: String,
@@ -307,6 +445,8 @@ object AutomixPlanner {
         nextDuration: Long,
         out: TrackAnalysis,
         inc: TrackAnalysis,
+        settings: PlannerSettings,
+        perBar: Int?,
     ): AutomixPlan? {
         val beat = beatMs(out)
         val beats = out.beatTimesMs()
@@ -316,13 +456,7 @@ object AutomixPlanner {
         val endMs = beats[endIndex].toLong()
 
         val minFade = (C.MIN_FADE_BEATS * beat).coerceIn(C.MIN_FADE_FLOOR_MS, C.MIN_FADE_CEIL_MS)
-        val maxFade =
-            minOf(
-                C.MAX_FADE_BEATS * beat,
-                C.MAX_FADE_MS.toDouble(),
-                C.MAX_FADE_TRACK_FRACTION * endMs,
-                C.MAX_FADE_TRACK_FRACTION * nextDuration,
-            )
+        val maxFade = fadeCeiling(C.MAX_FADE_BEATS * beat, endMs.toDouble(), nextDuration, settings)
 
         val latest = (nextDuration * C.MAX_INCOMING_SKIP_FRACTION).toLong()
         val cue = incomingCuePoint(inc, latest, nextDuration, bars = false)
@@ -331,7 +465,8 @@ object AutomixPlanner {
         val lead = if (distinctMixIn) (cue - audible).toDouble() else 0.0
         val wanted = max(overlapMs(out, inc), lead + C.INTRO_FADE_SHARE * minFade)
 
-        var count = beatCount(wanted, beat, min(minFade, maxFade), maxFade)
+        val reach = max(min(minFade, maxFade), fadeFloor(endMs.toDouble(), nextDuration).toDouble())
+        var count = beatCount(wanted, beat, reach, maxFade, perBar)
 
         // The mix may not open earlier than max(fade + 4 s, 18 s) before the end of the music.
         fun opensTooEarly(n: Int) = beats[endIndex - n] < contentEnd - max(n * beat + C.LEAD_EXTRA_MS, C.MIN_LEAD_MS.toDouble())
@@ -339,42 +474,65 @@ object AutomixPlanner {
         if (endIndex - count < 0) return null
         val startMs = beats[endIndex - count].toLong()
         val fadeMs = endMs - startMs
-        if (fadeMs < min(C.MIN_FADE_MS, C.SHORT_TRACK_MIN_FADE_MS)) return null
+        if (fadeMs < fadeFloor(endMs.toDouble(), nextDuration)) return null
 
         val incomingStart = if (distinctMixIn) max(audible, cue - fadeMs) else cue
-        val onBeat = nearestBeat(inc, incomingStart)
-        val cueMs = capIncomingSkip(onBeat, latest, beatMs(inc), stepBeats = 1)
+        val cueMs = beatCue(inc, incomingStart, latest)
 
         return AutomixPlan(
             trackId = trackId,
-            shouldStart = shouldStart(position, startMs, duration, C.MIN_START_POSITION_MS),
+            shouldStart = shouldStart(position, startMs, endMs, C.MIN_START_POSITION_MS),
             transitionStartMs = startMs,
             transitionEndMs = endMs,
             incomingCueMs = cueMs,
             fadeDurationMs = fadeMs,
-            gainCurve = GainCurve.FILTER,
+            gainCurve = mixCurve(settings),
             style = PlanStyle.MIX,
             reason = REASON_BEAT_ONLY,
         )
     }
 
     /**
-     * Beats in the fade: 8 when that covers [wanted], else 16, backed off to 8 or to what fits under [maxFade], and raised to
-     * 16 or to the least that reaches [minFade] (a fast track needs 16 beats to last 4 s).
+     * Beats in the fade: a short run (2 bars, 8 beats when the metre is unknown) when that covers [wanted], else a long run
+     * (4 bars, 16 beats), backed off to the short run or to what fits under [maxFade], and raised to a run that reaches
+     * [minFade] (a fast track needs 16 beats to last 4 s). With a known [perBar] the fallback counts are whole bars where
+     * they fit; whatever is chosen is a whole number of beats.
      */
     private fun beatCount(
         wanted: Double,
         beat: Double,
         minFade: Double,
         maxFade: Double,
+        perBar: Int?,
     ): Int {
+        val bar = perBar?.takeIf { it in C.MIN_BEATS_PER_BAR..C.MAX_BEATS_PER_BAR }
+        val unit = bar ?: 1
+        val short = 2 * (bar ?: C.BEATS_PER_BAR)
+        val long = 4 * (bar ?: C.BEATS_PER_BAR)
         val fits = max(1, (maxFade / beat).toInt())
-        var n = if (wanted <= C.OVERLAP_BEATS_SHORT * beat) C.OVERLAP_BEATS_SHORT else C.OVERLAP_BEATS_LONG
-        if (n > fits) n = if (C.OVERLAP_BEATS_SHORT <= fits) C.OVERLAP_BEATS_SHORT else fits
+        var n = if (wanted <= short * beat) short else long
+        if (n > fits) n = if (short <= fits) short else max(1, fits / unit * unit).coerceAtMost(fits)
         if (n * beat < minFade) {
-            n = if (C.OVERLAP_BEATS_LONG <= fits) C.OVERLAP_BEATS_LONG else min(fits, ceil(minFade / beat).toInt())
+            val reaching = listOf(short, long).firstOrNull { it <= fits && it * beat >= minFade }
+            val inBars = ceil(minFade / beat / unit).toInt() * unit
+            // Last resort: the fewest whole beats that reach the floor, which may overshoot the ceiling by less than a beat.
+            n = reaching ?: if (inBars <= fits) inBars else ceil(minFade / beat).toInt()
         }
         return n
+    }
+
+    /**
+     * The incoming cue of a beat-only mix: the beat of [inc] nearest [wanted], or the last beat at or before [latest] when
+     * that is past the 25% limit (the limit itself if no beat comes that early), so the cue stays on the grid.
+     */
+    private fun beatCue(
+        inc: TrackAnalysis,
+        wanted: Long,
+        latest: Long,
+    ): Long {
+        val onBeat = nearestBeat(inc, wanted).coerceAtLeast(0L)
+        if (onBeat <= latest) return onBeat
+        return inc.beatTimesMs().lastOrNull { it <= latest }?.toLong() ?: latest
     }
 
     /** The beat of [a] closest to [timeMs], or [timeMs] itself when the analysis has no beats. */
@@ -425,10 +583,13 @@ object AutomixPlanner {
             .map { c ->
                 var rank = c.score + mixInWeight(c.type)
                 if (nearest(downbeats, c.timeMs.toDouble(), beat / 2, 0.0) != null) rank += C.DOWNBEAT_BONUS
-                if (c.timeMs - a.audibleStartMs < C.EARLY_BEATS * beat) rank -= C.EARLY_PENALTY
+                if (c.timeMs - audibleStartOf(a) < C.EARLY_BEATS * beat) rank -= C.EARLY_PENALTY
                 Ranked(c.timeMs, rank)
             }.sortedByDescending { it.rank }
     }
+
+    /** Where the music is first heard: the audible start, or the first beat when that comes earlier. */
+    private fun audibleStartOf(a: TrackAnalysis): Int = min(a.audibleStartMs, a.beats?.firstMs ?: a.audibleStartMs)
 
     private fun mixInWeight(type: MixCandidateType): Double =
         when (type) {
@@ -512,7 +673,7 @@ object AutomixPlanner {
             val beats = a.beatTimesMs()
             val from = (a.audibleStartMs.takeIf { it > 0 } ?: a.beats?.firstMs ?: 0).toLong().coerceAtLeast(0L)
             val eighthBar = C.BARS_PER_PHRASE_FALLBACK_INDEX * C.BEATS_PER_BAR
-            if (from > 0L && from < duration - C.MIN_INCOMING_CLEARANCE_MS) {
+            if (from > 0L && from < duration - C.MIN_ANCHOR_CLEARANCE_MS) {
                 beats.firstOrNull { it >= from }?.let { return within(latest, beats, it.toLong()) }
             }
             if (beats.size > eighthBar) return within(latest, beats, beats[eighthBar].toLong())
@@ -521,13 +682,15 @@ object AutomixPlanner {
 
         val downbeats = a.downbeatTimesMs()
         val start = (a.introEndMs ?: a.audibleStartMs.takeIf { it > 0 } ?: a.beats?.firstMs ?: 0).toLong().coerceAtLeast(0L)
-        if (start > 0L && start < duration - C.MIN_INCOMING_CLEARANCE_MS) {
+        if (start > 0L && start < duration - C.MIN_ANCHOR_CLEARANCE_MS) {
             downbeats.firstOrNull { it >= start }?.let { return within(latest, downbeats, it.toLong()) }
         }
         val phrases = a.phraseBoundariesMs
         if (phrases.size > 1 && phrases[1] > C.MIN_FADE_MS) return within(latest, downbeats, phrases[1].toLong())
-        if (downbeats.size >= C.BARS_PER_PHRASE_FALLBACK_INDEX) {
-            return within(latest, downbeats, downbeats[C.BARS_PER_PHRASE_FALLBACK_INDEX].toLong())
+        if (downbeats.isNotEmpty()) {
+            // The eighth downbeat, or the last one when the grid is shorter (Obsidian's min(8, size - 1)).
+            val index = min(C.BARS_PER_PHRASE_FALLBACK_INDEX, downbeats.size - 1)
+            return within(latest, downbeats, downbeats[index].toLong())
         }
         return within(latest, downbeats, start)
     }
@@ -542,16 +705,15 @@ object AutomixPlanner {
         return before?.toLong() ?: latest
     }
 
-    /** Pulls a start that overshoots the 25% limit back in whole bars (whole beats when [stepBeats] is 1). */
+    /** Pulls a start that overshoots the 25% limit back in whole bars. */
     private fun capIncomingSkip(
         startMs: Long,
         latest: Long,
         beatMs: Double,
-        stepBeats: Int = C.BEATS_PER_BAR,
     ): Long {
         if (startMs <= latest) return startMs
         val over = startMs - latest
-        val bar = stepBeats * beatMs
+        val bar = C.BEATS_PER_BAR * beatMs
         val pulled = if (bar > 0.0) (ceil(over / bar) * bar).roundToLong() else over
         return max(0L, startMs - pulled).coerceAtMost(latest)
     }
@@ -665,18 +827,22 @@ object AutomixPlanner {
         return if (a.bpm > 0f) 60_000.0 / a.bpm else 0.0
     }
 
+    /**
+     * True while the position is inside the window `[start, end)`. A restored position at the start of the track never
+     * triggers a mix: it has to be past [minPosition], or past the window start when the window opens earlier than that.
+     */
     private fun shouldStart(
         position: Long,
         start: Long,
-        duration: Long,
+        end: Long,
         minPosition: Long,
-    ): Boolean = position > minPosition && position >= start && position < duration
+    ): Boolean = position > min(minPosition, start) && position >= start && position < end
 
-    /** Limits a fade so it never exceeds half the incoming track (a 3 s clip cannot carry an 8 s fade). */
+    /** Limits a fade so it never exceeds half the incoming track (a 3 s clip cannot carry an 8 s fade); at least 1 ms. */
     private fun limitByIncoming(
         fade: Long,
         nextDuration: Long,
-    ): Long = min(fade, max(nextDuration / 2, C.SHORT_TRACK_MIN_FADE_MS.coerceAtMost(nextDuration)))
+    ): Long = min(fade, max(nextDuration / 2, 1L))
 
     private fun nextDuration(
         next: PlannerTrack,
@@ -727,4 +893,11 @@ object AutomixPlanner {
      * a steady grid and an unknowable bar phase: it fails here and is planned on beats alone.
      */
     private fun TrackAnalysis.barsTrusted(): Boolean = beatsTrusted() && downbeatConfidence >= C.MIN_DOWNBEAT_CONFIDENCE
+
+    /**
+     * Beats per bar as reported by the analyser, or null when it does not say. The analyser assumes four beats to the bar
+     * today and reports no metre, so this is always null and the beat-only tier uses 8 / 16 beats. When the analysis core
+     * exposes a metre, this is the only place to read it; tests inject one through [planWith].
+     */
+    private fun TrackAnalysis.reportedBeatsPerBar(): Int? = null
 }

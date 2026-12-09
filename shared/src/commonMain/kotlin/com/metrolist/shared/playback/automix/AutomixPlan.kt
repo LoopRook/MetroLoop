@@ -4,7 +4,8 @@
  *
  * MetroLoop (Metrolist fork), GPL-3.0. The field set follows the plan object recorded from Obsidian Music v3.5.1
  * by Varun (github.com/Varun7009): start, end, incoming cue, fade length, reason, marker flag. The gain curve is
- * the textbook equal-power pair (sin and cos) with the recorded FILTER exponents. No Obsidian source is copied.
+ * the equal-power pair (sin and cos), with Obsidian's recorded FILTER exponents (0.8 / 1.6) as the shaped variant. No
+ * Obsidian source is copied.
  */
 
 package com.metrolist.shared.playback.automix
@@ -35,8 +36,8 @@ enum class PlanStyle {
 
 /**
  * Shape of the two fader curves over mix progress `p` in 0..1: incoming `sin(p^rise * pi/2)`, outgoing
- * `cos(p^fall * pi/2)`. Exponents of 1 give plain equal power. Phase A has no filters, so the shapes alone carry
- * the character of the transition.
+ * `cos(p^fall * pi/2)`. Exponents of 1 give plain equal power, the sound of Obsidian's non-advanced mode and the
+ * curve of every phase-A plan. The 0.8 / 1.6 shapes belong to its advanced mode.
  */
 data class GainCurve(
     val riseShape: Float = 1f,
@@ -66,7 +67,7 @@ data class GainCurve(
         /** Plain equal power. */
         val EQUAL_POWER = GainCurve(1f, 1f)
 
-        /** The curve the plan uses for a mix in phase A. */
+        /** Obsidian's shaped pair, used for analysed mixes only when the advanced switch is on. */
         val FILTER = GainCurve(PlannerConstants.FILTER_RISE_SHAPE, PlannerConstants.FILTER_FALL_SHAPE)
     }
 }
@@ -81,13 +82,17 @@ data class GainCurve(
 data class AutomixPlan(
     /** Id of the track this plan leaves; the mix window belongs to it. */
     val trackId: String,
-    /** True when the position is inside the window, so the engine should begin the transition now. */
+    /**
+     * True when the position is inside the window `[transitionStartMs, transitionEndMs)` (and past the start-of-track
+     * guard), so the engine should begin the transition now. False at and after the window end, in trailing silence, and
+     * for every plan without an overlap. This is the whole start condition: callers must not add `position >= start`.
+     */
     val shouldStart: Boolean,
     val transitionStartMs: Long,
     val transitionEndMs: Long,
     val incomingCueMs: Long,
     val fadeDurationMs: Long,
-    val gainCurve: GainCurve = GainCurve.FILTER,
+    val gainCurve: GainCurve = GainCurve.EQUAL_POWER,
     val style: PlanStyle = PlanStyle.MIX,
     /** Machine-readable cause, for the log and the marker: `smart-duration`, `automix-planned`, `same-album-gapless`... */
     val reason: String,
@@ -95,8 +100,10 @@ data class AutomixPlan(
     val blocked: Boolean = false,
     /** Whether the progress bar should draw the window. */
     val markerVisible: Boolean = true,
-    /** True when the two tracks really overlap. False for gapless and blocked plans. */
+    /** True when the two tracks really overlap as a mix. False for gapless, blocked and equal-power (live) plans. */
     val isRealMix: Boolean = true,
+    /** Id of the track this plan leads into, so a consumer can reject a plan made before the queue was edited. */
+    val nextTrackId: String = "",
 ) {
     val isGapless: Boolean get() = style == PlanStyle.GAPLESS
 

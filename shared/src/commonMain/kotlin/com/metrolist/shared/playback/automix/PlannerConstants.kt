@@ -4,7 +4,7 @@
  *
  * MetroLoop (Metrolist fork), GPL-3.0. The numbers below are parameters recorded from the planner of Obsidian Music
  * v3.5.1 by Varun (github.com/Varun7009): fade bounds, the fallback fade table, the 450 ms cue, the 25% skip limit,
- * the candidate weights and the FILTER gain-curve exponents. Facts and constants only; no Obsidian source is copied.
+ * the candidate weights and the FILTER gain-curve exponents (used only when advanced). Facts and constants only; no Obsidian source is copied.
  * Entries marked "MetroLoop" are our own choices where Obsidian has no equivalent (it has no real analysis).
  */
 
@@ -15,6 +15,9 @@ object PlannerConstants {
     // ---- Fade bounds (Obsidian AutomixPlanner) ----
     const val MIN_FADE_MS = 4_000L
     const val MAX_FADE_MS = 12_000L
+
+    /** Longest analysed fade without pair traits and without the advanced switch (phase A): Obsidian's 8 s cap. */
+    const val MAX_FADE_NO_TRAITS_MS = 8_000L
 
     /** Longest fade the user can ask for when dynamic analysis is off. */
     const val MAX_MANUAL_FADE_MS = 30_000L
@@ -66,8 +69,12 @@ object PlannerConstants {
     /** A cue this far past the audible start counts as a real mix-in point rather than "start of the track". */
     const val DISTINCT_MIX_IN_MS = 500L
 
-    /** A cue that lands in the last [MIN_INCOMING_CLEARANCE_MS] of the incoming track is not used. */
-    const val MIN_INCOMING_CLEARANCE_MS = 10_000L
+    /**
+     * The intro end or audible start of the incoming track is only used as the cue anchor when it lies more than this
+     * before the end of that track (Obsidian's duration - 10 s guard). Obsidian's separate 5 s clearance for the cue is
+     * subsumed by the 25% limit.
+     */
+    const val MIN_ANCHOR_CLEARANCE_MS = 10_000L
 
     const val BARS_PER_PHRASE_FALLBACK_INDEX = 8
 
@@ -98,6 +105,10 @@ object PlannerConstants {
 
     // ---- Fade length without rate changes ----
     const val BEATS_PER_BAR = 4
+
+    /** A metre reported by the analyser outside this range is ignored. */
+    const val MIN_BEATS_PER_BAR = 2
+    const val MAX_BEATS_PER_BAR = 12
     const val OVERLAP_BEATS_LONG = 16
     const val OVERLAP_BEATS_SHORT = 8
     const val MIN_FADE_BEATS = 4

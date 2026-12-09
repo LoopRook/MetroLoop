@@ -67,13 +67,31 @@ class AutomixPlannerTest {
 
     private fun plan(
         current: PlannerTrack,
-        next: PlannerTrack,
+        next: PlannerTrack?,
         currentAnalysis: TrackAnalysis?,
         nextAnalysis: TrackAnalysis?,
         positionMs: Long = 0L,
         settings: PlannerSettings = PlannerSettings(),
         queue: PlannerQueueState = PlannerQueueState(),
     ) = AutomixPlanner.plan(current, next, currentAnalysis, nextAnalysis, positionMs, settings, queue)
+
+    /** [plan] for an analyser that reports [perBar] beats to the bar. */
+    private fun planWithMetre(
+        current: PlannerTrack,
+        next: PlannerTrack,
+        currentAnalysis: TrackAnalysis?,
+        nextAnalysis: TrackAnalysis?,
+        perBar: Int?,
+        positionMs: Long = 0L,
+    ) = AutomixPlanner.planWith(
+        current,
+        next,
+        currentAnalysis,
+        nextAnalysis,
+        positionMs,
+        PlannerSettings(),
+        PlannerQueueState(),
+    ) { perBar }
 
     private val a4min = 240_000L
 
@@ -279,7 +297,7 @@ class AutomixPlannerTest {
         assertEquals(4_000L, p.fadeDurationMs)
         assertEquals(236_000L, p.transitionStartMs)
         assertEquals(p.transitionEndMs - p.transitionStartMs, p.fadeDurationMs)
-        assertEquals(GainCurve.FILTER, p.gainCurve)
+        assertEquals(GainCurve.EQUAL_POWER, p.gainCurve, "phase A uses plain equal power")
         assertTrue(p.isRealMix && p.markerVisible && !p.blocked)
     }
 
@@ -291,7 +309,7 @@ class AutomixPlannerTest {
         println("automix-metric: 128 -> 90 BPM mix -> fade ${p.fadeDurationMs}")
         // 16 beats at 128 BPM is 7.5 s.
         assertTrue(abs(p.fadeDurationMs - 7_500L) <= 1_000L, "fade ${p.fadeDurationMs}")
-        assertTrue(p.fadeDurationMs in 4_000L..12_000L)
+        assertTrue(p.fadeDurationMs in 4_000L..8_000L)
     }
 
     @Test
@@ -429,7 +447,7 @@ class AutomixPlannerTest {
         assertEquals("automix-planned-beat-only", p.reason)
         assertEquals(PlanStyle.MIX, p.style)
         assertTrue(p.isRealMix && p.markerVisible && !p.blocked)
-        assertEquals(GainCurve.FILTER, p.gainCurve)
+        assertEquals(GainCurve.EQUAL_POWER, p.gainCurve, "phase A uses plain equal power")
         assertTrue(p.transitionStartMs in beats, "start ${p.transitionStartMs} is on a beat")
         assertTrue(p.transitionEndMs in beats, "end ${p.transitionEndMs} is on a beat")
         assertTrue(p.incomingCueMs in next.beatTimesMs().map { it.toLong() }.toSet(), "cue ${p.incomingCueMs} is on a beat")
@@ -550,7 +568,7 @@ class AutomixPlannerTest {
                     assertEquals(round(beatsInFade), beatsInFade, 0.01, "$label: $beatsInFade beats")
                     assertTrue(p.transitionStartMs in cur.beatTimesMs().map { it.toLong() }.toSet(), label)
                     assertTrue(p.transitionEndMs in cur.beatTimesMs().map { it.toLong() }.toSet(), label)
-                    assertTrue(p.fadeDurationMs in 4_000L..12_000L, "$label fade ${p.fadeDurationMs}")
+                    assertTrue(p.fadeDurationMs in 4_000L..8_000L, "$label fade ${p.fadeDurationMs}")
                     assertTrue(p.incomingCueMs in 0L..(dur / 4), "$label cue ${p.incomingCueMs}")
                 }
             }
@@ -614,7 +632,7 @@ class AutomixPlannerTest {
                     assertEquals("smart-duration", p.reason, label)
                     assertTrue(p.transitionStartMs >= 0L && p.transitionEndMs <= dur, label)
                     assertEquals(p.transitionEndMs - p.transitionStartMs, p.fadeDurationMs, label)
-                    assertTrue(p.fadeDurationMs in 4_000L..12_000L, "$label fade ${p.fadeDurationMs}")
+                    assertTrue(p.fadeDurationMs in 4_000L..8_000L, "$label fade ${p.fadeDurationMs}")
                     assertTrue(p.incomingCueMs in 0L..(dur / 4), "$label cue ${p.incomingCueMs}")
                     assertTrue(p.transitionStartMs >= dur - 18_000L.coerceAtLeast(p.fadeDurationMs + 4_000L), label)
                 }
@@ -691,11 +709,30 @@ class AutomixPlannerTest {
         assertEquals(8_000L, p.fadeDurationMs)
         assertEquals(GainCurve.EQUAL_POWER, p.gainCurve)
         assertEquals(0L, p.incomingCueMs)
-        val podcast = plan(track("a", a4min), track("b", a4min, album = "Daily Podcast"), null, null)
-        assertEquals("speech-or-live-smooth-fallback", podcast.reason)
+        assertFalse(p.isRealMix, "an equal-power fade is not a real mix (Obsidian)")
         // A word only inside another word does not count.
-        val alive = plan(track("a", a4min, title = "Alive"), track("b", a4min, title = "Deliver"), null, null)
-        assertEquals("automix-planned", alive.reason)
+        val alive = track("a", a4min, title = "Alive")
+        val deliver = track("b", a4min, title = "Deliver")
+        val p2 = plan(alive, deliver, analysis("a", a4min), analysis("b", a4min))
+        assertEquals("smart-duration", p2.reason)
+    }
+
+    @Test
+    fun theLiveRuleComesAfterTheManualAndTheNoAnalysisBranchesLikeObsidian() {
+        val live = track("a", a4min, title = "Live at Wembley")
+        val podcast = track("b", a4min, album = "Daily Podcast")
+        // Analysis off: the user's own fade wins.
+        val manual = plan(live, podcast, analysis("a", a4min), analysis("b", a4min), settings = PlannerSettings(false, 10))
+        assertEquals("automix-manual-timed", manual.reason)
+        assertEquals(10_000L, manual.fadeDurationMs)
+        // No usable analysis: the 6.5 / 8 / 9 s fallback, not the live fade.
+        val none = plan(live, podcast, null, null)
+        assertEquals("automix-planned", none.reason)
+        assertEquals(8_000L, none.fadeDurationMs)
+        assertEquals(450L, none.incomingCueMs)
+        // An analysed pair of live material gets the live fade, even when the grid is not trusted.
+        val untrusted = plan(live, podcast, analysis("a", a4min, beatConfidence = 0.05f), analysis("b", a4min))
+        assertEquals("speech-or-live-smooth-fallback", untrusted.reason)
     }
 
     // ---- Settings and edge cases ---------------------------------------------------------------------------------------
@@ -741,12 +778,48 @@ class AutomixPlannerTest {
         assertFalse(start(0L))
         assertFalse(start(235_999L))
         assertTrue(start(236_000L))
-        assertTrue(start(239_000L))
-        assertFalse(start(a4min), "past the end there is nothing to start")
+        assertTrue(start(239_999L))
+        assertFalse(start(a4min), "at the window end there is nothing to start")
+        assertFalse(start(a4min + 1_000L))
         // The plan itself does not move with the position.
         val early = plan(track("a", a4min), track("b", a4min), analysis("a", a4min), analysis("b", a4min), 10_000L)
         val late = plan(track("a", a4min), track("b", a4min), analysis("a", a4min), analysis("b", a4min), 237_000L)
         assertEquals(early.copy(shouldStart = false), late.copy(shouldStart = false))
+    }
+
+    @Test
+    fun shouldStartIsFalseOncePastTheWindowEndOrInTrailingSilence() {
+        // The music ends at 238 s of 240 s: the window is [234 000, 238 000).
+        val cur = analysis("a", a4min, contentEndMs = 238_000)
+        val next = analysis("b", a4min)
+
+        fun start(position: Long) = plan(track("a", a4min), track("b", a4min), cur, next, position)
+        assertFalse(start(233_999L).shouldStart)
+        assertTrue(start(234_000L).shouldStart)
+        assertTrue(start(237_999L).shouldStart)
+        assertFalse(start(238_000L).shouldStart, "the window has ended")
+        assertFalse(start(239_500L).shouldStart, "trailing silence")
+        assertEquals(238_000L, start(239_500L).transitionEndMs)
+        // The same for the timed fallback with a believed content end, and for the beat-only tier.
+        val untrusted = analysis("a", a4min, beatConfidence = 0.05f, contentEndMs = 238_000)
+        val timed = plan(track("a", a4min), track("b", a4min), untrusted, next, 239_000L)
+        assertEquals(238_000L, timed.transitionEndMs)
+        assertFalse(timed.shouldStart)
+        val flat = plan(track("a", a4min), track("b", a4min), house("a", a4min, contentEndMs = 238_000), house("b", a4min), 239_000L)
+        assertEquals("automix-planned-beat-only", flat.reason)
+        assertFalse(flat.shouldStart)
+        val inside = plan(track("a", a4min), track("b", a4min), house("a", a4min, contentEndMs = 238_000), house("b", a4min), 235_000L)
+        assertTrue(inside.shouldStart)
+    }
+
+    @Test
+    fun aVeryShortTrackCanStartAsSoonAsItsWindowOpens() {
+        // 1.2 s: the 1 s fade opens at 200 ms, earlier than the 500 ms start-of-track guard.
+        val p0 = plan(track("a", 1_200), track("b", 200_000), null, null, 0L)
+        assertEquals(200L, p0.transitionStartMs)
+        assertFalse(p0.shouldStart, "a restored position of 0 never starts a mix")
+        assertTrue(plan(track("a", 1_200), track("b", 200_000), null, null, 300L).shouldStart)
+        assertFalse(plan(track("a", 1_200), track("b", 200_000), null, null, 1_200L).shouldStart)
     }
 
     @Test
@@ -812,11 +885,290 @@ class AutomixPlannerTest {
     fun theConstantsMatchTheRecordedObsidianValues() {
         assertEquals(4_000L, PlannerConstants.MIN_FADE_MS)
         assertEquals(12_000L, PlannerConstants.MAX_FADE_MS)
+        assertEquals(8_000L, PlannerConstants.MAX_FADE_NO_TRAITS_MS)
         assertEquals(30_000L, PlannerConstants.MAX_MANUAL_FADE_MS)
         assertEquals(450L, PlannerConstants.INCOMING_CUE_MS)
         assertEquals(45_000L, PlannerConstants.MIN_SMART_DURATION_MS)
         assertEquals(0.8f, PlannerConstants.FILTER_RISE_SHAPE)
         assertEquals(1.6f, PlannerConstants.FILTER_FALL_SHAPE)
         assertEquals(0.25, PlannerConstants.MAX_INCOMING_SKIP_FRACTION)
+    }
+
+    // ---- Fix round 1: crash, curves, caps, floor, metre ---------------------------------------------------------------------
+
+    /** A 60 s track at 30 BPM: a grid of [beats] beats from 0 and no cue candidate, so the cue chain reaches its last step. */
+    private fun slowTrack(
+        id: String,
+        beats: Int,
+    ) = analysis(
+        id,
+        (beats * 2_000L).coerceAtLeast(60_000L),
+        bpm = 30f,
+        firstBeatMs = 0,
+        audibleStartMs = 0,
+        mixIn = emptyList(),
+        phrases = listOf(0),
+    ).let { a -> a.copy(beats = BeatGrid(0, 2_000f, List(beats) { 0 })) }
+
+    @Test
+    fun anIncomingGridWithExactlyEightDownbeatsDoesNotCrash() {
+        for (beats in listOf(25, 28, 29, 30, 31, 32, 33, 36, 40)) {
+            val inc = slowTrack("b", beats)
+            assertEquals(((beats + 3) / 4), inc.downbeatTimesMs().size, "downbeats for $beats beats")
+            val dur = 60_000L.coerceAtLeast(beats * 2_000L)
+            val p = plan(track("a", a4min), track("b", dur), analysis("a", a4min), inc)
+            assertEquals("smart-duration", p.reason, "beats $beats")
+            assertTrue(p.incomingCueMs in 0L..(dur / 4), "beats $beats cue ${p.incomingCueMs}")
+        }
+    }
+
+    @Test
+    fun aShortIncomingGridPicksTheLastDownbeatWhenThereAreFewerThanNine() {
+        val inc = slowTrack("b", 29)
+        assertEquals(8, inc.downbeatTimesMs().size)
+        // Make the 25% limit loose enough that the last downbeat (index 7, 56 s) is reachable.
+        val dur = 240_000L
+        val wide = inc.copy(durationMs = dur, contentEndMs = dur.toInt())
+        val p = plan(track("a", a4min), track("b", dur), analysis("a", a4min), wide)
+        // The last downbeat (index 7) is the target; the track starts one fade earlier so that point lands on the fade.
+        assertEquals(wide.downbeatTimesMs()[7].toLong() - p.fadeDurationMs, p.incomingCueMs, "min(8, size - 1) picks the last downbeat")
+    }
+
+    @Test
+    fun planNeverThrowsAndAnswersWithATimedFadeWhenSomethingGoesWrong() {
+        // An analyser metre source that blows up reaches the beat-only branch: the plan must still come back.
+        val p =
+            AutomixPlanner.planWith(
+                track("a", a4min),
+                track("b", a4min),
+                house("a", a4min),
+                house("b", a4min),
+                0L,
+                PlannerSettings(),
+                PlannerQueueState(),
+            ) { error("metre source failed") }
+        assertEquals("automix-fallback-unexpected-error", p.reason)
+        assertEquals(a4min, p.transitionEndMs)
+        assertEquals(PlanStyle.TIMED, p.style)
+        assertTrue(p.fadeDurationMs in 2_000L..6_000L)
+        assertEquals("b", p.nextTrackId)
+        // Hostile inputs do not throw either.
+        val hostile =
+            listOf(
+                Long.MIN_VALUE,
+                -1L,
+                Long.MAX_VALUE,
+            )
+        for (position in hostile) {
+            val q = plan(track("a", a4min), track("b", 1), analysis("a", a4min), analysis("b", a4min), position)
+            assertTrue(q.transitionStartMs <= q.transitionEndMs)
+        }
+        val emptyGrid = analysis("a", a4min).copy(beats = BeatGrid(0, 0f, emptyList()), bpm = 0f)
+        assertTrue(plan(track("a", a4min), track("b", a4min), emptyGrid, emptyGrid).transitionStartMs >= 0L)
+    }
+
+    @Test
+    fun noNextTrackBlocksThePlanAndEveryPlanNamesTheTrackItLeadsInto() {
+        val none = plan(track("a", a4min), null, analysis("a", a4min), null)
+        assertTrue(none.blocked)
+        assertEquals("no-next-track", none.reason)
+        assertEquals("", none.nextTrackId)
+        assertNull(none.toPlannedMixWindow())
+        assertEquals("b", plan(track("a", a4min), track("b", a4min), analysis("a", a4min), analysis("b", a4min)).nextTrackId)
+        assertEquals("b", plan(track("a", a4min), track("b", a4min), null, null).nextTrackId)
+        val album = PlannerQueueState(sameAlbumGapless = true)
+        assertEquals("b", plan(track("a", a4min), track("b", a4min), null, null, queue = album).nextTrackId)
+        assertEquals("b", plan(track("a", 0), track("b", a4min), null, null).nextTrackId)
+    }
+
+    @Test
+    fun phaseAMixesAndFallbacksUsePlainEqualPowerAndAdvancedUsesTheFilterShapes() {
+        val cur = analysis("a", a4min)
+        val next = analysis("b", a4min)
+        val basic = plan(track("a", a4min), track("b", a4min), cur, next)
+        assertEquals(GainCurve.EQUAL_POWER, basic.gainCurve)
+        assertEquals(GainCurve.EQUAL_POWER, plan(track("a", a4min), track("b", a4min), null, null).gainCurve)
+        assertEquals(GainCurve.EQUAL_POWER, plan(track("a", 30_000), track("b", a4min), null, null).gainCurve)
+        val advanced = PlannerSettings(advanced = true)
+        assertEquals(GainCurve.FILTER, plan(track("a", a4min), track("b", a4min), cur, next, settings = advanced).gainCurve)
+        val flat = plan(track("a", a4min), track("b", a4min), house("a", a4min), house("b", a4min), settings = advanced)
+        assertEquals(GainCurve.FILTER, flat.gainCurve)
+        // Timed fades never use the shapes, advanced or not.
+        assertEquals(GainCurve.EQUAL_POWER, plan(track("a", a4min), track("b", a4min), null, null, settings = advanced).gainCurve)
+        // With equal power the pair stays at unit power, so the headroom trim never steps in.
+        val c = basic.gainCurve
+        for (i in 0..20) {
+            val q = i / 20f
+            val sum = c.incoming(q) * c.incoming(q) + c.outgoing(q) * c.outgoing(q)
+            assertEquals(1f, sum, 1e-5f)
+        }
+    }
+
+    @Test
+    fun withoutPairTraitsAnAnalysedFadeIsHeldTo8SecondsUnlessAdvanced() {
+        val cur = analysis("a", a4min, bpm = 87f)
+        val next = analysis("b", a4min, bpm = 120f)
+        val basic = plan(track("a", a4min), track("b", a4min), cur, next)
+        println("automix-metric: 87 -> 120 BPM, no traits -> fade ${basic.fadeDurationMs}")
+        assertEquals("smart-duration", basic.reason)
+        assertEquals(8_000L, basic.fadeDurationMs)
+        val advanced = plan(track("a", a4min), track("b", a4min), cur, next, settings = PlannerSettings(advanced = true))
+        println("automix-metric: 87 -> 120 BPM, advanced -> fade ${advanced.fadeDurationMs}")
+        assertTrue(advanced.fadeDurationMs in 8_001L..12_000L, "advanced fade ${advanced.fadeDurationMs}")
+        // The same cap holds on the beat-only tier.
+        val flat = plan(track("a", a4min), track("b", a4min), house("a", a4min, bpm = 87f), house("b", a4min, bpm = 120f))
+        assertEquals("automix-planned-beat-only", flat.reason)
+        assertTrue(flat.fadeDurationMs <= 8_000L, "beat-only fade ${flat.fadeDurationMs}")
+    }
+
+    @Test
+    fun theFourSecondFloorGivesWayOnlyWhenTheIncomingTrackIsTooShortToCarryIt() {
+        // 174 BPM into a 10 s track: 8 beats would be 2.8 s; the floor is 4 s (half of 10 s is 5 s), so it is reached.
+        for (incoming in listOf(10_000L, 12_000L, 30_000L)) {
+            val bars = plan(track("a", a4min), track("b", incoming), analysis("a", a4min, bpm = 174f), analysis("b", incoming, bpm = 174f))
+            assertTrue(bars.fadeDurationMs >= 4_000L, "bars: incoming $incoming fade ${bars.fadeDurationMs}")
+            val flat = plan(track("a", a4min), track("b", incoming), house("a", a4min, bpm = 174f), house("b", incoming, bpm = 174f))
+            assertEquals("automix-planned-beat-only", flat.reason)
+            assertTrue(flat.fadeDurationMs >= 4_000L, "beat-only: incoming $incoming fade ${flat.fadeDurationMs}")
+        }
+        // A 6 s incoming track cannot carry 4 s: the floor is half of it.
+        for (a in listOf(analysis("a", a4min), house("a", a4min))) {
+            val incomingAnalysis = if (a.downbeatConfidence > 0.5f) analysis("b", 6_000) else house("b", 6_000)
+            val p = plan(track("a", a4min), track("b", 6_000), a, incomingAnalysis)
+            assertTrue(p.fadeDurationMs in 1_000L..3_500L, "${p.reason}: fade ${p.fadeDurationMs}")
+            assertTrue(p.fadeDurationMs < 6_000L)
+        }
+    }
+
+    @Test
+    fun theRescueFadeKeepsTheCueInsideAQuarterOfAVeryShortIncomingTrack() {
+        val short = house("a", a4min).copy(beats = BeatGrid(230, 500f, List(100) { 0 }))
+        val p = plan(track("a", a4min), track("b", 1_500), short, house("b", 1_500))
+        println("automix-metric: rescue with a 1.5 s incoming -> ${p.reason}, cue ${p.incomingCueMs}, fade ${p.fadeDurationMs}")
+        assertTrue(p.incomingCueMs <= 375L, "cue ${p.incomingCueMs}")
+        assertTrue(p.fadeDurationMs <= 750L + 1L, "fade ${p.fadeDurationMs}")
+        val rescue = plan(track("a", a4min), track("b", 200_000), short, house("b", 200_000))
+        assertEquals("automix-fallback-invalid-window", rescue.reason)
+        assertEquals(450L, rescue.incomingCueMs)
+    }
+
+    @Test
+    fun theBeatOnlyLengthFollowsTheReportedMetre() {
+        val beat = 500.0
+
+        fun beatsOf(perBar: Int?): Int {
+            val p = planWithMetre(track("a", a4min), track("b", a4min), house("a", a4min), house("b", a4min), perBar)
+            assertEquals("automix-planned-beat-only", p.reason)
+            return (p.fadeDurationMs / beat).toInt()
+        }
+        assertEquals(8, beatsOf(null), "no metre reported: 8 or 16 beats")
+        assertEquals(8, beatsOf(4), "four beats to the bar is the same as unknown")
+        val threeFour = beatsOf(3)
+        assertEquals(0, threeFour % 3, "3/4: whole bars, not 8 beats ($threeFour)")
+        assertTrue(threeFour in listOf(6, 12), "3/4 uses 2 or 4 bars: $threeFour")
+        val sixEight = beatsOf(6)
+        assertEquals(0, sixEight % 6, "6/8: whole bars ($sixEight)")
+        assertEquals(8, beatsOf(1), "a nonsense metre is ignored")
+        assertEquals(8, beatsOf(40), "a nonsense metre is ignored")
+    }
+
+    @Test
+    fun aThreeFourGridKeepsWholeBarsAcrossTemposAndStillStartsAndEndsOnBeats() {
+        for (bpm in listOf(70f, 87f, 100f, 120f, 140f, 174f)) {
+            for (perBar in listOf(3, 6)) {
+                val cur = house("a", a4min, bpm = bpm)
+                val next = house("b", a4min, bpm = bpm)
+                val p = planWithMetre(track("a", a4min), track("b", a4min), cur, next, perBar)
+                val beat = 60_000.0 / bpm
+                val count = round(p.fadeDurationMs / beat).toInt()
+                val label = "$bpm BPM, $perBar per bar: ${p.fadeDurationMs} ms = $count beats"
+                assertEquals("automix-planned-beat-only", p.reason, label)
+                assertEquals(0, count % perBar, label)
+                assertTrue(p.fadeDurationMs in 4_000L..8_000L, label)
+                assertTrue(p.transitionStartMs in cur.beatTimesMs().map { it.toLong() }.toSet(), label)
+                assertTrue(p.transitionEndMs in cur.beatTimesMs().map { it.toLong() }.toSet(), label)
+            }
+        }
+    }
+
+    @Test
+    fun theBeatOnlyCueIsAlwaysOnTheGridAndInsideTheQuarterLimit() {
+        // A quarter of 241 s is 60 250 ms and beats are at 230 + 500 k: drops all around the limit must come out on a beat.
+        val dur = 241_000L
+        for (drop in 50_000..60_250 step 137) {
+            val late = listOf(MixCandidate(drop, 0.9f, MixCandidateType.MAIN_DROP))
+            val next = house("b", dur, mixIn = late)
+            val p = plan(track("a", a4min), track("b", dur), house("a", a4min), next)
+            val beats = next.beatTimesMs().map { it.toLong() }.toSet()
+            assertTrue(p.incomingCueMs <= dur / 4, "drop $drop: cue ${p.incomingCueMs}")
+            assertTrue(p.incomingCueMs in beats, "drop $drop: cue ${p.incomingCueMs} is on a beat")
+        }
+    }
+
+    /** Independent outgoing and incoming lengths, content ends and positions, for the three kinds of plan. */
+    @Test
+    fun everyPlanKeepsItsInvariantsAcrossLengthsContentEndsAndPositions() {
+        val outgoing = listOf(4_000L, 44_000L, 60_000L, 240_000L)
+        val incoming = listOf(2_000L, 6_000L, 10_000L, 30_000L, 240_000L)
+        var plans = 0
+        for (out in outgoing) {
+            for (inc in incoming) {
+                for (endKind in 0..2) {
+                    val contentEnd =
+                        when (endKind) {
+                            0 -> out
+                            1 -> out - 2_000L
+                            else -> out * 6 / 10
+                        }.toInt()
+                    val kinds =
+                        listOf(
+                            "bars" to (analysis("a", out, contentEndMs = contentEnd) to analysis("b", inc)),
+                            "beats" to (house("a", out, contentEndMs = contentEnd) to house("b", inc)),
+                            "none" to (null to null),
+                        )
+                    for ((kind, pair) in kinds) {
+                        val base = plan(track("a", out), track("b", inc), pair.first, pair.second, 0L)
+                        val positions =
+                            listOf(
+                                -5L,
+                                0L,
+                                base.transitionStartMs - 1,
+                                base.transitionStartMs,
+                                (base.transitionStartMs + base.transitionEndMs) / 2,
+                                base.transitionEndMs - 1,
+                                base.transitionEndMs,
+                                base.transitionEndMs + 1,
+                                out,
+                                out * 2,
+                                Long.MAX_VALUE,
+                            )
+                        for (position in positions) {
+                            val p = plan(track("a", out), track("b", inc), pair.first, pair.second, position)
+                            val window = "${p.transitionStartMs}..${p.transitionEndMs}"
+                            val label = "$kind out $out in $inc end $contentEnd pos $position -> ${p.reason} $window"
+                            plans++
+                            assertFalse(p.blocked, label)
+                            assertTrue(p.transitionStartMs in 0L..p.transitionEndMs, label)
+                            assertTrue(p.transitionEndMs <= out, label)
+                            assertEquals(p.transitionEndMs - p.transitionStartMs, p.fadeDurationMs, label)
+                            assertTrue(p.incomingCueMs in 0L..(inc / 4), "$label cue ${p.incomingCueMs}")
+                            assertTrue(p.fadeDurationMs <= out && p.fadeDurationMs <= inc, "$label fade ${p.fadeDurationMs}")
+                            assertEquals("b", p.nextTrackId, label)
+                            // shouldStart is exactly "inside the window", apart from the start-of-track guard.
+                            val inside = position >= p.transitionStartMs && position < p.transitionEndMs
+                            if (p.shouldStart) assertTrue(inside, "$label: started outside the window")
+                            if (position >= p.transitionEndMs) assertFalse(p.shouldStart, "$label: started past the window")
+                            if (inside && position > 1_000L) assertTrue(p.shouldStart, "$label: inside the window but not started")
+                            if (p.reason == "smart-duration" || p.reason == "automix-planned-beat-only") {
+                                assertTrue(p.fadeDurationMs <= 8_000L, "$label fade ${p.fadeDurationMs}")
+                                assertTrue(p.fadeDurationMs >= minOf(4_000L, inc / 2), "$label fade ${p.fadeDurationMs}")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        println("automix-metric: matrix sweep checked $plans plans")
+        assertTrue(plans > 1_000)
     }
 }
