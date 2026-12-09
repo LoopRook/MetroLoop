@@ -285,6 +285,7 @@ class Settings(
 
     private fun migrateInitialSettings() {
         migrateLegacySettings(settings)
+        migrateMetroLoopStyle() // MetroLoop: Auto style options become explicit values
         migrateAnimatedArtworkCacheSettings(settings)
         if (!settings.getBoolean(WrappedCardV141ResetKey, false) &&
             ReleaseVersion.parse(BuildConfig.APP_VERSION)?.let { it >= ReleaseVersion(14, 1, 0, emptyList()) } == true
@@ -309,6 +310,13 @@ class Settings(
             "deviceConnectRequireApproval",
             "deviceConnectLastUsedDeviceId",
         )
+    }
+
+    // MetroLoop: Auto followed the master switch; write what it resolved to, so owners with the master on see no change.
+    private fun migrateMetroLoopStyle() {
+        val master = runCatching { settings.getBoolean(MetroLoopObsidianMasterKey, false) }.getOrDefault(false)
+        val stored = METROLOOP_STYLE_KEYS.associateWith { key -> runCatching { settings.getIntOrNull(key) }.getOrNull() }
+        migratedMetroLoopStyleValues(master, stored).forEach { (key, ordinal) -> settings.putInt(key, ordinal) }
     }
 
     fun migrateLegacyV13AccountSettings() {
@@ -1052,16 +1060,17 @@ class Settings(
     var savedWidth by preference(1080)
     var savedHeight by preference(720)
 
-    // MetroLoop: Obsidian style (master off by default; AUTO follows the master)
+    // MetroLoop: style options, always explicit (the defaults are the Metrolist preset). The master key is kept only so old
+    // data can be migrated and old backups validate; nothing else reads it. Auto values are converted in migrateMetroLoopStyle().
     var metroLoopObsidianMaster by preference(MetroLoopObsidianMasterKey, false)
-    var metroLoopPlayerLayout by preference(MetroLoopPlayerLayoutKey, ObsidianPlayerLayout.AUTO)
-    var metroLoopSongTransition by preference(MetroLoopSongTransitionKey, SongTransitionStyle.AUTO)
-    var metroLoopProgressBar by preference(MetroLoopProgressBarKey, ProgressBarStyle.AUTO)
-    var metroLoopPlayerMorph by preference(MetroLoopPlayerMorphKey, ObsidianToggle.AUTO)
-    var metroLoopPressSquish by preference(MetroLoopPressSquishKey, ObsidianToggle.AUTO)
-    var metroLoopTextBlurIn by preference(MetroLoopTextBlurInKey, ObsidianToggle.AUTO)
-    var metroLoopLiveBackground by preference(MetroLoopLiveBackgroundKey, ObsidianToggle.AUTO)
-    var metroLoopImmersiveArtwork by preference(MetroLoopImmersiveArtworkKey, ObsidianToggle.AUTO)
+    var metroLoopPlayerLayout by preference(MetroLoopPlayerLayoutKey, ObsidianPlayerLayout.METROLIST)
+    var metroLoopSongTransition by preference(MetroLoopSongTransitionKey, SongTransitionStyle.METROLIST)
+    var metroLoopProgressBar by preference(MetroLoopProgressBarKey, ProgressBarStyle.METROLIST)
+    var metroLoopPlayerMorph by preference(MetroLoopPlayerMorphKey, ObsidianToggle.OFF)
+    var metroLoopPressSquish by preference(MetroLoopPressSquishKey, ObsidianToggle.OFF)
+    var metroLoopTextBlurIn by preference(MetroLoopTextBlurInKey, ObsidianToggle.OFF)
+    var metroLoopLiveBackground by preference(MetroLoopLiveBackgroundKey, ObsidianToggle.OFF)
+    var metroLoopImmersiveArtwork by preference(MetroLoopImmersiveArtworkKey, ObsidianToggle.OFF)
 
     // MetroLoop: Automix (track analysis for smart transitions), off by default
     var metroLoopAutomix by preference(MetroLoopAutomixKey, false)
@@ -1229,20 +1238,21 @@ class Settings(
         validatePortableSettings(backup)
         val normalized =
             backup.copy(entries = backup.entries.map { it.copy(value = normalizeLegacyStringSetting(it.key, it.value)) })
-        importSettings(normalized, backupExcludedKeys, backupCredentialKeys + ArtistNameAliasesJsonKey)
+        importSettings(normalized, backupExcludedKeys, backupCredentialKeys + ArtistNameAliasesJsonKey, fullRestore = false)
     }
 
     fun restoreBackupSettingsSnapshot(snapshot: PortableSettings) {
         validatePortableSettings(snapshot)
         val snapshotKeys = snapshot.entries.mapTo(mutableSetOf(), PortableSetting::key)
         val removedKeys = settings.keys.filterTo(mutableSetOf()) { it in settingTypes && it !in backupExcludedKeys && it !in snapshotKeys }
-        importSettings(snapshot, backupExcludedKeys, removedKeys)
+        importSettings(snapshot, backupExcludedKeys, removedKeys, fullRestore = true)
     }
 
     private fun importSettings(
         backup: PortableSettings,
         excludedKeys: Set<String>,
         removedKeys: Set<String>,
+        fullRestore: Boolean,
     ) {
         val entries =
             backup.entries
@@ -1283,9 +1293,26 @@ class Settings(
         if (backup.entries.any { it.key == "pureBlack" && it.value == "true" }) {
             entries["themeMode"] = PortableSetting("themeMode", SettingType.INT, ThemeMode.PURE_BLACK.ordinal.toString())
         }
+        migrateMetroLoopStyleEntries(entries, fullRestore) // MetroLoop: an older backup may carry Auto values or none
         settings.applyBatch(entries.values.toList(), removedKeys)
         flush()
         preferenceRefreshers.values.forEach { it() }
+    }
+
+    // MetroLoop: only a backup that has the old master key, or an Auto value, can predate the explicit options. A full restore
+    // replaces everything, so a key the backup lacks was Auto. A merge keeps the device's explicit values for keys the backup
+    // does not mention, and only converts Auto values the backup does carry.
+    private fun migrateMetroLoopStyleEntries(
+        entries: MutableMap<String, PortableSetting>,
+        fullRestore: Boolean,
+    ) {
+        val importedMaster = entries[MetroLoopObsidianMasterKey]?.value?.toBooleanStrictOrNull()
+        val stored = METROLOOP_STYLE_KEYS.associateWith { entries[it]?.value?.toIntOrNull() }
+        if (importedMaster == null && stored.values.none { it == LEGACY_AUTO_ORDINAL }) return
+        val master = importedMaster ?: runCatching { settings.getBoolean(MetroLoopObsidianMasterKey, false) }.getOrDefault(false)
+        migratedMetroLoopStyleValues(master, stored, missingIsAuto = fullRestore).forEach { (key, ordinal) ->
+            entries[key] = PortableSetting(key, SettingType.INT, ordinal.toString())
+        }
     }
 
     internal fun applyStringBatch(values: Map<String, String>) {

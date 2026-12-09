@@ -22,6 +22,7 @@ import com.metrolist.shared.settings.AnimatedCoverResolution
 import com.metrolist.shared.settings.AppLayout
 import com.metrolist.shared.settings.DensityScale
 import com.metrolist.shared.settings.LibraryGridColumnsRange
+import com.metrolist.shared.settings.MetroLoopOverriddenRow
 import com.metrolist.shared.settings.MiniPlayerType
 import com.metrolist.shared.settings.MusicVideoQuality
 import com.metrolist.shared.settings.PlayerBackgroundStyle
@@ -360,7 +361,7 @@ internal fun SettingsUiRegistryBuilder.registerAppearanceSettings(host: SharedSe
             }
         }
         if (host.platform != SettingsPlatform.DESKTOP) {
-            obsidianStyleGroup(settings) // MetroLoop: Obsidian style options
+            obsidianStyleGroup(settings, host) // MetroLoop: style options
             group("playerAppearance", stringResource(Res.string.appearance_player)) {
                 if (SettingsPageId.PLAYER_STYLE in host.availablePages) {
                     navigation(
@@ -683,22 +684,38 @@ internal fun SettingsUiRegistryBuilder.registerAppearanceSettings(host: SharedSe
                 ) { settings.showPlayerVideoButton = it }
 
                 if (host.platform != SettingsPlatform.DESKTOP) {
+                    val lock =
+                        metroLoopRowLock(
+                            settings,
+                            host,
+                            MetroLoopOverriddenRow.PLAYER_THUMBNAIL_STYLE,
+                            stringResource(Res.string.settings_thumbnail_shape_summary),
+                        ) // MetroLoop:
                     choice(
                         id = "playerThumbnailStyle",
                         title = stringResource(Res.string.player_thumbnail_style),
                         valueLabel = thumbnailChoices.first { it.id == selectedThumbnailStyle.name }.label,
                         choices = thumbnailChoices,
                         selectedChoiceId = selectedThumbnailStyle.name,
-                        description = stringResource(Res.string.settings_thumbnail_shape_summary),
+                        description = lock.description, // MetroLoop:
+                        enabled = lock.enabled, // MetroLoop:
                     ) { selected ->
                         val style = PlayerThumbnailStyle.valueOf(selected)
                         settings.playerThumbnailStyle = style
                     }
                 }
+                val typeLock =
+                    metroLoopRowLock(
+                        settings,
+                        host,
+                        MetroLoopOverriddenRow.PLAYER_TYPE,
+                        stringResource(Res.string.settings_player_layout_summary),
+                    ) // MetroLoop:
                 choice(
                     id = "playerType",
                     title = stringResource(Res.string.player_type),
-                    description = stringResource(Res.string.settings_player_layout_summary),
+                    description = typeLock.description, // MetroLoop:
+                    enabled = typeLock.enabled, // MetroLoop:
                     valueLabel =
                         playerTypeChoices.firstOrNull { it.id == selectedPlayerType.name }?.label ?: playerTypeChoices.first().label,
                     choices = playerTypeChoices,
@@ -710,26 +727,44 @@ internal fun SettingsUiRegistryBuilder.registerAppearanceSettings(host: SharedSe
                 }
                 // The desktop player has its own layout.
                 if (host.platform != SettingsPlatform.DESKTOP) {
+                    val lock =
+                        metroLoopRowLock(
+                            settings,
+                            host,
+                            MetroLoopOverriddenRow.PLAYER_ACTIONS_AT_BOTTOM,
+                            stringResource(Res.string.player_actions_at_bottom_description),
+                        ) // MetroLoop:
                     switch(
                         id = "playerActionsAtBottom",
                         title = stringResource(Res.string.player_actions_at_bottom),
-                        description = stringResource(Res.string.player_actions_at_bottom_description),
+                        description = lock.description, // MetroLoop:
                         checked = settings.playerActionsAtBottom,
-                        enabled = selectedPlayerType != PlayerType.CLASSIC,
+                        enabled = selectedPlayerType != PlayerType.CLASSIC && lock.enabled, // MetroLoop:
                     ) { settings.playerActionsAtBottom = it }
                 }
                 if (host.platform != SettingsPlatform.DESKTOP) {
+                    val lock =
+                        metroLoopRowLock(
+                            settings,
+                            host,
+                            MetroLoopOverriddenRow.IMMERSIVE_PLAYER,
+                            stringResource(Res.string.immersive_player_description),
+                        ) // MetroLoop:
                     switch(
                         id = "immersivePlayer",
                         title = stringResource(Res.string.immersive_player),
-                        description = stringResource(Res.string.immersive_player_description),
+                        description = lock.description, // MetroLoop:
                         checked = settings.immersivePlayer,
+                        enabled = lock.enabled, // MetroLoop:
                     ) { settings.immersivePlayer = it }
                 }
+                val roundedLock = metroLoopRowLock(settings, host, MetroLoopOverriddenRow.ROUNDED_PLAY_BUTTON) // MetroLoop:
                 switch(
                     id = "roundedPlayButton",
                     title = stringResource(Res.string.use_rounded_rect_play_button),
+                    description = roundedLock.description, // MetroLoop:
                     checked = settings.useRoundedRectPlayButton,
+                    enabled = roundedLock.enabled, // MetroLoop:
                 ) { settings.useRoundedRectPlayButton = it }
                 switch(
                     id = "monochromePlayerControls",
@@ -753,18 +788,25 @@ internal fun SettingsUiRegistryBuilder.registerAppearanceSettings(host: SharedSe
                 }
             }
             group("background", stringResource(Res.string.background)) {
+                val lock = metroLoopRowLock(settings, host, MetroLoopOverriddenRow.PLAYER_BACKGROUND_STYLE) // MetroLoop:
                 choice(
                     id = "playerBackground",
                     title = stringResource(Res.string.player_background_style),
+                    description = lock.description, // MetroLoop:
+                    enabled = lock.enabled, // MetroLoop:
                     valueLabel = playerBackgroundChoices.first { it.id == selectedBackground.name }.label,
                     choices = playerBackgroundChoices,
                     selectedChoiceId = selectedBackground.name,
                 ) { settings.playerBackgroundStyle = PlayerBackgroundStyle.valueOf(it) }
             }
             group("progress", stringResource(Res.string.progress_bar)) {
+                val sliderLock = metroLoopRowLock(settings, host, MetroLoopOverriddenRow.SLIDER_STYLE) // MetroLoop:
+                val thicknessLock = metroLoopRowLock(settings, host, MetroLoopOverriddenRow.SLIDER_THICKNESS) // MetroLoop:
                 choice(
                     id = "sliderStyle",
                     title = stringResource(Res.string.slider_style),
+                    description = sliderLock.description, // MetroLoop:
+                    enabled = sliderLock.enabled, // MetroLoop:
                     valueLabel = sliderChoices.first { it.id == selectedSliderStyle.name }.label,
                     choices = sliderChoices,
                     selectedChoiceId = selectedSliderStyle.name,
@@ -779,7 +821,8 @@ internal fun SettingsUiRegistryBuilder.registerAppearanceSettings(host: SharedSe
                 }
                 inlineSlider(
                     id = "sliderThickness",
-                    enabled = !selectedSliderStyle.isStock,
+                    enabled = !selectedSliderStyle.isStock && thicknessLock.enabled, // MetroLoop:
+                    description = thicknessLock.description, // MetroLoop:
                     title = stringResource(Res.string.slider_track_thickness),
                     valueLabel = settings.sliderTrackThicknessDp.roundToInt().toString(),
                     value = settings.sliderTrackThicknessDp.coerceIn(2f, 10f),
