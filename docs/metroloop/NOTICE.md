@@ -80,4 +80,28 @@ Obsidian's "analysis" is synthesised from a hash of the track id; there is no au
 | `S/playback/automix/AutomixPlanner.kt` (A6) | the planner branches, fade table, 25% cue limit, candidate weights and alignment tolerances recorded from Obsidian's `AutomixPlanner` and `TransitionPlannerKt` | Parameters and rule order read from the decompiled planner and re-implemented in new Kotlin. The helper names `incomingCuePoint`, `capIncomingSkip` and `alignedStart` are kept from the decompiled planner for traceability; the bodies are new and no Obsidian source is copied. Where the decompilation was unclear, or the rule needs vocal or tempo-matching data, the rule is simplified or omitted (see `reports/automix-a6.md`). |
 | `S/playback/automix/PlannerConstants.kt`, `AutomixPlan.kt` (A6) | the constants and plan fields recorded from Obsidian, including its 0.8 / 1.6 FILTER gain exponents | Numbers and field names only. The plain sin/cos equal-power pair is textbook; the 0.8 / 1.6 exponents are Obsidian's parameters (its advanced mode) and are attributed to it. No source copied. |
 
-No Haze, Kawarp, Spicy Lyrics, compose-cupertino or SF Pro code or assets are bundled. Blur goes through Compose and Metrolist's `BlurCompat`, icons come from Material Symbols, and fonts follow the app setting.
+## Lyric styles (core and fonts)
+
+The lyric styles (Fluid, Kinetic and Timeline) are modelled on the Obsidian Music v3.5.1 styles of the same look. Only the shared core is here so far; each style adds its own rows. `S/ui/metroloop/lyrics/core/` is `shared/src/commonMain/kotlin/com/metrolist/shared/ui/metroloop/lyrics/core/` (`.jvm.kt` is in `jvmSharedMain`, `.ios.kt` in `iosMain`).
+
+Where Obsidian fakes a behaviour, MetroLoop does not copy it: Obsidian invents per-word timings for plain-LRC lines and wipes them as if sung, and MetroLoop keeps a line-synced line line-synced. Nothing from Spicy Lyrics (AGPL-3.0) is used.
+
+| Component | Modelled on | What was reused |
+|---|---|---|
+| `S/ui/metroloop/lyrics/core/LyricsRenderModel.kt`, `LyricsRowBuilder.kt` | the lyric row list and gap rows of Obsidian's styles | The 4000 ms gap threshold, the line-only duration guess (320 ms per word plus 40 ms per character, 1500 to 4500 ms), duet lanes and backing vocals as behaviours. One shared builder replaces Obsidian's per-style gap thresholds. Re-implemented; no source copied. |
+| `S/ui/metroloop/lyrics/core/EstimatedWordTiming.kt` | Obsidian's Kinetic and Timeline word splitters | The weights (visual width; acoustic: vowel groups times 3, plus length 1 to 16, plus 4), the 90 ms floor and the 120 ms per word budget. Re-implemented; no source copied. |
+| `S/ui/metroloop/lyrics/core/ScriptProfile.kt`, `UnspacedSegmenter.kt` (+ `.jvm.kt`, `.ios.kt`) | Obsidian's script classes and `BreakIterator` use | The Unicode ranges and the width weights (1.85, 1.32, 1), as numbers; the system word-break service on Android and desktop. Re-implemented; no source copied. |
+| `S/ui/metroloop/lyrics/core/LineFalloff.kt`, `LyricsMotionTokens.kt` | the alpha, blur and scale falloff and the motion curves of the Apple-style and Kinetic lyric views | Tables and cubic-bezier numbers (which are plain numbers) and durations. Re-implemented; no source copied. |
+| `S/ui/metroloop/lyrics/core/LyricsTypeface.kt` | Obsidian's SF Pro Display typeface | Not reused. SF Pro cannot be embedded under Apple's font licence, so the file loads Inter. |
+
+### Inter (typeface)
+
+| Item | Detail |
+|---|---|
+| Font | Inter 4.1 (Inter Project Authors, https://github.com/rsms/inter), release `Inter-4.1.zip`, static `extras/ttf` Regular, Medium, SemiBold, Bold, ExtraBold and Black |
+| Licence | SIL Open Font License 1.1, copyright (c) 2016 The Inter Project Authors. The licence has no Reserved Font Name. The text is in `shared/src/commonMain/composeResources/files/licenses/inter/OFL.txt` |
+| Files | `shared/src/commonMain/composeResources/font/inter_regular.ttf`, `inter_medium.ttf`, `inter_semibold.ttf`, `inter_bold.ttf`, `inter_extrabold.ttf`, `inter_black.ttf` |
+| Changes | Cut down to Latin (Basic Latin, Latin-1, Latin Extended-A, some Vietnamese, general punctuation, euro, trademark, arrows) with fontTools `pyftsubset`, hinting removed, layout features kern, liga, ccmp, locl, mark, mkmk and case kept, name records kept. The font names inside the files are unchanged. This is a modified version under OFL section 3, and it is not sold on its own |
+| Use | `rememberInterFontFamily()` and `rememberLyricsFontFamily()` in `LyricsTypeface.kt`, weights 400 to 900, in the Kinetic and Timeline styles. A line is set in Inter only when every letter is in the subset (`LyricsTypeRules.faceFor`). Any other line (CJK, Hangul, Indic, Thai, Arabic, Hebrew, and also Cyrillic or Greek) is set in the platform sans-serif at ExtraBold, or Bold for CJK and Hangul, so a line never mixes Inter with a fallback face |
+
+No Haze, Kawarp, Spicy Lyrics, compose-cupertino or SF Pro code or assets are bundled. Blur goes through Compose and Metrolist's `BlurCompat`, icons come from Material Symbols, and fonts follow the app setting, except in the lyric styles, which use the bundled Inter subset for Latin text.
