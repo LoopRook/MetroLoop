@@ -39,6 +39,12 @@ enum class AutomixOutcome {
     /** The audio cannot be analysed (format, too long). Retried rarely, then given up. */
     UNSUPPORTED,
 
+    /**
+     * The decode was empty or ended early, so the analysis is not complete and is never stored. The same file decodes
+     * the same way again, so the track is given up for this process at once instead of being retried.
+     */
+    INCOMPLETE,
+
     /** Decoding or analysis failed. Retried with a growing delay, then given up. */
     FAILED,
 
@@ -66,7 +72,8 @@ class AutomixChange<T>(
  *   and cancels a running job that is no longer wanted. A running download job is cancelled and queued again so the
  *   playback jobs get the quiet CPU.
  * - **Failures.** A failed or unsupported track is retried after a growing delay and given up after [MAX_ATTEMPTS]
- *   tries. A track that needed the network (metered, or no stream) waits and is released by [networkChanged].
+ *   tries; an incomplete decode is given up at once. A track that needed the network (metered, or no stream) waits
+ *   and is released by [networkChanged].
  * - **The switch.** Off drops everything. On queues the tracks last reported.
  *
  * Not thread safe: the caller serialises calls. [clock] is any monotonic millisecond clock.
@@ -208,6 +215,10 @@ class AnalysisSchedulePolicy<T>(
                 fail(job, UNSUPPORTED_BACKOFF_MS)
             }
 
+            AutomixOutcome.INCOMPLETE -> {
+                giveUp(job)
+            }
+
             AutomixOutcome.FAILED -> {
                 fail(job, FAILED_BACKOFF_MS)
             }
@@ -246,6 +257,12 @@ class AnalysisSchedulePolicy<T>(
             } else {
                 clock() + baseMs * (1L shl (record.failures - 1))
             }
+    }
+
+    private fun giveUp(job: AutomixJob<T>) {
+        val record = record(job.id)
+        record.failures = MAX_ATTEMPTS
+        record.retryAt = GAVE_UP
     }
 
     private fun record(id: String): Record {

@@ -301,8 +301,10 @@ class AutomixAnalysisScheduler(
                 resolver?.invoke(song)
             }
         if (resource == null) return if (job.kind == AutomixKind.DOWNLOAD) AutomixOutcome.FAILED else AutomixOutcome.NO_RESOURCE
-        return when (analyzeResource(song.id, resource, durationMs, job.kind.name)) {
-            is AnalysisOutcome.Done -> AutomixOutcome.DONE
+        return when (val outcome = analyzeResource(song.id, resource, durationMs, job.kind.name)) {
+            // A complete analysis that could not be written would be decoded again at every track change: count it as a failure.
+            is AnalysisOutcome.Done -> if (outcome.report.stored) AutomixOutcome.DONE else AutomixOutcome.FAILED
+            is AnalysisOutcome.Incomplete -> AutomixOutcome.INCOMPLETE
             AnalysisOutcome.Unsupported -> AutomixOutcome.UNSUPPORTED
             AnalysisOutcome.Metered -> AutomixOutcome.METERED
         }
@@ -357,10 +359,13 @@ class AutomixAnalysisScheduler(
             }
         val totalMs = SystemClock.elapsedRealtime() - startMs
         val a = result.analysis
-        if (useCache) store.put(a)
+        // The analyser says whether it saw the whole track; a short or empty decode is returned but the store refuses it.
+        val complete = a.complete && !a.isTruncated()
+        val stored = useCache && complete && store.put(a)
         Timber.tag(TAG).i(
             "analysed id=%s kind=%s src=%s fmt=%s rate=%dHz decodeMs=%d analyseMs=%d waitMs=%d setupMs=%d totalMs=%d cpuMs=%d " +
-                "audioSec=%d bpm=%.1f conf=%.2f downbeatConf=%.2f key=%s pipelined=%s prio=%d heapKb=%d->%d",
+                "audioSec=%d decodedSec=%d complete=%s stored=%s bpm=%.1f conf=%.2f downbeatConf=%.2f key=%s pipelined=%s prio=%d " +
+                "heapKb=%d->%d",
             trackId,
             label,
             input.kind,
@@ -373,6 +378,9 @@ class AutomixAnalysisScheduler(
             totalMs,
             result.cpuMs,
             result.audioMs / 1000,
+            a.decodedDurationMs / 1000,
+            complete,
+            stored,
             a.bpm,
             a.beatConfidence,
             a.downbeatConfidence,
@@ -382,7 +390,8 @@ class AutomixAnalysisScheduler(
             heapBefore,
             usedHeapKb(),
         )
-        return AnalysisOutcome.Done(result.report(totalMs))
+        val report = result.report(totalMs, complete, stored)
+        return if (complete) AnalysisOutcome.Done(report) else AnalysisOutcome.Incomplete(report)
     }
 
     private class Decoded(
@@ -396,7 +405,13 @@ class AutomixAnalysisScheduler(
         val audioMs: Long,
         val waitMs: Long,
     ) {
-        fun report(totalMs: Long) = AnalysisReport(analysis, mime, sampleRate, decodeMs, analyseMs, setupMs, totalMs, cpuMs)
+        fun report(
+            totalMs: Long,
+            complete: Boolean,
+            stored: Boolean,
+        ) = AnalysisReport(
+            analysis, mime, sampleRate, decodeMs, analyseMs, setupMs, totalMs, cpuMs, complete, analysis.decodedDurationMs, stored,
+        )
     }
 
     private suspend fun decodeAndAnalyze(
@@ -642,6 +657,11 @@ internal sealed interface AnalysisOutcome {
         val report: AnalysisReport,
     ) : AnalysisOutcome
 
+    /** The decode ended early or was empty: the analysis is usable for this play but is not stored, and is not retried. */
+    data class Incomplete(
+        val report: AnalysisReport,
+    ) : AnalysisOutcome
+
     data object Unsupported : AnalysisOutcome
 
     data object Metered : AnalysisOutcome
@@ -656,6 +676,12 @@ data class AnalysisReport(
     val setupMs: Long,
     val totalMs: Long,
     val cpuMs: Long,
+    /** False when the decode was empty or ended more than 5 s before the track did. */
+    val complete: Boolean,
+    /** Audio the analyser actually received, in milliseconds. */
+    val decodedDurationMs: Long,
+    /** Whether the analysis was written to the cache. */
+    val stored: Boolean,
 )
 
 /** A [MediaDataSource] over a content descriptor, read with positional channel reads so that closing it ends a blocked read. */

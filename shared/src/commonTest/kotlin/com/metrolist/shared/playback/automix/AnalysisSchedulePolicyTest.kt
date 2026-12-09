@@ -217,6 +217,30 @@ class AnalysisSchedulePolicyTest {
     }
 
     @Test
+    fun anIncompleteDecodeIsGivenUpAtOnceAndNeverQueuedAgain() {
+        queue(playing("a", "b"))
+        failOnce("a", AutomixOutcome.INCOMPLETE)
+        assertTrue(policy.gaveUp("a"))
+        assertEquals(0, policy.waitingCount)
+        now += 1000L * 60 * 60 * 24 * 365
+        assertFalse(policy.canOffer("a", AutomixKind.CURRENT))
+        assertNull(policy.offer(track("a"), AutomixKind.CURRENT, local = true))
+        // The next track is unaffected.
+        assertEquals("b", policy.take()?.id)
+    }
+
+    @Test
+    fun anIncompleteDecodeDoesNotBlockTheSameTrackAfterTheSwitchIsToggled() {
+        queue(playing("a"))
+        failOnce("a", AutomixOutcome.INCOMPLETE)
+        enabled = false
+        policy.enabledChanged()
+        enabled = true
+        queue(playing("a"))
+        assertEquals("a", policy.take()?.id)
+    }
+
+    @Test
     fun aSuccessForgetsEarlierFailures() {
         queue(playing("a"))
         failOnce("a", AutomixOutcome.FAILED)
