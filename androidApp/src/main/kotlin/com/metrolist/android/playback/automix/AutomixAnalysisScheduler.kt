@@ -371,7 +371,7 @@ class AutomixAnalysisScheduler(
         Timber.tag(TAG).d("opened id=%s src=%s fmt=%s rate=%dHz openMs=%d", trackId, input.kind, source.mime, source.sampleRate, openMs)
         val prefetch = if (pipelined) PrefetchingPcmSource(source, analysisPriority) else null
         try {
-            val pcm = GateSource(prefetch ?: source, source::sampleRate) { !respectSetting || isEnabled() }
+            val pcm = GateSource(prefetch ?: source, source.sampleRate) { !respectSetting || isEnabled() }
             val analysis = analyzer.analyze(trackId, pcm, durationMs)
             val wallNanos = System.nanoTime() - wallStart
             val decodeNanos = source.decodeNanos
