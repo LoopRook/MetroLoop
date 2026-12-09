@@ -181,8 +181,21 @@ object PlannerConstants {
     /** Below this the beat grid is noise (A1-4 report: noise 0.06-0.08, steady clicks 0.99). */
     const val MIN_BEAT_CONFIDENCE = 0.2f
 
-    /** The beat-only mix ends on the last beat at or before the content end, if that beat is within this many beats of it. */
+    /**
+     * The beat-only mix ends on the last beat at or before the content end, if that beat is within this many beats of it, or
+     * within [BEAT_ONLY_END_SNAP_MAX_MS], whichever is more. The B2 listening test: on real songs the beat grid often ends 1-6 s
+     * before the content end (a ring-out, a fade with no beat), and 7 of 20 changes were refused for that and fell back to a
+     * timed fade.
+     */
     const val BEAT_ONLY_END_SNAP_BEATS = 2
+    const val BEAT_ONLY_END_SNAP_MAX_MS = 8_000L
+
+    /** ...but never more than this many beats (a 200 BPM song would otherwise lose 26 beats), and only for a quiet tail. */
+    const val BEAT_ONLY_END_SNAP_MAX_BEATS = 16
+
+    /** The tail after the last beat is a ring-out when its mean energy is at most this share of the 16 s before it. */
+    const val RING_OUT_MAX_ENERGY_RATIO = 0.5
+    const val RING_OUT_BODY_MS = 16_000
 
     /** Below this the bar phase is a guess (A1-4 review M4: about 0.2; clean clicks 0.74-0.78, noise 0.11): beats may be trusted, bars are not. */
     const val MIN_DOWNBEAT_CONFIDENCE = 0.2f
@@ -231,4 +244,14 @@ object PlannerConstants {
 
     /** How far (in beats) an outro or intro boundary may fall inside the blend and still count as covering it. */
     const val LONG_BLEND_EDGE_BEATS = 2
+
+    /**
+     * A matched blend is at least this many beats (4 bars): a blend of 8 beats at 97 BPM is 4.9 s, too short to hear the match
+     * (B2 listening test). It is held to [MATCHED_MAX_MS], so a slow song gets fewer beats rather than a longer blend.
+     */
+    const val MATCHED_MIN_BEATS = 16
+
+    /** A long blend without a trusted downbeat has no bars to count: it is this many beats (32 = what 8 bars would be). */
+    const val LONG_BLEND_UNTRUSTED_BEATS = 32
+    const val MATCHED_MAX_MS = 12_000.0
 }
