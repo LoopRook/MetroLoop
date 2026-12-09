@@ -110,7 +110,14 @@ interface AndroidPlaybackPlayer {
 
     fun startNextPlayback(): Boolean
 
-    fun holdNextPlaybackAtStart()
+    /**
+     * Parks the preloaded next player, paused, at [positionMs] of its own timeline (0 by default) until [resumeNextPlayback].
+     * Automix holds the incoming track at its planned cue; asking again for the same position changes nothing.
+     */
+    fun holdNextPlaybackAtStart(positionMs: Long = 0L)
+
+    /** Lets go of a hold without playing: the next player returns to its start. A no-op when nothing is held. */
+    fun releaseNextPlaybackHold()
 
     fun resumeNextPlayback()
 

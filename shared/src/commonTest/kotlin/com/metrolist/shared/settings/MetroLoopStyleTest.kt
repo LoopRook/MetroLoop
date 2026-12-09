@@ -483,6 +483,85 @@ class MetroLoopStyleTest {
     }
 
     @Test
+    fun betweenSongsHasThreeChoicesInOrder() {
+        assertEquals(listOf(BetweenSongs.OFF, BetweenSongs.CROSSFADE, BetweenSongs.AUTOMIX), BetweenSongs.entries.toList())
+    }
+
+    @Test
+    fun betweenSongsOfReadsBothKeysWithAutomixWinning() {
+        assertEquals(BetweenSongs.OFF, betweenSongsOf(crossfadeEnabled = false, automixEnabled = false))
+        assertEquals(BetweenSongs.OFF, betweenSongsOf(crossfadeEnabled = false))
+        assertEquals(BetweenSongs.CROSSFADE, betweenSongsOf(crossfadeEnabled = true, automixEnabled = false))
+        assertEquals(BetweenSongs.AUTOMIX, betweenSongsOf(crossfadeEnabled = false, automixEnabled = true))
+        // Automix takes priority over crossfade when both keys are on.
+        assertEquals(BetweenSongs.AUTOMIX, betweenSongsOf(crossfadeEnabled = true, automixEnabled = true))
+    }
+
+    @Test
+    fun choosingAutomixTurnsTheAutomixGateOnAndKeepsCrossfadeAsTheFallbackForOtherPlatforms() {
+        val settings = Settings(MapSettings())
+        settings.metroLoopBetweenSongs = BetweenSongs.AUTOMIX
+        assertTrue(settings.metroLoopAutomix)
+        assertTrue(settings.crossfadeEnabled)
+        assertEquals(BetweenSongs.AUTOMIX, settings.metroLoopBetweenSongs)
+    }
+
+    @Test
+    fun theChoiceAndTheAutomixGateNeverDisagree() {
+        val settings = Settings(MapSettings())
+        for (choice in BetweenSongs.entries) {
+            settings.metroLoopBetweenSongs = choice
+            assertEquals(choice, settings.metroLoopBetweenSongs, "read back $choice")
+            assertEquals(choice == BetweenSongs.AUTOMIX, settings.metroLoopAutomix, "gate for $choice")
+            assertEquals(choice != BetweenSongs.OFF, settings.metroLoopMixesBetweenSongs, "mixing for $choice")
+        }
+    }
+
+    @Test
+    fun leavingAutomixTurnsTheGateOff() {
+        val settings = Settings(MapSettings())
+        settings.metroLoopBetweenSongs = BetweenSongs.AUTOMIX
+        settings.metroLoopBetweenSongs = BetweenSongs.CROSSFADE
+        assertFalse(settings.metroLoopAutomix)
+        assertTrue(settings.crossfadeEnabled)
+        settings.metroLoopBetweenSongs = BetweenSongs.AUTOMIX
+        settings.metroLoopBetweenSongs = BetweenSongs.OFF
+        assertFalse(settings.metroLoopAutomix)
+        assertFalse(settings.crossfadeEnabled)
+    }
+
+    @Test
+    fun theAutomixGateAloneIsTheAutomixChoice() {
+        // The debug hook and the scheduler read and write the gate directly; the choice follows.
+        val settings = Settings(MapSettings())
+        settings.metroLoopAutomix = true
+        assertEquals(BetweenSongs.AUTOMIX, settings.metroLoopBetweenSongs)
+        assertTrue(settings.metroLoopMixesBetweenSongs)
+        settings.metroLoopAutomix = false
+        assertEquals(BetweenSongs.OFF, settings.metroLoopBetweenSongs)
+        assertFalse(settings.metroLoopMixesBetweenSongs)
+    }
+
+    @Test
+    fun switchingMetrolistsCrossfadeToggleOffKeepsAutomixChosen() {
+        val settings = Settings(MapSettings())
+        settings.metroLoopBetweenSongs = BetweenSongs.AUTOMIX
+        settings.crossfadeEnabled = false
+        assertEquals(BetweenSongs.AUTOMIX, settings.metroLoopBetweenSongs)
+        assertTrue(settings.metroLoopMixesBetweenSongs)
+    }
+
+    @Test
+    fun withAutomixOffTheChoiceBehavesExactlyAsBefore() {
+        val settings = Settings(MapSettings())
+        assertFalse(settings.metroLoopMixesBetweenSongs)
+        settings.crossfadeEnabled = true
+        assertEquals(BetweenSongs.CROSSFADE, settings.metroLoopBetweenSongs)
+        assertTrue(settings.metroLoopMixesBetweenSongs)
+        assertFalse(settings.metroLoopAutomix)
+    }
+
+    @Test
     fun choosingAPresetLeavesBetweenSongsAlone() {
         val settings = Settings(MapSettings())
         settings.metroLoopBetweenSongs = BetweenSongs.CROSSFADE

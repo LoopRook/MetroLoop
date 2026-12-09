@@ -21,12 +21,32 @@ As of T17, `PlayerScreen.kt` has 52 tagged lines (it had 107); the other files b
 | 174 | Recomputes the window on every input of the crossfade decision, not only position ticks. |
 | 268 | `updatePlannedMixWindow` picks the span by the same rules that decide whether a crossfade happens. |
 
-### `androidApp/src/main/kotlin/com/metrolist/android/playback/MusicService.kt` (T12)
+A7 adds more hooks in this file (find them with `git grep -n "MetroLoop: Automix"`; no line numbers, they move):
+
+| Hook | Purpose |
+|---|---|
+| Constructor `analysisStore`, `analysisStored` | The analysis cache and the "analysis stored" signal Automix plans from. |
+| Position collector, first lines | With `metroLoopAutomix` on, `maybeStartAutomixMix` decides and the crossfade decision below it never runs. |
+| `updatePlannedMixWindow`, first branch | With Automix on, the window is the planner's; with it off the T12 code below runs untouched. |
+| `replanAutomix`, `applyAutomixHold`, `maybeStartAutomixMix` | Planning, parking the incoming track at its cue, and the start rule. |
+| `startAndroidCrossfade(mix)` | The optional `mix` replaces the fade window, the incoming cue and the gains; with `mix == null` it is the old crossfade. |
+| `startPreloadedNextAtEof`, `consumePreloadedNext` | Release an Automix hold so a track that ends without a mix starts the next one from its start. |
+
+### `androidApp/src/main/kotlin/com/metrolist/android/playback/ExoPlaybackPlayer.kt` (A7)
+
+| Hook | Purpose |
+|---|---|
+| `holdNextPlaybackAtStart(positionMs)`, `releaseNextPlaybackHold` | Parks the preloaded next player at a position (the cue) before it starts; nothing called the old no-argument version. |
+| `metroLoopMixesBetweenSongs` in the offload check, the preference snapshot and the next-track preload test | Automix counts as crossfade here: no audio offload, and the next track is preloaded as a second player. |
+| Progress poll `Triple(...)` | Fine position polling starts 20 s before the end when Automix is on. |
+
+### `androidApp/src/main/kotlin/com/metrolist/android/playback/MusicService.kt` (T12, A7)
 
 | Lines | Purpose |
 |---|---|
 | 131 | Import of `PlannedMixWindow`. |
 | 439 | `plannedMixWindow` exposed from the transition controller for the UI. |
+| `AndroidQueueTransitions(...)` call | A7 passes `analysisStore` and `analysisStored` from the analysis scheduler. |
 
 ### `androidApp/src/main/kotlin/com/metrolist/android/playback/PlayerConnection.kt` (T12)
 

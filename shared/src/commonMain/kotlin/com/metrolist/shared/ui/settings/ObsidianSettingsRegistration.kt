@@ -68,7 +68,6 @@ internal fun SettingsPageRegistryBuilder.obsidianStyleGroup(
             SettingsChoice(ProgressBarStyle.OBSIDIAN_SQUIGGLY.name, stringResource(Res.string.metroloop_option_obsidian_squiggly)),
             SettingsChoice(ProgressBarStyle.OBSIDIAN_LINEAR.name, stringResource(Res.string.metroloop_option_obsidian_linear)),
         )
-    // EXTENSION POINT (Automix): the label for a new BetweenSongs value goes in this `when`; see BetweenSongs in MetroLoopStyle.kt.
     val betweenSongsChoices =
         BetweenSongs.entries.map { mode ->
             SettingsChoice(
@@ -76,6 +75,7 @@ internal fun SettingsPageRegistryBuilder.obsidianStyleGroup(
                 when (mode) {
                     BetweenSongs.OFF -> stringResource(Res.string.metroloop_option_off)
                     BetweenSongs.CROSSFADE -> stringResource(Res.string.metroloop_option_crossfade)
+                    BetweenSongs.AUTOMIX -> stringResource(Res.string.metroloop_automix)
                 },
             )
         }
@@ -141,20 +141,7 @@ internal fun SettingsPageRegistryBuilder.obsidianStyleGroup(
             settings.metroLoopBetweenSongs = BetweenSongs.valueOf(it)
             host.onSettingChanged(SettingsChangeEffect.AUDIO, null) // same effect as Metrolist's own crossfade toggle
         }
-        automixRow(settings)
     }
-}
-
-// MetroLoop A5: the Automix switch, kept in its own function so it can be folded into the "Between songs" choice
-// (Off / Crossfade / Automix) once that mode exists. It only reads and writes `metroLoopAutomix`.
-@Composable
-internal fun SettingsGroupRegistryBuilder.automixRow(settings: Settings) {
-    switch(
-        id = "metroloopAutomix",
-        title = stringResource(Res.string.metroloop_automix),
-        description = stringResource(Res.string.metroloop_automix_desc),
-        checked = settings.metroLoopAutomix,
-    ) { settings.metroLoopAutomix = it }
 }
 
 @Composable

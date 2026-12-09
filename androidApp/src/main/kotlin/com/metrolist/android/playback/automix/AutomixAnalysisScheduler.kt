@@ -47,10 +47,14 @@ import kotlinx.coroutines.ExecutorCoroutineDispatcher
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -136,10 +140,21 @@ class AutomixAnalysisScheduler(
         resolver = resolve
     }
 
-    /** Drops [resolve] if it is still the attached resolver, so a destroyed service is not kept alive by this singleton. */
+    /**
+     * Drops [resolve] if it is still the attached resolver, so a destroyed service is not kept alive by this singleton, and
+     * stops the connectivity watcher with it (the next track change starts it again while Automix is on). A stale detach from
+     * an older service changes nothing.
+     */
     fun detachResolver(resolve: suspend (SongItem) -> PlaybackResource?) {
-        if (resolver === resolve) resolver = null
+        if (resolver !== resolve) return
+        resolver = null
+        connectivity.stop()
     }
+
+    private val storedAnalyses = MutableSharedFlow<String>(extraBufferCapacity = 16, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    /** Ids of tracks whose analysis was just stored, so the transition planner can replace a plan made without it. */
+    val analysisStored: SharedFlow<String> = storedAnalyses.asSharedFlow()
 
     /** Playback moved: [current] is the track now playing and [next] the one after it, either may be null. */
     fun onTracksChanged(
@@ -362,6 +377,7 @@ class AutomixAnalysisScheduler(
         // The analyser says whether it saw the whole track; a short or empty decode is returned but the store refuses it.
         val complete = a.complete && !a.isTruncated()
         val stored = useCache && complete && store.put(a)
+        if (stored) storedAnalyses.tryEmit(trackId)
         Timber.tag(TAG).i(
             "analysed id=%s kind=%s src=%s fmt=%s rate=%dHz decodeMs=%d analyseMs=%d waitMs=%d setupMs=%d totalMs=%d cpuMs=%d " +
                 "audioSec=%d decodedSec=%d complete=%s stored=%s bpm=%.1f conf=%.2f downbeatConf=%.2f key=%s pipelined=%s prio=%d " +

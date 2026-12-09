@@ -75,6 +75,7 @@ import com.metrolist.shared.playback.QueueRemoval
 import com.metrolist.shared.playback.SeekableMediaSource
 import com.metrolist.shared.playback.YouTubePlaybackReporter
 import com.metrolist.shared.playback.asManuallyAddedQueueItem
+import com.metrolist.shared.playback.automix.AutomixTransitions // MetroLoop: Automix
 import com.metrolist.shared.playback.ffmpeg.DirectPlaybackCache
 import com.metrolist.shared.playback.ffmpeg.HttpRangeInputStream
 import com.metrolist.shared.playback.ffmpeg.SabrInputStream
@@ -84,6 +85,7 @@ import com.metrolist.shared.playback.playbackNormalizationGain
 import com.metrolist.shared.playback.playbackOutputGain
 import com.metrolist.shared.playback.songsShareAlbum
 import com.metrolist.shared.settings.Settings
+import com.metrolist.shared.settings.metroLoopMixesBetweenSongs // MetroLoop: Automix
 import com.metrolist.shared.state.GlobalYouTube
 import com.metrolist.shared.state.GlobalYouTubeRepository
 import com.metrolist.shared.state.SongMetadataState
@@ -635,6 +637,7 @@ class ExoPlaybackPlayer(
     private var nextExpectedCurrentVideoId: String? = null
     private var nextStarted = false
     private var nextHeldAtStart = false
+    private var nextHeldPositionMs = 0L // MetroLoop: Automix, where the held next player is parked
     private var nextFailed = false
     private var nextPlaybackReporter: YouTubePlaybackReporter? = null
     private var nextPlayerListener: Player.Listener? = null
@@ -981,7 +984,7 @@ class ExoPlaybackPlayer(
             snapshotFlow {
                 Triple(
                     EqualizerProfiles.configuration,
-                    Settings.shared.skipSilence to Settings.shared.crossfadeEnabled,
+                    Settings.shared.skipSilence to Settings.shared.metroLoopMixesBetweenSongs, // MetroLoop: Automix
                     Settings.shared.audioNormalization to Settings.shared.loudnessLevel,
                 )
             }.combine(AudioSpectrumMeter.hasConsumers) { _, _ -> Unit }
@@ -1014,7 +1017,16 @@ class ExoPlaybackPlayer(
                     _playbackSpeed,
                 ) { playing, wantsPlayback, state, visible, speed ->
                     Triple(shouldSamplePlaybackProgress(playing, wantsPlayback, state), visible, speed)
-                }.combine(snapshotFlow { Settings.shared.crossfadeEnabled to Settings.shared.crossfadeDuration }) { playback, crossfade ->
+                }.combine(
+                    // MetroLoop: Automix polls finely for its longer lead (the window can open 18 s before the end).
+                    snapshotFlow {
+                        Triple(
+                            Settings.shared.metroLoopMixesBetweenSongs,
+                            Settings.shared.crossfadeDuration,
+                            Settings.shared.metroLoopAutomix,
+                        )
+                    },
+                ) { playback, crossfade ->
                     playback to crossfade
                 }.collectLatest { (playback, crossfade) ->
                     val (sampleProgress, visible, speed) = playback
@@ -1028,7 +1040,12 @@ class ExoPlaybackPlayer(
                                 durationMs = exo.duration,
                                 playbackSpeed = speed,
                                 crossfadeEnabled = crossfade.first,
-                                crossfadeDurationMs = (crossfade.second * 1_000f).toLong().coerceAtLeast(1_000L),
+                                crossfadeDurationMs =
+                                    if (crossfade.third) {
+                                        AutomixTransitions.FINE_POLL_LEAD_MS
+                                    } else {
+                                        (crossfade.second * 1_000f).toLong().coerceAtLeast(1_000L)
+                                    },
                             )
                         delay(pollIntervalMs.milliseconds)
                         updateProgressState(reportSample = true)
@@ -1765,7 +1782,7 @@ class ExoPlaybackPlayer(
             if (startPaused && positionMs == 0L && !resource.hasVideo && !resource.isLive &&
                 currentResource?.hasVideo == false && currentResource?.isLive == false &&
                 (
-                    !Settings.shared.crossfadeEnabled ||
+                    !Settings.shared.metroLoopMixesBetweenSongs || // MetroLoop: Automix preloads a PCM player like crossfade
                         (Settings.shared.crossfadeGapless && songsShareAlbum(queue.currentSong(), queue.peekNext()))
                 )
             ) {
@@ -2089,7 +2106,7 @@ class ExoPlaybackPlayer(
                     skipSilence = Settings.shared.skipSilence,
                     speed = parameters.speed,
                     pitch = parameters.pitch,
-                    crossfade = Settings.shared.crossfadeEnabled,
+                    crossfade = Settings.shared.metroLoopMixesBetweenSongs, // MetroLoop: Automix disables offload like crossfade
                     meterActive = AudioSpectrumMeter.hasConsumers.value,
                     audioResourceAvailable = resource != null,
                     outputFailed = offloadFailed,
@@ -2165,18 +2182,38 @@ class ExoPlaybackPlayer(
         return true
     }
 
-    override fun holdNextPlaybackAtStart() {
+    // MetroLoop: Automix. The hold can start before the next player does (it is preloaded paused) and takes a position: the
+    // planned cue of the incoming track. Nothing called it before, so crossfade and gapless playback are unchanged.
+    override fun holdNextPlaybackAtStart(positionMs: Long) {
         val candidate = nextPlayer ?: return
-        if (!nextStarted) return
+        val target = positionMs.coerceAtLeast(0L)
+        if (nextHeldAtStart && nextHeldPositionMs == target) return
         candidate.pause()
-        recordSeek(candidate, 0L, PlaybackSeekSource("replacement", mapOf("reason" to "crossfade_hold")))
-        candidate.seekTo(0L)
+        nextAudioSource?.updatePlaybackPosition(target)
+        nextVideoSource?.updatePlaybackPosition(target)
+        recordSeek(candidate, target, PlaybackSeekSource("replacement", mapOf("reason" to "crossfade_hold")))
+        candidate.seekTo(target)
         nextHeldAtStart = true
+        nextHeldPositionMs = target
+    }
+
+    override fun releaseNextPlaybackHold() {
+        val candidate = nextPlayer ?: return
+        if (!nextHeldAtStart) return
+        if (nextHeldPositionMs > 0L) {
+            nextAudioSource?.updatePlaybackPosition(0L)
+            nextVideoSource?.updatePlaybackPosition(0L)
+            recordSeek(candidate, 0L, PlaybackSeekSource("replacement", mapOf("reason" to "crossfade_hold_released")))
+            candidate.seekTo(0L)
+        }
+        nextHeldAtStart = false
+        nextHeldPositionMs = 0L
     }
 
     override fun resumeNextPlayback() {
         if (nextStarted) {
             nextHeldAtStart = false
+            nextHeldPositionMs = 0L
             syncNextPlayback()
         }
     }
