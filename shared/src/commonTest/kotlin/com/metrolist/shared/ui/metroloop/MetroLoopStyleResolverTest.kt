@@ -5,6 +5,7 @@
 
 package com.metrolist.shared.ui.metroloop
 
+import com.metrolist.shared.settings.MetroLoopLyricsStyle
 import com.metrolist.shared.settings.MetroLoopPlayerLayout
 import com.metrolist.shared.settings.MetroLoopPresets
 import com.metrolist.shared.settings.MetroLoopToggle
@@ -166,6 +167,48 @@ class MetroLoopStyleResolverTest {
         assertTrue(on.nativeBlur)
         val noCap = resolveStyle(metroLoopPrefs, motionEnabled = true, caps = StyleCaps(nativeBlur = false))
         assertFalse(noCap.nativeBlur)
+    }
+
+    // ---- T22 lyrics style ----------------------------------------------------------------------------------------------
+
+    @Test
+    fun theDefaultPrefsKeepMetrolistsLyrics() {
+        val style = resolveStyle(StylePrefs(), motionEnabled = true, caps = caps)
+        assertEquals(MetroLoopLyricsStyle.METROLIST, style.lyricsStyle)
+        assertEquals(MetroLoopLyricsStyle.METROLIST, ResolvedStyle.Metrolist.lyricsStyle)
+    }
+
+    @Test
+    fun theLyricsStyleIsALookSoMotionOffDoesNotChangeIt() {
+        val prefs = StylePrefs(lyricsStyle = MetroLoopLyricsStyle.FLUID)
+        assertEquals(MetroLoopLyricsStyle.FLUID, resolveStyle(prefs, motionEnabled = true, caps = caps).lyricsStyle)
+        assertEquals(MetroLoopLyricsStyle.FLUID, resolveStyle(prefs, motionEnabled = false, caps = caps).lyricsStyle)
+    }
+
+    @Test
+    fun theLyricsStyleIsIndependentOfThePlayerOptions() {
+        val withPreset = resolveStyle(metroLoopPrefs.copy(lyricsStyle = MetroLoopLyricsStyle.KINETIC), motionEnabled = true, caps = caps)
+        assertEquals(MetroLoopLyricsStyle.KINETIC, withPreset.lyricsStyle)
+        val withoutPreset = resolveStyle(StylePrefs(lyricsStyle = MetroLoopLyricsStyle.KINETIC), motionEnabled = true, caps = caps)
+        assertEquals(MetroLoopLyricsStyle.KINETIC, withoutPreset.lyricsStyle)
+    }
+
+    @Test
+    fun lyricsBlurNeedsTheToggleAndTheNativeBlurCapability() {
+        fun blur(
+            toggle: MetroLoopToggle,
+            nativeBlur: Boolean,
+        ) = resolveStyle(StylePrefs(lyricsBlur = toggle), motionEnabled = true, caps = StyleCaps(nativeBlur)).lyricsBlur
+        assertTrue(blur(MetroLoopToggle.ON, nativeBlur = true))
+        assertFalse(blur(MetroLoopToggle.OFF, nativeBlur = true))
+        assertFalse(blur(MetroLoopToggle.ON, nativeBlur = false))
+        // A stray Auto counts as the default, which is on.
+        assertTrue(blur(MetroLoopToggle.AUTO, nativeBlur = true))
+    }
+
+    @Test
+    fun lyricsBlurIsALookSoMotionOffDoesNotChangeIt() {
+        assertTrue(resolveStyle(StylePrefs(), motionEnabled = false, caps = caps).lyricsBlur)
     }
 
     @Test

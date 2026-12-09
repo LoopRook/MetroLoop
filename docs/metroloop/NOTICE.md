@@ -53,6 +53,8 @@ The player look and motion in MetroLoop are modelled on **Obsidian Music v3.5.1 
 | `S/constants/MetroLoopPreferenceKeys.kt` | MetroLoop only (fork preference keys) | Nothing from Obsidian. |
 | `S/settings/MetroLoopSettingEnums.kt` | Obsidian style settings model | Re-implemented; no source copied. |
 | `S/ui/settings/MetroLoopSettingsRegistration.kt` | Obsidian style settings UI | Re-implemented; no source copied. |
+| `S/ui/metroloop/lyrics/MetroLoopLyricsHost.kt`, `LyricsHostGate.kt`, `LyricsStyleTraits.kt` (T22) | the lyrics style choice (Fluid, Kinetic, Timeline) | Re-implemented from recorded behaviour; no source copied. |
+| `S/ui/metroloop/lyrics/FluidLyricsView.kt`, `KineticLyricsView.kt`, `TimelineLyricsView.kt` (T22 stubs) | the three lyrics styles | Stubs that draw Metrolist's own lyrics view; each style task replaces its file and updates this row. |
 | `S/playback/automix/PlannedMixWindow.kt` (T12) | the transition window Obsidian shows on the progress bar | Window semantics re-implemented from recorded behaviour; no source copied. |
 
 ## Automix analysis

@@ -12,6 +12,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.MotionDurationScale
+import com.metrolist.shared.settings.MetroLoopLyricsStyle
 import com.metrolist.shared.settings.MetroLoopPlayerLayout
 import com.metrolist.shared.settings.MetroLoopToggle
 import com.metrolist.shared.settings.ProgressBarStyle
@@ -34,6 +35,9 @@ data class StylePrefs(
     val blurIn: MetroLoopToggle = MetroLoopToggle.OFF,
     val liveBackground: MetroLoopToggle = MetroLoopToggle.OFF,
     val immersiveArtwork: MetroLoopToggle = MetroLoopToggle.OFF,
+    // T22: standalone lyrics options, outside the presets. Blur defaults on; it only matters for the fork styles.
+    val lyricsStyle: MetroLoopLyricsStyle = MetroLoopLyricsStyle.METROLIST,
+    val lyricsBlur: MetroLoopToggle = MetroLoopToggle.ON,
 )
 
 /** Device capabilities that change what can be shown. */
@@ -57,6 +61,10 @@ data class ResolvedStyle(
     val nativeBlur: Boolean,
     val liveBackground: Boolean,
     val immersiveArtwork: Boolean,
+    // T22: the lyrics style is a look, not a motion effect, so reduced motion does not change it.
+    val lyricsStyle: MetroLoopLyricsStyle,
+    // Per-line blur of the fork lyrics styles: the toggle (Auto counts as on) and the native blur capability.
+    val lyricsBlur: Boolean,
 ) {
     companion object {
         val Metrolist =
@@ -70,6 +78,9 @@ data class ResolvedStyle(
                 nativeBlur = false,
                 liveBackground = false,
                 immersiveArtwork = false,
+                lyricsStyle = MetroLoopLyricsStyle.METROLIST,
+                // The stored default is on (it only matters under a fork lyrics style), so the baseline is what defaults resolve to.
+                lyricsBlur = true,
             )
     }
 }
@@ -104,6 +115,8 @@ fun resolveStyle(
         // Layout/state flags are not motion effects: they stay as chosen with motion off.
         liveBackground = prefs.liveBackground.isOn(),
         immersiveArtwork = prefs.immersiveArtwork.isOn(),
+        lyricsStyle = prefs.lyricsStyle,
+        lyricsBlur = prefs.lyricsBlur != MetroLoopToggle.OFF && caps.nativeBlur,
     )
 }
 
@@ -126,6 +139,8 @@ fun rememberResolvedStyle(): ResolvedStyle {
                 blurIn = settings.metroLoopTextBlurIn,
                 liveBackground = settings.metroLoopLiveBackground,
                 immersiveArtwork = settings.metroLoopImmersiveArtwork,
+                lyricsStyle = settings.metroLoopLyricsStyle,
+                lyricsBlur = settings.metroLoopLyricsBlur,
             ),
         motionEnabled = scaleFactor > 0f && !reduced,
         caps = StyleCaps(nativeBlur = nativeBlur),

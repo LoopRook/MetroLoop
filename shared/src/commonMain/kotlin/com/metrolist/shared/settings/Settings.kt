@@ -161,6 +161,8 @@ import com.metrolist.shared.constants.MetroLoopAutomixKey // MetroLoop: Automix 
 import com.metrolist.shared.constants.MetroLoopImmersiveArtworkKey // MetroLoop: style key
 import com.metrolist.shared.constants.MetroLoopLegacyMasterKey // MetroLoop: style key
 import com.metrolist.shared.constants.MetroLoopLiveBackgroundKey // MetroLoop: style key
+import com.metrolist.shared.constants.MetroLoopLyricsBlurKey // MetroLoop: lyrics style key
+import com.metrolist.shared.constants.MetroLoopLyricsStyleKey // MetroLoop: lyrics style key
 import com.metrolist.shared.constants.MetroLoopMatchTempoKey // MetroLoop: Automix phase B key
 import com.metrolist.shared.constants.MetroLoopPlayerLayoutKey // MetroLoop: style key
 import com.metrolist.shared.constants.MetroLoopPlayerMorphKey // MetroLoop: style key
@@ -1074,6 +1076,10 @@ class Settings(
     var metroLoopTextBlurIn by preference(MetroLoopTextBlurInKey, MetroLoopToggle.OFF)
     var metroLoopLiveBackground by preference(MetroLoopLiveBackgroundKey, MetroLoopToggle.OFF)
     var metroLoopImmersiveArtwork by preference(MetroLoopImmersiveArtworkKey, MetroLoopToggle.OFF)
+
+    // MetroLoop: lyrics style (standalone, outside the presets). Metrolist is the default; blur applies to the fork styles only.
+    var metroLoopLyricsStyle by preference(MetroLoopLyricsStyleKey, MetroLoopLyricsStyle.METROLIST)
+    var metroLoopLyricsBlur by preference(MetroLoopLyricsBlurKey, MetroLoopToggle.ON)
 
     // MetroLoop: Automix (track analysis for smart transitions), off by default
     var metroLoopAutomix by preference(MetroLoopAutomixKey, false)

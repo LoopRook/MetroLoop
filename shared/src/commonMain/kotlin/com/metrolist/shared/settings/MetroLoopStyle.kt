@@ -228,6 +228,22 @@ enum class MetroLoopOverriddenRow {
     PLAYER_TYPE,
     PLAYER_ACTIONS_AT_BOTTOM,
     ROUNDED_PLAY_BUTTON,
+
+    // T22: the Lyrics page rows a fork lyrics style does not read. Decided by [isLyricsRowOverridden], never by the player options.
+    LYRICS_ANIMATION_STYLE,
+    LYRICS_LINE_SPACING,
+    LYRICS_TEXT_POSITION,
+    LYRICS_AGENT_POSITIONING,
+    LYRICS_BACKGROUND_LINES,
+    LYRICS_COLOR,
+    LYRICS_PLUS_LIGHTER,
+    LYRICS_PROGRESSIVE_BLUR,
+    LYRICS_AUTO_SCROLL,
+    LYRICS_REAL_TIMING,
+    ;
+
+    /** True for the rows [isLyricsRowOverridden] decides. */
+    val isLyricsRow: Boolean get() = ordinal >= LYRICS_ANIMATION_STYLE.ordinal
 }
 
 /**
@@ -251,6 +267,7 @@ data class MetroLoopDevice(
  *
  * The conditions mirror the player code. Immersive artwork only applies with the MetroLoop layout, because it needs the
  * MetroLoop phone layout (see `immersiveCapable` in PlayerScreen.kt).
+ * The lyrics rows are not decided here (they follow the lyrics style, see [isLyricsRowOverridden]), so they are never overridden.
  */
 fun isOverriddenByMetroLoop(
     row: MetroLoopOverriddenRow,
@@ -271,5 +288,42 @@ fun isOverriddenByMetroLoop(
         MetroLoopOverriddenRow.PLAYER_TYPE -> layout
         MetroLoopOverriddenRow.PLAYER_ACTIONS_AT_BOTTOM -> layout
         MetroLoopOverriddenRow.ROUNDED_PLAY_BUTTON -> layout
+        else -> false
+    }
+}
+
+/**
+ * True when a fork lyrics style does not read the Metrolist lyrics [row], so the row is shown disabled while the style is on.
+ * The stored Metrolist value is never changed: switching back to Metrolist restores it, so the two never fight (plan §5.3).
+ * Only the lyrics rows can be locked this way; the player rows are decided by [isOverriddenByMetroLoop].
+ *
+ * The lock does not depend on the device. The style is one global setting, so the rows stay locked in landscape and on tablets
+ * even where the host falls back to Metrolist's view. [sectionAvailable] is false on desktop, where no fork renderer exists.
+ */
+fun isLyricsRowOverridden(
+    row: MetroLoopOverriddenRow,
+    style: MetroLoopLyricsStyle,
+    sectionAvailable: Boolean = true,
+): Boolean {
+    if (!sectionAvailable || !row.isLyricsRow || style == MetroLoopLyricsStyle.METROLIST) return false
+    val fluid = style == MetroLoopLyricsStyle.FLUID
+    return when (row) {
+        // Fluid is Metrolist's word wipe on the fork's line layout, with singer lanes and Metrolist's auto-scroll rule.
+        MetroLoopOverriddenRow.LYRICS_ANIMATION_STYLE,
+        MetroLoopOverriddenRow.LYRICS_AGENT_POSITIONING,
+        MetroLoopOverriddenRow.LYRICS_AUTO_SCROLL,
+        -> !fluid
+
+        // Every fork style fixes its own line height, alignment, colours and active-line rule, and blurs its own lines.
+        MetroLoopOverriddenRow.LYRICS_LINE_SPACING,
+        MetroLoopOverriddenRow.LYRICS_TEXT_POSITION,
+        MetroLoopOverriddenRow.LYRICS_BACKGROUND_LINES,
+        MetroLoopOverriddenRow.LYRICS_COLOR,
+        MetroLoopOverriddenRow.LYRICS_PLUS_LIGHTER,
+        MetroLoopOverriddenRow.LYRICS_PROGRESSIVE_BLUR,
+        MetroLoopOverriddenRow.LYRICS_REAL_TIMING,
+        -> true
+
+        else -> false
     }
 }

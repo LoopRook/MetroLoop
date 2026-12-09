@@ -27,6 +27,7 @@ import com.metrolist.shared.api.lyrics.AiProviderPresets
 import com.metrolist.shared.generated.resources.*
 import com.metrolist.shared.repository.LyricsRepository
 import com.metrolist.shared.settings.LyricsTextSizeRange
+import com.metrolist.shared.settings.MetroLoopOverriddenRow // MetroLoop: lyrics style
 import com.metrolist.shared.settings.PlayerBackgroundStyle
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.ui.components.lyrics.LyricsOffsetEditor
@@ -63,25 +64,39 @@ internal fun SettingsUiRegistryBuilder.registerLyricsSettings(host: SharedSettin
         tone = SettingsTone.ROSE,
     ) {
         group("alignment", stringResource(Res.string.lyrics_alignment)) {
+            // Both alignment rows share one lock: a fork style fixes its own alignment, so neither value is read.
+            val positionLock = metroLoopRowLock(settings, host, MetroLoopOverriddenRow.LYRICS_TEXT_POSITION) // MetroLoop: lyrics style
             choice(
                 id = "lyricsPosition",
                 title = stringResource(Res.string.lyrics_alignment),
+                description = positionLock.description, // MetroLoop: lyrics style
                 valueLabel = lyricsPositionChoices.firstOrNull { it.id == settings.lyricsTextPosition.uppercase() }?.label,
                 choices = lyricsPositionChoices,
                 selectedChoiceId = settings.lyricsTextPosition.uppercase(),
+                enabled = positionLock.enabled, // MetroLoop: lyrics style
             ) { settings.lyricsTextPosition = it }
             choice(
                 id = "activeLyricsPosition",
                 title = stringResource(Res.string.active_lyrics_alignment),
+                description = positionLock.description, // MetroLoop: lyrics style
                 valueLabel = lyricsPositionChoices.firstOrNull { it.id == settings.activeLyricsTextPosition.uppercase() }?.label,
                 choices = lyricsPositionChoices,
                 selectedChoiceId = settings.activeLyricsTextPosition.uppercase(),
+                enabled = positionLock.enabled, // MetroLoop: lyrics style
             ) { settings.activeLyricsTextPosition = it }
+            val agentLock =
+                metroLoopRowLock(
+                    settings,
+                    host,
+                    MetroLoopOverriddenRow.LYRICS_AGENT_POSITIONING,
+                    stringResource(Res.string.lyrics_respect_agent_positioning_desc),
+                ) // MetroLoop: lyrics style
             switch(
                 id = "respectAgentPositioning",
                 title = stringResource(Res.string.lyrics_respect_agent_positioning),
-                description = stringResource(Res.string.lyrics_respect_agent_positioning_desc),
+                description = agentLock.description, // MetroLoop: lyrics style
                 checked = settings.respectAgentPositioning,
+                enabled = agentLock.enabled, // MetroLoop: lyrics style
             ) { settings.respectAgentPositioning = it }
         }
         group("behavior", stringResource(Res.string.lyrics_behavior)) {
@@ -120,11 +135,19 @@ internal fun SettingsUiRegistryBuilder.registerLyricsSettings(host: SharedSettin
                 description = stringResource(Res.string.lyrics_change_on_tap_desc),
                 checked = settings.lyricsClickToSeek,
             ) { settings.lyricsClickToSeek = it }
+            val autoScrollLock =
+                metroLoopRowLock(
+                    settings,
+                    host,
+                    MetroLoopOverriddenRow.LYRICS_AUTO_SCROLL,
+                    stringResource(Res.string.lyrics_auto_scroll_desc),
+                ) // MetroLoop: lyrics style
             switch(
                 id = "lyricsAutoScroll",
                 title = stringResource(Res.string.lyrics_auto_scroll),
-                description = stringResource(Res.string.lyrics_auto_scroll_desc),
+                description = autoScrollLock.description, // MetroLoop: lyrics style
                 checked = settings.lyricsAutoScroll,
+                enabled = autoScrollLock.enabled, // MetroLoop: lyrics style
             ) { settings.lyricsAutoScroll = it }
             switch(
                 id = "showLyricsOnPlayer",
@@ -156,19 +179,25 @@ internal fun SettingsUiRegistryBuilder.registerLyricsSettings(host: SharedSettin
                     SettingsChoice("Neutral", stringResource(Res.string.theme_palette_neutral)),
                 )
             val colorChoice = if (settings.lyricsNeutralColor) "Neutral" else "Theme"
+            val colorLock = metroLoopRowLock(settings, host, MetroLoopOverriddenRow.LYRICS_COLOR) // MetroLoop: lyrics style
             choice(
                 id = "lyricsColor",
                 title = stringResource(Res.string.lyrics_text_color),
+                description = colorLock.description, // MetroLoop: lyrics style
                 valueLabel = colorChoices.first { it.id == colorChoice }.label,
                 choices = colorChoices,
                 selectedChoiceId = colorChoice,
+                enabled = colorLock.enabled, // MetroLoop: lyrics style
             ) { settings.lyricsNeutralColor = it == "Neutral" }
+            val animationLock = metroLoopRowLock(settings, host, MetroLoopOverriddenRow.LYRICS_ANIMATION_STYLE) // MetroLoop: lyrics style
             choice(
                 id = "lyricsAnimation",
                 title = stringResource(Res.string.lyrics_animation_style),
+                description = animationLock.description, // MetroLoop: lyrics style
                 valueLabel = lyricsAnimationChoices.firstOrNull { it.id == settings.lyricsAnimationStyle }?.label,
                 choices = lyricsAnimationChoices,
                 selectedChoiceId = settings.lyricsAnimationStyle,
+                enabled = animationLock.enabled, // MetroLoop: lyrics style
             ) { settings.lyricsAnimationStyle = it }
             inlineSlider(
                 id = "lyricsTextSize",
@@ -179,12 +208,21 @@ internal fun SettingsUiRegistryBuilder.registerLyricsSettings(host: SharedSettin
                 range = LyricsTextSizeRange,
                 steps = 29,
             ) { settings.lyricsTextSize = it.roundToInt().toFloat() }
+            val backgroundLinesLock =
+                metroLoopRowLock(
+                    settings,
+                    host,
+                    MetroLoopOverriddenRow.LYRICS_BACKGROUND_LINES,
+                    stringResource(Res.string.lyrics_always_show_background_lines_description),
+                ) // MetroLoop: lyrics style
             switch(
                 id = "lyricsAlwaysShowBackgroundLines",
                 title = stringResource(Res.string.lyrics_always_show_background_lines),
-                description = stringResource(Res.string.lyrics_always_show_background_lines_description),
+                description = backgroundLinesLock.description, // MetroLoop: lyrics style
                 checked = settings.lyricsAlwaysShowBackgroundLines,
+                enabled = backgroundLinesLock.enabled, // MetroLoop: lyrics style
             ) { settings.lyricsAlwaysShowBackgroundLines = it }
+            val lineSpacingLock = metroLoopRowLock(settings, host, MetroLoopOverriddenRow.LYRICS_LINE_SPACING) // MetroLoop: lyrics style
             inlineSlider(
                 id = "lyricsLineSpacing",
                 title = stringResource(Res.string.lyrics_line_spacing),
@@ -193,6 +231,8 @@ internal fun SettingsUiRegistryBuilder.registerLyricsSettings(host: SharedSettin
                 defaultValue = settings.defaultValue(settings::lyricsLineSpacing),
                 range = 1f..2.5f,
                 steps = 14,
+                description = lineSpacingLock.description, // MetroLoop: lyrics style
+                enabled = lineSpacingLock.enabled, // MetroLoop: lyrics style
             ) { settings.lyricsLineSpacing = (it * 10).roundToInt() / 10f }
             inlineSlider(
                 id = "subtitleTextSize",
@@ -205,24 +245,48 @@ internal fun SettingsUiRegistryBuilder.registerLyricsSettings(host: SharedSettin
             ) { settings.subtitleTextSize = it.roundToInt().toFloat() }
         }
         group("accessibility", stringResource(Res.string.lyrics_accessibility)) {
+            val realTimingLock =
+                metroLoopRowLock(
+                    settings,
+                    host,
+                    MetroLoopOverriddenRow.LYRICS_REAL_TIMING,
+                    stringResource(Res.string.lyrics_active_by_real_timing_description),
+                ) // MetroLoop: lyrics style
             switch(
                 id = "lyricsActiveByRealTiming",
                 title = stringResource(Res.string.lyrics_active_by_real_timing),
-                description = stringResource(Res.string.lyrics_active_by_real_timing_description),
+                description = realTimingLock.description, // MetroLoop: lyrics style
                 checked = settings.lyricsActiveByRealTiming,
+                enabled = realTimingLock.enabled, // MetroLoop: lyrics style
             ) { settings.lyricsActiveByRealTiming = it }
+            val progressiveBlurLock =
+                metroLoopRowLock(
+                    settings,
+                    host,
+                    MetroLoopOverriddenRow.LYRICS_PROGRESSIVE_BLUR,
+                    stringResource(Res.string.lyrics_progressive_blur_description),
+                ) // MetroLoop: lyrics style
             switch(
                 id = "lyricsProgressiveBlur",
                 title = stringResource(Res.string.lyrics_progressive_blur),
-                description = stringResource(Res.string.lyrics_progressive_blur_description),
+                description = progressiveBlurLock.description, // MetroLoop: lyrics style
                 checked = settings.lyricsProgressiveBlur,
+                enabled = progressiveBlurLock.enabled, // MetroLoop: lyrics style
             ) { settings.lyricsProgressiveBlur = it }
             if (settings.playerBackgroundStyle == PlayerBackgroundStyle.LIQUID) {
+                val plusLighterLock =
+                    metroLoopRowLock(
+                        settings,
+                        host,
+                        MetroLoopOverriddenRow.LYRICS_PLUS_LIGHTER,
+                        stringResource(Res.string.lyrics_plus_lighter_desc),
+                    ) // MetroLoop: lyrics style
                 switch(
                     id = "lyricsPlusLighter",
                     title = stringResource(Res.string.lyrics_plus_lighter),
-                    description = stringResource(Res.string.lyrics_plus_lighter_desc),
+                    description = plusLighterLock.description, // MetroLoop: lyrics style
                     checked = settings.lyricsPlusLighter,
+                    enabled = plusLighterLock.enabled, // MetroLoop: lyrics style
                 ) { settings.lyricsPlusLighter = it }
             }
         }

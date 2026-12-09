@@ -181,6 +181,8 @@ import com.metrolist.shared.ui.components.rememberTrackMarquee
 import com.metrolist.shared.ui.haptics.HapticEvent
 import com.metrolist.shared.ui.haptics.rememberMetrolistHaptics
 import com.metrolist.shared.ui.icons.MetrolistIcons
+import com.metrolist.shared.ui.metroloop.lyrics.LyricsHostParams // MetroLoop: lyrics style
+import com.metrolist.shared.ui.metroloop.lyrics.MetroLoopLyricsHost // MetroLoop: lyrics style
 import com.metrolist.shared.ui.navigation.navigationPopupSource
 import com.metrolist.shared.ui.theme.ComponentShapes
 import com.metrolist.shared.ui.tv.tvFocusHighlight
@@ -1837,8 +1839,30 @@ internal fun LyricsViewWithPosition(
     textColor: Color,
     isCasting: Boolean,
     isBuffering: Boolean = false,
+    hostIsPhonePortrait: Boolean = false, // MetroLoop: lyrics style
     modifier: Modifier = Modifier,
 ) {
+    // MetroLoop: lyrics style
+    if (MetroLoopLyricsHost(
+            hostIsPhonePortrait,
+            LyricsHostParams(
+                viewModel,
+                lyrics,
+                songwriters,
+                agents,
+                provider,
+                timingOffsetMs,
+                onSeek,
+                isLoading,
+                textColor,
+                isCasting,
+                isBuffering,
+                modifier,
+            ),
+        )
+    ) {
+        return
+    }
     val uiState by viewModel.uiState.collectWhilePlayerActive(LocalPlayerPositionActive.current)
     val shareLyrics = LocalPlayerPlatform.current.lyricsShareAction(viewModel)
     val displayedProvider = if (isLocalLyricsProvider(provider)) stringResource(Res.string.local) else provider
