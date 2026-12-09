@@ -108,6 +108,14 @@ class AutomixAnalysisScheduler(
     @Volatile
     internal var pipelined: Boolean = true
 
+    /** Debug hook only: treat every `content://` descriptor as having no reported length, to exercise that path. */
+    @Volatile
+    internal var debugUnknownLength: Boolean = false
+
+    /** Debug hook only: treat every `content://` document as served by a remote provider, to exercise that path. */
+    @Volatile
+    internal var debugRemoteContent: Boolean = false
+
     @Volatile
     private var resolver: (suspend (SongItem) -> PlaybackResource?)? = null
 
@@ -321,7 +329,7 @@ class AutomixAnalysisScheduler(
             return AnalysisOutcome.Unsupported
         }
         // The policy decision comes before anything is opened: a cloud provider can block on open.
-        val needsNetwork = AutomixSourcePolicy.needsNetwork(resource.url, localAuthorities)
+        val needsNetwork = (debugRemoteContent && kind == "content") || AutomixSourcePolicy.needsNetwork(resource.url, localAuthorities)
         if (needsNetwork && !isUnmetered()) return AnalysisOutcome.Metered
         val input = openInput(resource, kind, needsNetwork)
         Timber.tag(TAG).d("start id=%s kind=%s src=%s", trackId, label, input.kind)
@@ -603,7 +611,7 @@ class AutomixAnalysisScheduler(
                 }
             return Input("content-remote", true, data, { it.setDataSource(data) }, null)
         }
-        if (afd.length >= 0L) {
+        if (afd.length >= 0L && !debugUnknownLength) {
             return Input("content", false, null, { it.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length) }, afd)
         }
         runCatching { afd.close() }
