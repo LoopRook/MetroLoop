@@ -146,30 +146,59 @@ internal fun migratedMetroLoopStyleValues(
 // ---- Between songs --------------------------------------------------------------------------------------------------
 
 /**
- * What plays between two songs. OFF and CROSSFADE are Metrolist's own `crossfadeEnabled`, so Metrolist's crossfade toggle and
- * this choice are one key and cannot disagree. Length and gapless stay on the Player and audio page.
+ * What plays between two songs. There are two stored keys, Metrolist's `crossfadeEnabled` and `metroLoopAutomix`, and this
+ * choice is the only thing that reads them as one value ([betweenSongsOf]); nothing else decides the mode.
  *
- * EXTENSION POINT (Automix): add `AUTOMIX` here. The compiler then fails in two places: [BetweenSongs.crossfadeEnabled] below
- * and the label `when` in ObsidianSettingsRegistration.kt. A third step is manual and does not fail the build: read Automix's own
- * setting key in [betweenSongsOf] and write it in the `metroLoopBetweenSongs` setter. Do not add the key before that branch lands.
- * At that point Metrolist's crossfade toggle is really overridden by Automix, so add a CROSSFADE row to [MetroLoopOverriddenRow]
- * and lock it only while Automix is chosen.
+ * - OFF: both keys false.
+ * - CROSSFADE: `crossfadeEnabled` true, Automix false.
+ * - AUTOMIX: Automix true. It also turns `crossfadeEnabled` on, so a platform without an Automix engine (desktop, iOS) falls
+ *   back to its ordinary crossfade instead of playing nothing. Automix wins when both keys are true, which is how it takes
+ *   priority over crossfade. Metrolist's crossfade toggle can still be switched off afterwards; the choice stays AUTOMIX.
+ *
+ * The choice is the Between songs row on Settings > Playback. The length slider applies to Crossfade only (Automix picks the
+ * length from the music); gapless applies to both. Engine code asks [metroLoopMixesBetweenSongs] (either key), and the
+ * Automix engine asks `metroLoopAutomix` alone.
  */
-enum class BetweenSongs { OFF, CROSSFADE }
+enum class BetweenSongs { OFF, CROSSFADE, AUTOMIX }
 
-fun betweenSongsOf(crossfadeEnabled: Boolean): BetweenSongs = if (crossfadeEnabled) BetweenSongs.CROSSFADE else BetweenSongs.OFF
+fun betweenSongsOf(
+    crossfadeEnabled: Boolean,
+    automixEnabled: Boolean = false,
+): BetweenSongs =
+    when {
+        automixEnabled -> BetweenSongs.AUTOMIX
+        crossfadeEnabled -> BetweenSongs.CROSSFADE
+        else -> BetweenSongs.OFF
+    }
 
 internal fun BetweenSongs.crossfadeEnabled(): Boolean =
     when (this) {
         BetweenSongs.OFF -> false
         BetweenSongs.CROSSFADE -> true
+        BetweenSongs.AUTOMIX -> true
     }
 
+internal fun BetweenSongs.automixEnabled(): Boolean = this == BetweenSongs.AUTOMIX
+
 var Settings.metroLoopBetweenSongs: BetweenSongs
-    get() = betweenSongsOf(crossfadeEnabled)
+    get() = betweenSongsOf(crossfadeEnabled, metroLoopAutomix)
     set(value) {
         crossfadeEnabled = value.crossfadeEnabled()
+        metroLoopAutomix = value.automixEnabled()
     }
+
+/**
+ * What Metrolist's own Crossfade switch does where there is no Between songs choice (desktop, iOS): it goes through the
+ * choice, so turning it off also clears a stored Automix key (restored from a backup, say) instead of leaving a hidden
+ * mode behind. Nothing writes `crossfadeEnabled` on its own.
+ */
+fun Settings.setMetroLoopCrossfadeSwitch(on: Boolean) {
+    metroLoopBetweenSongs = if (on) BetweenSongs.CROSSFADE else BetweenSongs.OFF
+}
+
+/** True when songs overlap or are otherwise handled by a between-songs mode: crossfade or Automix. The engines' "mixing" gate. */
+val Settings.metroLoopMixesBetweenSongs: Boolean
+    get() = crossfadeEnabled || metroLoopAutomix
 
 // ---- Metrolist rows the options override ----------------------------------------------------------------------------
 

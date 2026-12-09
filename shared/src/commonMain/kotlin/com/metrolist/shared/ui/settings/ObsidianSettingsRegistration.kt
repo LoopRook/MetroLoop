@@ -26,6 +26,7 @@ import com.metrolist.shared.settings.applyMetroLoopStyle
 import com.metrolist.shared.settings.isOverriddenByMetroLoop
 import com.metrolist.shared.settings.metroLoopBetweenSongs
 import com.metrolist.shared.settings.metroLoopStyleOptions
+import com.metrolist.shared.settings.setMetroLoopCrossfadeSwitch
 import com.metrolist.shared.ui.LocalIsTv
 import com.metrolist.shared.ui.obsidian.layout.isObsidianPhone
 import org.jetbrains.compose.resources.StringResource
@@ -68,18 +69,6 @@ internal fun SettingsPageRegistryBuilder.obsidianStyleGroup(
             SettingsChoice(ProgressBarStyle.OBSIDIAN_SQUIGGLY.name, stringResource(Res.string.metroloop_option_obsidian_squiggly)),
             SettingsChoice(ProgressBarStyle.OBSIDIAN_LINEAR.name, stringResource(Res.string.metroloop_option_obsidian_linear)),
         )
-    // EXTENSION POINT (Automix): the label for a new BetweenSongs value goes in this `when`; see BetweenSongs in MetroLoopStyle.kt.
-    val betweenSongsChoices =
-        BetweenSongs.entries.map { mode ->
-            SettingsChoice(
-                mode.name,
-                when (mode) {
-                    BetweenSongs.OFF -> stringResource(Res.string.metroloop_option_off)
-                    BetweenSongs.CROSSFADE -> stringResource(Res.string.metroloop_option_crossfade)
-                },
-            )
-        }
-    val betweenSongs = settings.metroLoopBetweenSongs
 
     group("metroloopStyle", styleName) {
         choice(
@@ -129,32 +118,53 @@ internal fun SettingsPageRegistryBuilder.obsidianStyleGroup(
             selectedChoiceId = options.progress.name,
         ) { settings.metroLoopProgressBar = ProgressBarStyle.valueOf(it) }
     }
-    group("metroloopBetweenSongs", stringResource(Res.string.metroloop_group_between_songs)) {
-        choice(
-            id = "metroloopBetweenSongs",
-            title = stringResource(Res.string.metroloop_between_songs),
-            description = stringResource(Res.string.metroloop_between_songs_desc, stringResource(Res.string.player_settings_title)),
-            valueLabel = betweenSongsChoices.first { it.id == betweenSongs.name }.label,
-            choices = betweenSongsChoices,
-            selectedChoiceId = betweenSongs.name,
-        ) {
-            settings.metroLoopBetweenSongs = BetweenSongs.valueOf(it)
-            host.onSettingChanged(SettingsChangeEffect.AUDIO, null) // same effect as Metrolist's own crossfade toggle
-        }
-        automixRow(settings)
-    }
 }
 
-// MetroLoop A5: the Automix switch, kept in its own function so it can be folded into the "Between songs" choice
-// (Off / Crossfade / Automix) once that mode exists. It only reads and writes `metroLoopAutomix`.
+/**
+ * The Between songs row on Settings > Playback, in place of Metrolist's Crossfade switch: Off, Crossfade or Automix. Only
+ * Android has an Automix engine; desktop and iOS keep Metrolist's own switch, unchanged, so they never show a choice that
+ * does nothing. Length and gapless rows stay Metrolist's; see the `crossfadeDuration` and `crossfadeGapless` rows.
+ */
 @Composable
-internal fun SettingsGroupRegistryBuilder.automixRow(settings: Settings) {
-    switch(
-        id = "metroloopAutomix",
-        title = stringResource(Res.string.metroloop_automix),
-        description = stringResource(Res.string.metroloop_automix_desc),
-        checked = settings.metroLoopAutomix,
-    ) { settings.metroLoopAutomix = it }
+internal fun SettingsGroupRegistryBuilder.metroLoopBetweenSongsRow(
+    settings: Settings,
+    host: SharedSettingsHost,
+) {
+    if (host.platform != SettingsPlatform.ANDROID) {
+        switch(
+            id = "crossfadeEnabled",
+            title = stringResource(Res.string.crossfade),
+            description = stringResource(Res.string.track_transition_fade_desc),
+            checked = settings.crossfadeEnabled,
+        ) {
+            settings.setMetroLoopCrossfadeSwitch(it)
+            host.onSettingChanged(SettingsChangeEffect.AUDIO, null)
+        }
+        return
+    }
+    val choices =
+        BetweenSongs.entries.map { mode ->
+            SettingsChoice(
+                mode.name,
+                when (mode) {
+                    BetweenSongs.OFF -> stringResource(Res.string.metroloop_option_off)
+                    BetweenSongs.CROSSFADE -> stringResource(Res.string.metroloop_option_crossfade)
+                    BetweenSongs.AUTOMIX -> stringResource(Res.string.metroloop_automix)
+                },
+            )
+        }
+    val selected = settings.metroLoopBetweenSongs
+    choice(
+        id = "crossfadeEnabled", // keeps Metrolist's row id, so search and the saved scroll position still find it
+        title = stringResource(Res.string.metroloop_between_songs),
+        description = stringResource(Res.string.metroloop_between_songs_desc),
+        valueLabel = choices.first { it.id == selected.name }.label,
+        choices = choices,
+        selectedChoiceId = selected.name,
+    ) {
+        settings.metroLoopBetweenSongs = BetweenSongs.valueOf(it)
+        host.onSettingChanged(SettingsChangeEffect.AUDIO, null)
+    }
 }
 
 @Composable

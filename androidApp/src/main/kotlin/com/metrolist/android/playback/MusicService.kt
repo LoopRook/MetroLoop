@@ -692,6 +692,8 @@ class MusicService :
                     )
                 },
                 onAdvance = { advanceQueueAfterCurrent() },
+                analysisStore = automixAnalysis.store, // MetroLoop: Automix plans from the cached analyses
+                analysisStored = automixAnalysis.analysisStored,
             )
         queueCoordinator.transitions = transitions
         videoMode =

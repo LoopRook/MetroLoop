@@ -13,8 +13,16 @@ import com.metrolist.shared.model.isVideoSong
 import com.metrolist.shared.playback.PlaybackCrossfadeController
 import com.metrolist.shared.playback.PlaybackCrossfadeSkip
 import com.metrolist.shared.playback.SleepTimerController
+import com.metrolist.shared.playback.automix.AnalysisStore // MetroLoop: Automix
+import com.metrolist.shared.playback.automix.AutomixDecision // MetroLoop: Automix
+import com.metrolist.shared.playback.automix.AutomixPlan // MetroLoop: Automix
+import com.metrolist.shared.playback.automix.AutomixTransitions // MetroLoop: Automix
+import com.metrolist.shared.playback.automix.MixTiming // MetroLoop: Automix
 import com.metrolist.shared.playback.automix.PlannedMixWindow // MetroLoop: T12
+import com.metrolist.shared.playback.automix.TrackAnalysis // MetroLoop: Automix
 import com.metrolist.shared.playback.automix.plainCrossfadeMixWindow // MetroLoop: T12
+import com.metrolist.shared.playback.automix.toMixTiming // MetroLoop: Automix
+import com.metrolist.shared.playback.automix.usableForPlanning // MetroLoop: Automix
 import com.metrolist.shared.playback.ffmpeg.DirectPlaybackCache
 import com.metrolist.shared.playback.playbackCrossfadeDurationMs
 import com.metrolist.shared.playback.playbackCrossfadeGains
@@ -31,18 +39,21 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow // MetroLoop: T12
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
+import kotlin.math.abs
 import kotlin.time.Duration.Companion.milliseconds
 
 internal class AndroidQueueTransitions(
@@ -55,10 +66,14 @@ internal class AndroidQueueTransitions(
     private val onPreloadFailure: suspend (PlaybackResource, SongItem, Boolean, Throwable) -> Unit,
     private val onAdvance: suspend () -> Unit,
     private val episodeResumePosition: suspend (SongItem, Long) -> Long,
+    // MetroLoop: Automix. The analysis cache and a signal for each stored analysis; both optional so tests and desktop can omit them.
+    private val analysisStore: AnalysisStore? = null,
+    private val analysisStored: Flow<String> = emptyFlow(),
 ) {
     companion object {
         private const val TAG = "MusicService"
         private const val NEXT_RENDER_WAIT_TIMEOUT_MS = 5_000L
+        const val AUTOMIX_TAG = "Automix"
     }
 
     private var nextTrackPreloadJob: Job? = null
@@ -87,6 +102,17 @@ internal class AndroidQueueTransitions(
     // Plain crossfade publishes [duration - fade, duration]; Automix will publish its own plan here later.
     private val plannedMixWindowState = MutableStateFlow<PlannedMixWindow?>(null)
     val plannedMixWindow: StateFlow<PlannedMixWindow?> = plannedMixWindowState.asStateFlow()
+
+    // MetroLoop: Automix. The latest plan for the current -> next transition (null while Automix is off or nothing is queued
+    // next), a counter bumped for every stored analysis so the plan is made again with it, and the last plan line logged.
+    private val automixPlanState = MutableStateFlow<AutomixPlan?>(null)
+    private val analysisArrivals = MutableStateFlow(0)
+    private val automixSeekEpoch = MutableStateFlow(0) // bumped by every seek, so a plan made before it is made again
+    private var seekProbePositionMs = 0L
+    private var seekProbeAtMs = 0L
+    private var seekProbePlaying = false
+    private var lastAutomixPlanLine: String? = null
+    private var lastAutomixSkipLine: String? = null
     private val queuePreCacheScheduler = QueuePreCacheScheduler(scope)
     private val deferredSabrCacheSongs = linkedMapOf<String, SongItem>()
     private val pendingAutomaticCacheSongs = linkedMapOf<String, SongItem>()
@@ -136,6 +162,12 @@ internal class AndroidQueueTransitions(
             ) { position, duration, isPlaying ->
                 Triple(position, duration, isPlaying)
             }.collect { (position, duration, isPlaying) ->
+                // MetroLoop: Automix has priority over crossfade; with it on, the crossfade decision below never runs.
+                if (Settings.shared.metroLoopAutomix) {
+                    noteAutomixSeek(position, isPlaying)
+                    maybeStartAutomixMix(position, duration, isPlaying, sleepTimer)
+                    return@collect
+                }
                 val songs = player.songQueue.value
                 val next =
                     nextQueuedIndex(
@@ -189,8 +221,44 @@ internal class AndroidQueueTransitions(
                     snapshotFlow {
                         Triple(Settings.shared.crossfadeEnabled, Settings.shared.crossfadeDuration, Settings.shared.crossfadeGapless)
                     },
+                    snapshotFlow { Settings.shared.metroLoopAutomix }, // MetroLoop: Automix
+                    automixPlanState, // MetroLoop: Automix
                 ),
             ) { }.collect { updatePlannedMixWindow(sleepTimer) }
+        }
+
+        // MetroLoop: Automix plans the transition again whenever one of its inputs changes (a skip, a queue edit, a new
+        // duration, a setting, an analysis that just arrived), never on a position tick.
+        scope.launch {
+            // Only an analysis of the current or the next track can change this plan; the queue ahead is analysed too.
+            analysisStored.collect { id ->
+                if (id == player.currentSong.value?.id || id == automixNextSong()?.id) analysisArrivals.value++
+            }
+        }
+        scope.launch {
+            combine(
+                listOf(
+                    player.duration,
+                    player.currentSong,
+                    player.songQueue,
+                    player.currentMediaItemIndex,
+                    queue.repeatMode,
+                    sleepTimer.state.map { it.stopAfterCurrentSong },
+                    snapshotFlow { Pair(Settings.shared.metroLoopAutomix, Settings.shared.crossfadeGapless) },
+                    analysisArrivals,
+                    automixSeekEpoch,
+                ),
+            ) { }.collectLatest { replanAutomix() }
+        }
+
+        // MetroLoop: Automix parks the preloaded incoming track at its planned cue as soon as both exist.
+        scope.launch {
+            combine(
+                automixPlanState,
+                nextTrackPreloadResourceState,
+                sleepTimer.state.map { it.stopAfterCurrentSong },
+                queue.repeatMode,
+            ) { _, _, _, _ -> }.collect { applyAutomixHold(sleepTimer) }
         }
 
         scope.launch {
@@ -215,8 +283,14 @@ internal class AndroidQueueTransitions(
         }
 
         scope.launch {
-            snapshotFlow { Triple(Settings.shared.videoViewerVisible, Settings.shared.crossfadeEnabled, Settings.shared.crossfadeGapless) }
-                .distinctUntilChanged()
+            snapshotFlow {
+                listOf(
+                    Settings.shared.videoViewerVisible,
+                    Settings.shared.crossfadeEnabled,
+                    Settings.shared.crossfadeGapless,
+                    Settings.shared.metroLoopAutomix, // MetroLoop: Automix
+                )
+            }.distinctUntilChanged()
                 .collect { cancelNextTrackPreload() }
         }
 
@@ -278,6 +352,21 @@ internal class AndroidQueueTransitions(
         val next =
             nextQueuedIndex(songs.size, player.currentMediaItemIndex.value, repeatMode, queue.playlistPage?.hasMore == true)
                 ?.let(songs::getOrNull)
+        if (Settings.shared.metroLoopAutomix) {
+            // MetroLoop: Automix publishes the planner's window, or none while its plan is missing or for other tracks, or when
+            // no mix can happen (the repeat-all wrap is never preloaded).
+            plannedMixWindowState.value =
+                AutomixTransitions.plannedWindow(
+                    automixOn = true,
+                    crossfadeWindow = null,
+                    stopAfterCurrentSong = sleepTimer.isStopAfterCurrentSong,
+                    repeatOne = repeatMode == Player.REPEAT_MODE_ONE,
+                    currentId = current?.id,
+                    nextId = automixNextSong()?.id,
+                    plan = automixPlanState.value,
+                )
+            return
+        }
         if (next == null || current == null || sleepTimer.isStopAfterCurrentSong || repeatMode == Player.REPEAT_MODE_ONE) {
             plannedMixWindowState.value = null
             return
@@ -292,6 +381,163 @@ internal class AndroidQueueTransitions(
                 incomingDurationMs = next.duration?.times(1_000L) ?: duration,
             )
         plannedMixWindowState.value = plainCrossfadeMixWindow(current.id, duration, crossfadeDurationMs)
+    }
+
+    // ---- MetroLoop: Automix -------------------------------------------------------------------------------------------------
+
+    /** The song Automix mixes into: the one right after the current song, which is the one the preload prepares. */
+    private fun automixNextSong(): SongItem? {
+        val songs = player.songQueue.value
+        val currentIndex = player.currentMediaItemIndex.value
+        return nextQueuedIndex(songs.size, currentIndex, queue.repeatMode.value, queue.playlistPage?.hasMore == true)
+            ?.takeIf { AutomixTransitions.nextIsPreloadable(currentIndex, it) }
+            ?.let(songs::getOrNull)
+    }
+
+    /** A jump of the position that playing cannot explain is a seek: the plan is made again from the new position. */
+    private fun noteAutomixSeek(
+        positionMs: Long,
+        isPlaying: Boolean,
+    ) {
+        val now = SystemClock.elapsedRealtime()
+        if (AutomixTransitions.isSeek(seekProbePositionMs, seekProbeAtMs, seekProbePlaying, positionMs, now)) {
+            automixSeekEpoch.value++
+        }
+        seekProbePositionMs = positionMs
+        seekProbeAtMs = now
+        seekProbePlaying = isPlaying
+    }
+
+    /** Why a mix whose window is open could not start, for the log the owner reads. */
+    private fun automixWaitReason(): String =
+        when {
+            AndroidDeviceConnect.manager.remote.isActive || AndroidListenTogetherManager.isGuestPlaybackLocked -> "remote or guest playback"
+            nextTrackPreloadToken == null || nextTrackPreloadResource == null -> "next track not preloaded"
+            nextTrackPreloadExpectedInstanceId != player.currentPlaybackInstanceId -> "preload belongs to another playback"
+            !isPreloadedPlaybackModeCurrent() -> "playback mode changed"
+            else -> "not ready"
+        }
+
+    private suspend fun storedAnalysis(
+        trackId: String,
+        durationMs: Long,
+    ): TrackAnalysis? {
+        val stored =
+            try {
+                analysisStore?.get(trackId, durationMs)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Timber.tag(AUTOMIX_TAG).w(error, "analysis read failed id=%s; planning without it", trackId)
+                null
+            }
+        return stored.usableForPlanning()
+    }
+
+    /** Makes the plan for the transition out of the current track; a missing analysis gives the planner's fallback path. */
+    private suspend fun replanAutomix() {
+        if (!Settings.shared.metroLoopAutomix) {
+            automixPlanState.value = null
+            lastAutomixPlanLine = null
+            return
+        }
+        val current = player.currentSong.value
+        val next = automixNextSong()
+        if (current == null || next == null) {
+            automixPlanState.value = null
+            return
+        }
+        val durationMs = player.duration.value
+        val currentAnalysis = storedAnalysis(current.id, durationMs)
+        val nextAnalysis = storedAnalysis(next.id, (next.duration ?: 0L).coerceAtLeast(0L) * 1_000L)
+        // Another change may have arrived while the cache was read; it plans again, so this plan is dropped.
+        if (player.currentSong.value?.id != current.id || automixNextSong()?.id != next.id) return
+        val plan =
+            AutomixTransitions.plan(
+                current = current,
+                currentDurationMs = durationMs,
+                next = next,
+                currentAnalysis = currentAnalysis,
+                nextAnalysis = nextAnalysis,
+                positionMs = player.currentPosition.value,
+                repeatOne = queue.repeatMode.value == Player.REPEAT_MODE_ONE,
+                sameAlbumGapless = Settings.shared.crossfadeGapless && songsShareAlbum(current, next),
+            )
+        automixPlanState.value = plan
+        val line = AutomixTransitions.describe(plan, currentAnalysis != null, nextAnalysis != null)
+        if (line != lastAutomixPlanLine) {
+            lastAutomixPlanLine = line
+            Timber.tag(AUTOMIX_TAG).i("%s", line)
+        }
+    }
+
+    /**
+     * Parks the preloaded incoming track at the planned cue, or lets it go when the plan no longer wants that. With
+     * stop-after-song on nothing will mix, so the preload itself is dropped and no second player stays parked.
+     */
+    private fun applyAutomixHold(sleepTimer: SleepTimerController) {
+        if (!Settings.shared.metroLoopAutomix || isCrossfading) return
+        val token = nextTrackPreloadToken ?: return
+        if (sleepTimer.isStopAfterCurrentSong) {
+            cancelNextTrackPreload()
+            return
+        }
+        val decision =
+            AutomixTransitions.decide(
+                automixOn = true,
+                stopAfterCurrentSong = false,
+                repeatOne = queue.repeatMode.value == Player.REPEAT_MODE_ONE,
+                currentId = player.currentSong.value?.id,
+                nextId = token.queueSongId,
+                plan = automixPlanState.value,
+            )
+        val timing = (decision as? AutomixDecision.Mix)?.timing
+        if (timing != null && timing.cueMs > 0L && player.isPreloadedPlaybackActive(token)) {
+            player.holdNextPlaybackAtStart(timing.cueMs)
+            Timber.tag(AUTOMIX_TAG).d("hold incoming=%s at cue=%d", token.queueSongId, timing.cueMs)
+        } else {
+            player.releaseNextPlaybackHold()
+        }
+    }
+
+    /** Starts the planned mix when the position is inside its window, and for no other reason. */
+    private fun maybeStartAutomixMix(
+        positionMs: Long,
+        durationMs: Long,
+        isPlaying: Boolean,
+        sleepTimer: SleepTimerController,
+    ) {
+        if (!isPlaying || isCrossfading) return
+        val decision =
+            AutomixTransitions.decide(
+                automixOn = true,
+                stopAfterCurrentSong = sleepTimer.isStopAfterCurrentSong,
+                repeatOne = queue.repeatMode.value == Player.REPEAT_MODE_ONE,
+                currentId = player.currentSong.value?.id,
+                nextId = automixNextSong()?.id,
+                plan = automixPlanState.value,
+            )
+        if (decision is AutomixDecision.NoMix) {
+            if (durationMs > 0L && durationMs - positionMs <= AutomixTransitions.FINE_POLL_LEAD_MS) {
+                val line = "no mix cur=${player.currentSong.value?.id} why=${decision.why}"
+                if (line != lastAutomixSkipLine) {
+                    lastAutomixSkipLine = line
+                    Timber.tag(AUTOMIX_TAG).i("%s", line)
+                }
+            }
+            return
+        }
+        val timing = (decision as? AutomixDecision.Mix)?.timing ?: return
+        if (!timing.shouldStartAt(positionMs)) return
+        startAndroidCrossfade(timing)
+        if (!isCrossfading) {
+            // The window is open but the next track is not ready (or the mode changed); the next tick tries again.
+            val line = "mix waiting cur=${timing.trackId} next=${timing.nextTrackId} (${automixWaitReason()})"
+            if (line != lastAutomixSkipLine) {
+                lastAutomixSkipLine = line
+                Timber.tag(AUTOMIX_TAG).w("%s", line)
+            }
+        }
     }
 
     fun scheduleNextTrackPreload(trigger: NextTrackPreloadTrigger) {
@@ -442,7 +688,11 @@ internal class AndroidQueueTransitions(
         player.cancelNext()
     }
 
-    fun startAndroidCrossfade() {
+    /**
+     * Runs the crossfade into the preloaded next track. With [mix] (Automix) the fade, the incoming cue and the gains come from
+     * the plan instead of the crossfade settings; without it this is the ordinary crossfade, unchanged.
+     */
+    fun startAndroidCrossfade(mix: MixTiming? = null) {
         if (AndroidDeviceConnect.manager.remote.isActive || AndroidListenTogetherManager.isGuestPlaybackLocked) return
         val token = nextTrackPreloadToken ?: return
         val resource = nextTrackPreloadResource ?: return
@@ -450,6 +700,8 @@ internal class AndroidQueueTransitions(
         if (player.currentSong.value == null) return
         val nextSong = nextTrackPreloadSong ?: player.songQueue.value.firstOrNull { it.id == token.queueSongId } ?: return
         if (expectedInstanceId != player.currentPlaybackInstanceId) return
+        // MetroLoop: Automix. A plan made for other tracks never drives the engine (the queue was edited, a skip happened).
+        if (mix != null && !mix.isFor(player.currentSong.value?.id, token.queueSongId)) return
         if (!isPreloadedPlaybackModeCurrent()) {
             cancelNextTrackPreload()
             return
@@ -461,14 +713,19 @@ internal class AndroidQueueTransitions(
         crossfadeJob?.cancel()
         crossfadeJob =
             scope.launch {
+                // MetroLoop: Automix parks the incoming track at its cue; it starts below, once the player is started.
+                if (mix != null && mix.cueMs > 0L) player.holdNextPlaybackAtStart(mix.cueMs)
                 if (!isPreloadedPlaybackModeCurrent() || !player.startNextPlayback()) {
                     val advanceAfterAbort = crossfadeCompletionGuard.takeConsumedCompletion()
                     crossfadeCompletionGuard.clear()
                     cancelNextTrackPreload(resetAttempt = false)
                     isCrossfading = false
+                    if (mix != null) Timber.tag(AUTOMIX_TAG).w("mix aborted: next player did not start cur=%s", mix.trackId)
                     if (advanceAfterAbort) onAdvance()
                     return@launch
                 }
+                if (mix != null && mix.cueMs > 0L) player.resumeNextPlayback()
+                val mixStartedAtMs = SystemClock.elapsedRealtime()
                 val endPositionMs = player.duration.value
                 val renderWaitStartedAt = SystemClock.elapsedRealtime()
                 while (
@@ -484,10 +741,40 @@ internal class AndroidQueueTransitions(
                     cancelNextTrackPreload()
                     isCrossfading = false
                     crossfadeJob = null
+                    if (mix != null) {
+                        Timber.tag(AUTOMIX_TAG).w("mix aborted: incoming did not render cur=%s next=%s", mix.trackId, mix.nextTrackId)
+                    }
                     if (advanceAfterAbort) onAdvance()
                     return@launch
                 }
                 val startPositionMs = player.getRealtimePositionMs()
+                // MetroLoop: Automix. The fade begins where the incoming track actually started rendering (the planned start, or
+                // later when it was slow or the mix began inside the window), so the gains never jump.
+                // A start past the planned end still ramps over a short span (never a jump to the end of the fade).
+                val fadeWindow = mix?.fadeWindowFrom(startPositionMs)
+                val fadeStartMs = fadeWindow?.startMs ?: startPositionMs
+                val fadeEndMs = fadeWindow?.endMs ?: endPositionMs
+                if (mix != null) {
+                    Timber.tag(AUTOMIX_TAG).i(
+                        "mix start cur=%s next=%s reason=%s plannedStart=%d plannedEnd=%d outgoingPos=%d renderLatencyMs=%d " +
+                            "incomingPos=%d cue=%d fadeMs=%d late=%b curve=%s/%s",
+                        mix.trackId,
+                        mix.nextTrackId,
+                        mix.reason,
+                        mix.startMs,
+                        mix.endMs,
+                        startPositionMs,
+                        SystemClock.elapsedRealtime() - mixStartedAtMs,
+                        player.nextPlaybackPositionMs,
+                        mix.cueMs,
+                        fadeEndMs - fadeStartMs,
+                        startPositionMs >= mix.endMs,
+                        mix.curve.riseShape,
+                        mix.curve.fallShape,
+                    )
+                }
+                var maxGainStep = 0f
+                var lastGain = 0f
                 var progress = if (crossfadeCompletionGuard.hasConsumedCompletion) 1f else 0f
                 crossfadeController.start(
                     nextSong = nextSong,
@@ -522,8 +809,8 @@ internal class AndroidQueueTransitions(
                         maxOf(
                             progress,
                             playbackCrossfadeProgress(
-                                startPositionMs,
-                                endPositionMs,
+                                fadeStartMs,
+                                fadeEndMs,
                                 player.getRealtimePositionMs(),
                                 outgoingHasEnded = crossfadeCompletionGuard.hasConsumedCompletion,
                             ),
@@ -535,7 +822,13 @@ internal class AndroidQueueTransitions(
                                 it.progress(player.nextPlaybackPositionMs, playing = true, clockSpeed = player.playbackSpeed.value),
                             )
                     }
-                    val (outgoingGain, incomingGain) = playbackCrossfadeGains(progress)
+                    // MetroLoop: Automix shapes the gains with the plan's curve and headroom; the progress (and the skip ramp) is shared.
+                    val (outgoingGain, incomingGain) =
+                        mix?.gainsAt(progress)?.let { it.outgoing to it.incoming } ?: playbackCrossfadeGains(progress)
+                    if (mix != null) {
+                        maxGainStep = maxOf(maxGainStep, abs(incomingGain - lastGain))
+                        lastGain = incomingGain
+                    }
                     player.setCrossfadeVolumes(outgoingGain * 100f, incomingGain * 100f)
                     crossfadeController.update(
                         progress = progress,
@@ -560,11 +853,21 @@ internal class AndroidQueueTransitions(
                     nextTrackPreloadSourceSong = null
                     nextTrackPreloadExpectedInstanceId = 0L
                     nextTrackPreloadAttempt = null
+                    if (mix != null) {
+                        Timber.tag(AUTOMIX_TAG).i(
+                            "mix done cur=%s next=%s incomingPos=%d maxGainStep=%.4f",
+                            mix.trackId,
+                            mix.nextTrackId,
+                            player.currentPosition.value,
+                            maxGainStep,
+                        )
+                    }
                 } else {
                     crossfadeController.cancel()
                     advanceAfterAbort = crossfadeCompletionGuard.takeConsumedCompletion()
                     player.setCrossfadeVolumes(100f, 0f)
                     cancelNextTrackPreload(resetAttempt = false)
+                    if (mix != null) Timber.tag(AUTOMIX_TAG).w("mix ended without a swap cur=%s next=%s", mix.trackId, mix.nextTrackId)
                     if (!advanceAfterAbort && expectedInstanceId == player.currentPlaybackInstanceId) player.skipToNext()
                 }
                 isCrossfading = false
@@ -709,6 +1012,8 @@ internal class AndroidQueueTransitions(
         ) {
             return false
         }
+        // MetroLoop: Automix. A track that ends without a mix (a seek past the window) must not leave the next one parked at its cue.
+        if (Settings.shared.metroLoopAutomix) player.releaseNextPlaybackHold()
         player.setNextVolume(100f)
         return player.startNextPlayback().also { if (!it) player.setNextVolume(0f) }
     }
@@ -722,6 +1027,7 @@ internal class AndroidQueueTransitions(
             cancelNextTrackPreload()
             return false
         }
+        if (Settings.shared.metroLoopAutomix) player.releaseNextPlaybackHold() // MetroLoop: Automix, as in startPreloadedNextAtEof
         val swapped = player.swapToPreloadedQueueNext(token, resource, preloadedQueueSongForPromotion())
         nextTrackPreloadJob = null
         nextTrackPreloadToken = null

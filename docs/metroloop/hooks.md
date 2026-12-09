@@ -16,17 +16,46 @@ As of T21, `PlayerScreen.kt` has 53 tagged lines (T17 left 52, from 107); the ot
 
 | Lines | Purpose |
 |---|---|
-| 15–16, 35 | Imports for `PlannedMixWindow`, `plainCrossfadeMixWindow` and `asStateFlow`. |
-| 83 | Holds and publishes the mix window of the current song for the progress marker. |
-| 174 | Recomputes the window on every input of the crossfade decision, not only position ticks. |
-| 268 | `updatePlannedMixWindow` picks the span by the same rules that decide whether a crossfade happens. |
+| 21, 23, 45 | Imports for `PlannedMixWindow`, `plainCrossfadeMixWindow` and `asStateFlow`. |
+| 101 | Holds and publishes the mix window of the current song for the progress marker. |
+| 210 | Recomputes the window on every input of the crossfade decision, not only position ticks. |
+| 346 | `updatePlannedMixWindow` picks the span by the same rules that decide whether a crossfade happens. |
 
-### `androidApp/src/main/kotlin/com/metrolist/android/playback/MusicService.kt` (T12)
+A7 adds more hooks in this file (find them with `git grep -n "MetroLoop: Automix"`; no line numbers, they move):
+
+| Hook | Purpose |
+|---|---|
+| Constructor `analysisStore`, `analysisStored` | The analysis cache and the "analysis stored" signal Automix plans from. |
+| Position collector, first lines | With `metroLoopAutomix` on, `noteAutomixSeek` then `maybeStartAutomixMix` run and the crossfade decision below never does. A seek (a position jump playing cannot explain, `AutomixTransitions.isSeek`) bumps `automixSeekEpoch`, an input of the replan. |
+| `automixNextSong` | Automix's next song is only the song right after the current one (the one the preload prepares), so the repeat-all wrap gets no plan and no marker. |
+| `updatePlannedMixWindow`, first branch | With Automix on, the window is the planner's; with it off the T12 code below runs untouched. |
+| `replanAutomix`, `applyAutomixHold`, `maybeStartAutomixMix` | Planning, parking the incoming track at its cue, and the start rule. |
+| `startAndroidCrossfade(mix)` | The optional `mix` replaces the fade window, the incoming cue and the gains; with `mix == null` it is the old crossfade. A late start fades over `MixTiming.fadeWindowFrom` (never shorter than 1.5 s). |
+| `applyAutomixHold(sleepTimer)` | Parks the incoming track only for a live Mix decision; with stop-after-song it drops the preload. |
+
+Merge notes (upstream sync 2026-12-09, PR #1):
+
+- Upstream's skip-during-crossfade (`crossfadeSkip`, `finishCrossfadeForSkip`, `player.skipDuringCrossfade`) is shared with Automix: the skip ramp raises `progress`, and the gains then come from the plan's curve when `mix != null`. The two edits sit next to each other in the frame loop (`crossfadeSkip?.let { … }` is upstream's, the `mix?.gainsAt(progress) ?: playbackCrossfadeGains(progress)` line is ours). If upstream changes how `progress` feeds the gains, keep the `mix` ternary.
+- The Automix hold only exists while the incoming track is preloaded and not yet started, and upstream's skip path only acts on a started incoming track (`nextStarted`), so a skip while parked still goes through `consumePreloadedNext`, which releases the hold.
+| `startPreloadedNextAtEof`, `consumePreloadedNext` | Release an Automix hold so a track that ends without a mix starts the next one from its start. |
+
+### `androidApp/src/main/kotlin/com/metrolist/android/playback/ExoPlaybackPlayer.kt` (A7)
+
+| Hook | Purpose |
+|---|---|
+| `holdNextPlaybackAtStart(positionMs)`, `releaseNextPlaybackHold` | Parks the preloaded next player at a position (the cue) before it starts; nothing called the old no-argument version. |
+| `metroLoopMixesBetweenSongs` in the offload check, the preference snapshot and the next-track preload test | Automix counts as crossfade here: no audio offload, and the next track is preloaded as a second player. |
+| Progress poll `Triple(...)` and `crossfadeDurationMs` | Fine position polling starts 20 s before the end when Automix is on. Upstream's `urgentBackgroundCheck` argument sits next to it; both stay. |
+
+Merge note: upstream's native repeat-one (`setRepeatOne`, `repeatLoopCount`) needs no hook: Automix never mixes on repeat-one (the planner decision is NoMix) and the repeat-one queue schedules no preload.
+
+### `androidApp/src/main/kotlin/com/metrolist/android/playback/MusicService.kt` (T12, A7)
 
 | Lines | Purpose |
 |---|---|
-| 131 | Import of `PlannedMixWindow`. |
-| 439 | `plannedMixWindow` exposed from the transition controller for the UI. |
+| 133 | Import of `PlannedMixWindow`. |
+| 457 | `plannedMixWindow` exposed from the transition controller for the UI. |
+| `AndroidQueueTransitions(...)` call | A7 passes `analysisStore` and `analysisStored` from the analysis scheduler. |
 
 ### `androidApp/src/main/kotlin/com/metrolist/android/playback/PlayerConnection.kt` (T12)
 
@@ -162,6 +191,17 @@ Merge notes:
 | Lines | Purpose |
 |---|---|
 | 363 | Calls `obsidianStyleGroup(settings)` in the Appearance page, non-desktop block. |
+
+### `shared/src/commonMain/kotlin/com/metrolist/shared/ui/settings/PlaybackSettingsRegistration.kt` (Between songs)
+
+| Lines | Purpose |
+|---|---|
+| 22 | Imports `metroLoopMixesBetweenSongs`. |
+| 259 | One call, `metroLoopBetweenSongsRow(settings, host)`, in place of Metrolist's `crossfadeEnabled` switch (that switch block is deleted here; the function re-emits it unchanged on desktop and iOS). |
+| 273–275 | Crossfade length: disabled under Automix, with the note "Automix picks the length of each transition." (Automix's planner never reads `crossfadeDuration`). |
+| 285 | Gapless (same album): enabled for crossfade or Automix. |
+
+Merge notes: the function and the choice are in `ObsidianSettingsRegistration.kt`; the row keeps the id `crossfadeEnabled`. If upstream changes the switch's text or behaviour, copy the change into the non-Android branch of `metroLoopBetweenSongsRow`. The Between songs choice used to sit in Appearance > MetroLoop style; that group, its order entry and its string are gone.
 
 ### `shared/src/commonMain/kotlin/com/metrolist/shared/viewmodels/PlayerViewModel.kt` (song-change transition)
 

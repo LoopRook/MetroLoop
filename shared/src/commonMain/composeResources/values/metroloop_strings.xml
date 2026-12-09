@@ -9,7 +9,6 @@
     <string name="metroloop_group_background">Background</string>
     <string name="metroloop_group_motion">Motion</string>
     <string name="metroloop_group_progress_bar">Progress bar</string>
-    <string name="metroloop_group_between_songs">Between songs</string>
     <string name="metroloop_player_layout">Player layout</string>
     <string name="metroloop_song_transition">Song change transition</string>
     <string name="metroloop_progress_bar">Progress bar style</string>
@@ -19,9 +18,9 @@
     <string name="metroloop_live_background">Live Background</string>
     <string name="metroloop_immersive_artwork">Immersive artwork</string>
     <string name="metroloop_automix">Automix</string>
-    <string name="metroloop_automix_desc">Analyse tempo and structure of tracks in the background so transitions can be timed to the music. Streamed tracks are analysed on Wi-Fi only.</string>
     <string name="metroloop_between_songs">Between songs</string>
-    <string name="metroloop_between_songs_desc">Crossfade length and gapless playback are in %1$s.</string>
+    <string name="metroloop_between_songs_desc">Crossfade overlaps the end of one song with the start of the next. Automix times each transition to the music; streamed songs are analysed on Wi-Fi only.</string>
+    <string name="metroloop_automix_picks_length">Automix picks the length of each transition.</string>
     <string name="metroloop_controlled_by">Controlled by %1$s player</string>
     <string name="metroloop_option_metrolist">Metrolist</string>
     <string name="metroloop_option_obsidian">%1$s</string>

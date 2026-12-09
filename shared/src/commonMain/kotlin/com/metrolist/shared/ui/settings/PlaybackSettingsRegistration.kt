@@ -19,6 +19,7 @@ import com.metrolist.shared.settings.KeepScreenOnMode
 import com.metrolist.shared.settings.LoudnessLevel
 import com.metrolist.shared.settings.ResumeOnOpenMode
 import com.metrolist.shared.settings.Settings
+import com.metrolist.shared.settings.metroLoopMixesBetweenSongs
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.utils.formatPlaybackPitch
 import com.metrolist.shared.utils.formatPlaybackSpeed
@@ -255,15 +256,7 @@ internal fun SettingsUiRegistryBuilder.registerPlaybackSettings(host: SharedSett
                     description = stringResource(Res.string.settings_equalizer_overview),
                 )
             }
-            switch(
-                id = "crossfadeEnabled",
-                title = stringResource(Res.string.crossfade),
-                description = stringResource(Res.string.track_transition_fade_desc),
-                checked = settings.crossfadeEnabled,
-            ) {
-                settings.crossfadeEnabled = it
-                host.onSettingChanged(SettingsChangeEffect.AUDIO, null)
-            }
+            metroLoopBetweenSongsRow(settings, host) // MetroLoop: Off / Crossfade / Automix instead of the Crossfade switch
             inlineSlider(
                 id = "crossfadeDuration",
                 title = stringResource(Res.string.crossfade_duration),
@@ -277,7 +270,9 @@ internal fun SettingsUiRegistryBuilder.registerPlaybackSettings(host: SharedSett
                 defaultValue = settings.defaultValue(settings::crossfadeDuration),
                 range = 1f..15f,
                 steps = 13,
-                enabled = settings.crossfadeEnabled,
+                // MetroLoop: Automix picks its own length, so the slider says so
+                description = if (settings.metroLoopAutomix) stringResource(Res.string.metroloop_automix_picks_length) else null,
+                enabled = settings.crossfadeEnabled && !settings.metroLoopAutomix, // MetroLoop: Automix picks its own length
             ) {
                 settings.crossfadeDuration = it.roundToInt().toFloat()
                 host.onSettingChanged(SettingsChangeEffect.AUDIO, null)
@@ -287,7 +282,7 @@ internal fun SettingsUiRegistryBuilder.registerPlaybackSettings(host: SharedSett
                 title = stringResource(Res.string.crossfade_gapless),
                 description = stringResource(Res.string.crossfade_gapless_desc),
                 checked = settings.crossfadeGapless,
-                enabled = settings.crossfadeEnabled,
+                enabled = settings.metroLoopMixesBetweenSongs, // MetroLoop: crossfade or Automix
             ) {
                 settings.crossfadeGapless = it
                 host.onSettingChanged(SettingsChangeEffect.AUDIO, null)
