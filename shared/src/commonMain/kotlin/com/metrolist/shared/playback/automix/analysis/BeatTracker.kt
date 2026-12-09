@@ -11,6 +11,7 @@
 
 package com.metrolist.shared.playback.automix.analysis
 
+import com.metrolist.shared.playback.automix.ConfidenceParts
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -26,15 +27,32 @@ internal class BeatTrack(
     val timesSec: DoubleArray,
     /** Seconds per beat from a least-squares line through the beats; 0 when there are too few beats. */
     val intervalSec: Double,
-    /** Share of beats within 15% of a beat of the fitted grid: 1 for a steady tempo, low when it drifts. */
+    /**
+     * Share of beats within 15% of a beat of the fitted grid: 1 for a steady tempo, low when it drifts. A beat the
+     * tracker missed or invented does not move the others: every beat is numbered by where it falls on the grid.
+     */
     val stability: Double,
     /** Clarity of the beats against the gaps between them, 0..1. */
     val contrast: Double,
+    /** Grid position of each beat: 0, 1, 2 ... with a gap where a beat was missed. Empty when there are too few beats. */
+    val ordinals: IntArray = IntArray(0),
 )
 
 internal object BeatTracker {
     // Weight of the log-interval penalty in the dynamic programme (Ellis uses 100).
     private const val TIGHTNESS = 100.0
+
+    // Gaps on each side of a beat whose median is its local beat interval.
+    private const val LOCAL_GAPS = 8
+
+    // Beats on each side of a beat that make up its local grid, and how far (relative) the tempo of that grid may be from
+    // the track's reported tempo for the beat to count as stable.
+    private const val LOCAL_BEATS = 12
+    private const val MAX_TEMPO_DEVIATION = 0.015
+
+    // Gaps within these multiples of the local median count as regular and are averaged for the local interval.
+    private const val REGULAR_LOW = 0.75
+    private const val REGULAR_HIGH = 1.25
 
     // How far from the DP frame the real attack is searched for: the flux of a click peaks a little early.
     private const val SEARCH_BEFORE_SEC = 0.025
@@ -144,27 +162,124 @@ internal object BeatTracker {
         }
     }
 
-    /** Builds a [BeatTrack] from beat times, scoring grid stability and the contrast of the beats in [envelope]. */
+    /**
+     * Builds a [BeatTrack] from beat times, scoring grid stability and the contrast of the beats in [envelope] (and, when
+     * given, in [lowEnvelope], the kick and bass flux: four-on-the-floor music has a kick on every beat and hats in
+     * between, which hide the beats in the full-band envelope but not in the low band).
+     */
     fun describe(
         timesSec: DoubleArray,
         frames: IntArray,
         envelope: FloatArray,
         count: Int,
+        lowEnvelope: FloatArray? = null,
     ): BeatTrack {
         if (timesSec.size < 4) return BeatTrack(timesSec, 0.0, 0.0, 0.0)
-        val (interval, intercept) = fitLine(timesSec)
-        var inside = 0
-        for (i in timesSec.indices) {
-            if (abs(timesSec[i] - (intercept + interval * i)) <= 0.15 * interval) inside++
-        }
-        return BeatTrack(timesSec, interval, inside.toDouble() / timesSec.size, contrast(frames, envelope, count))
+        val ordinals = ordinals(timesSec)
+        val (interval, _) = fitLine(timesSec, ordinals, 0, timesSec.size)
+        val inside = beatsOnTheLocalGrid(timesSec, ordinals, interval)
+        var contrast = contrast(frames, envelope, count)
+        if (lowEnvelope != null) contrast = max(contrast, contrast(frames, lowEnvelope, count))
+        return BeatTrack(timesSec, interval, inside.toDouble() / timesSec.size, contrast, ordinals)
     }
 
     /** Beat confidence in 0..1: the weakest of tempo periodicity, grid stability and beat contrast. */
     fun confidence(
         beats: BeatTrack,
         periodicity: Double,
-    ): Float = minOf((periodicity / 0.5).coerceIn(0.0, 1.0), beats.stability, beats.contrast).toFloat()
+    ): Float = parts(beats, periodicity, 0f).let { minOf(it.tempo, it.stability, it.alignment) }
+
+    /** The three measures behind [confidence], and [downbeat] as given. */
+    fun parts(
+        beats: BeatTrack,
+        periodicity: Double,
+        downbeat: Float,
+    ): ConfidenceParts =
+        ConfidenceParts(
+            tempo = (periodicity / 0.5).coerceIn(0.0, 1.0).toFloat(),
+            alignment = beats.contrast.coerceIn(0.0, 1.0).toFloat(),
+            stability = beats.stability.coerceIn(0.0, 1.0).toFloat(),
+            downbeat = downbeat,
+        )
+
+    /**
+     * Numbers the beats by their place on the grid (the first beat is 0). Each gap between beats is divided by the median gap of its
+     * neighbourhood (so a drifting tempo is followed), the quotients are added up, and the sums are rounded: a missed
+     * beat leaves a gap in the numbers (a gap of two intervals adds two) and an extra beat in between does not shift
+     * anything after it (two half intervals add one).
+     */
+    fun ordinals(times: DoubleArray): IntArray {
+        if (times.isEmpty()) return IntArray(0)
+        val n = times.size
+        val gaps = DoubleArray(n - 1) { times[it + 1] - times[it] }
+        val ordinals = IntArray(n)
+        var position = 0.0
+        val window = DoubleArray(2 * LOCAL_GAPS + 1)
+        for (k in 1 until n) {
+            val from = max(0, k - 1 - LOCAL_GAPS)
+            val to = min(n - 2, k - 1 + LOCAL_GAPS)
+            val size = to - from + 1
+            for (j in 0 until size) window[j] = gaps[from + j]
+            sortWindow(window, size)
+            val median = if (size % 2 == 1) window[size / 2] else (window[size / 2 - 1] + window[size / 2]) / 2.0
+            // The median of gaps that sit on the frame grid is biased by up to half a frame (0.5% at 124 BPM), and adding
+            // that bias up moves the ordinals by one every few hundred beats. The mean of the regular gaps is unbiased.
+            var sum = 0.0
+            var regular = 0
+            for (j in 0 until size) {
+                if (window[j] >= REGULAR_LOW * median && window[j] <= REGULAR_HIGH * median) {
+                    sum += window[j]
+                    regular++
+                }
+            }
+            val local = if (regular > 0) sum / regular else median
+            position += if (local > 1e-6) gaps[k - 1] / local else 1.0
+            ordinals[k] = position.roundToInt()
+        }
+        return ordinals
+    }
+
+    /**
+     * How many beats sit on the grid of their own neighbourhood: a line fitted to the [LOCAL_BEATS] beats on each side
+     * (trimmed twice, as the whole-track fit) with a tempo within [MAX_TEMPO_DEVIATION] of the track's own [interval].
+     * A beat counts when it is within 15% of a beat of that line. A slow drift (a live drummer: 0.5% over ten minutes)
+     * puts every beat on its local line but would take most beats off one straight line over a long track; a tempo that
+     * runs away from the reported one (a ramp, a step) puts them off the grid, because the reported tempo no longer
+     * describes them.
+     */
+    private fun beatsOnTheLocalGrid(
+        times: DoubleArray,
+        ordinals: IntArray,
+        interval: Double,
+    ): Double {
+        val n = times.size
+        if (interval <= 0.0) return 0.0
+        val width = min(n, 2 * LOCAL_BEATS + 1)
+        var inside = 0
+        for (i in 0 until n) {
+            val from = (i - LOCAL_BEATS).coerceIn(0, n - width)
+            val (local, intercept) = fitLine(times, ordinals, from, from + width)
+            if (local <= 0.0 || abs(local - interval) > MAX_TEMPO_DEVIATION * interval) continue
+            if (abs(times[i] - (intercept + local * ordinals[i])) <= 0.15 * local) inside++
+        }
+        return inside.toDouble()
+    }
+
+    private fun sortWindow(
+        a: DoubleArray,
+        size: Int,
+    ) {
+        // Insertion sort: the window holds at most 17 values.
+        for (i in 1 until size) {
+            val v = a[i]
+            var j = i - 1
+            while (j >= 0 && a[j] > v) {
+                a[j + 1] = a[j]
+                j--
+            }
+            a[j + 1] = v
+        }
+    }
 
     private fun normalised(
         envelope: FloatArray,
@@ -269,24 +384,33 @@ internal object BeatTracker {
         return m
     }
 
-    /** Least-squares line `time = intercept + interval * index`, refit twice without beats more than 50 ms or 20% of a beat away. */
-    private fun fitLine(times: DoubleArray): Pair<Double, Double> {
+    /**
+     * Least-squares line `time = intercept + interval * ordinal` over the beats [from] until [to], refit twice without
+     * beats more than 50 ms or 20% of a beat away.
+     */
+    private fun fitLine(
+        times: DoubleArray,
+        ordinals: IntArray,
+        from: Int,
+        to: Int,
+    ): Pair<Double, Double> {
         var interval = 0.0
         var intercept = 0.0
-        var keep = BooleanArray(times.size) { true }
+        var keep = BooleanArray(to - from) { true }
         repeat(3) { round ->
             var n = 0.0
             var sx = 0.0
             var sy = 0.0
             var sxx = 0.0
             var sxy = 0.0
-            for (i in times.indices) {
-                if (!keep[i]) continue
+            for (j in keep.indices) {
+                if (!keep[j]) continue
+                val o = ordinals[from + j].toDouble()
                 n += 1.0
-                sx += i
-                sy += times[i]
-                sxx += i.toDouble() * i
-                sxy += i * times[i]
+                sx += o
+                sy += times[from + j]
+                sxx += o * o
+                sxy += o * times[from + j]
             }
             val denominator = n * sxx - sx * sx
             if (n < 2.0 || denominator == 0.0) return interval to intercept
@@ -294,7 +418,7 @@ internal object BeatTracker {
             intercept = (sy - interval * sx) / n
             if (round < 2) {
                 val limit = max(0.05, 0.2 * interval)
-                val next = BooleanArray(times.size) { abs(times[it] - (intercept + interval * it)) <= limit }
+                val next = BooleanArray(keep.size) { abs(times[from + it] - (intercept + interval * ordinals[from + it])) <= limit }
                 if (next.count { it } >= 2) keep = next
             }
         }

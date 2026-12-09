@@ -27,7 +27,10 @@ internal object Fixtures {
      * Click track. Each beat is a 1.5 kHz burst; the first beat of every bar adds a louder, lower (90 Hz) thump, so
      * the bar structure is audible the way a kick drum marks it. [firstClickBeatInBar] says which beat of the bar the
      * first click is (0 = the bar's first beat), to test bar phases other than zero. [rampToBpm] makes the tempo move
-     * linearly from [bpm] to it over the track.
+     * linearly from [bpm] to it over the track. [skipBeats] are indices of beats whose click is left out (a dropped beat):
+     * the tempo goes on, and the beat is not part of the ground truth. [beatsPerBar] is 4 unless a waltz (3) is wanted.
+     * [extraClicksSec] are times of additional clicks between the beats (a tracker may take one for a beat); they are
+     * not part of the ground truth.
      */
     fun clickTrack(
         bpm: Double,
@@ -36,23 +39,31 @@ internal object Fixtures {
         offsetSec: Double = 0.23,
         firstClickBeatInBar: Int = 0,
         rampToBpm: Double? = null,
+        skipBeats: Set<Int> = emptySet(),
+        beatsPerBar: Int = 4,
+        extraClicksSec: List<Double> = emptyList(),
     ): ClickFixture {
         val samples = FloatArray((seconds * sampleRate).toInt())
         val beats = ArrayList<Double>()
         val downbeats = ArrayList<Double>()
         var t = offsetSec
         var beatInBar = firstClickBeatInBar
+        var index = 0
         while (t < seconds - 0.2) {
             val start = (t * sampleRate).roundToInt()
             val exact = start.toDouble() / sampleRate
             val accent = beatInBar == 0
-            addClick(samples, start, sampleRate, accent)
-            beats += exact
-            if (accent) downbeats += exact
+            if (index !in skipBeats) {
+                addClick(samples, start, sampleRate, accent)
+                beats += exact
+                if (accent) downbeats += exact
+            }
             val current = if (rampToBpm == null) bpm else bpm + (rampToBpm - bpm) * (t / seconds)
             t += 60.0 / current
-            beatInBar = (beatInBar + 1) % 4
+            beatInBar = (beatInBar + 1) % beatsPerBar
+            index++
         }
+        for (extra in extraClicksSec) addClick(samples, (extra * sampleRate).roundToInt(), sampleRate, accent = false)
         return ClickFixture(samples, sampleRate, beats.toDoubleArray(), downbeats.toDoubleArray(), bpm)
     }
 

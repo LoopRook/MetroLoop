@@ -36,6 +36,8 @@ class FileAnalysisDirectory(
         return if (file.isFile) file.readText(Charsets.UTF_8) else null
     }
 
+    override fun exists(name: String): Boolean = File(folder, name).isFile
+
     override fun writeAtomic(
         name: String,
         content: String,

@@ -40,6 +40,9 @@ interface AnalysisDirectory {
 
     fun read(name: String): String?
 
+    /** True when [name] is still there. The default reads the file; a folder should answer without reading. */
+    fun exists(name: String): Boolean = read(name) != null
+
     fun writeAtomic(
         name: String,
         content: String,
@@ -58,9 +61,11 @@ interface AnalysisDirectory {
  * Persistent cache of [TrackAnalysis] with a memory LRU in front.
  *
  * An entry is a miss, and its file is deleted, when its schema or analyzer version differs from the
- * current one, when it cannot be decoded, or when its duration is more than [durationToleranceMs] away
- * from the duration the caller reports. The folder is pruned to [maxFiles] files and [maxBytes] bytes,
- * least recently used first. All methods are safe to call from several coroutines and from any dispatcher: the file
+ * current one, when it cannot be decoded or is inconsistent, when it is marked incomplete, when its decode ended more
+ * than [durationToleranceMs] before the end of the track (a truncated analysis), or when its duration is more than
+ * [durationToleranceMs] away from the duration the caller reports. [put] refuses the same analyses, so a short decode
+ * or an empty result from a reused source is never cached. The folder is pruned to [maxFiles] files and [maxBytes]
+ * bytes, least recently used first. All methods are safe to call from several coroutines and from any dispatcher: the file
  * work runs on the I/O dispatcher.
  */
 class AnalysisStore(
@@ -108,9 +113,13 @@ class AnalysisStore(
             loaded
         }
 
-    /** Stores [analysis]. Returns false when the write failed; the previous file, if any, is left intact. */
+    /**
+     * Stores [analysis]. Returns false when nothing was stored: the write failed, or the analysis is incomplete,
+     * truncated or inconsistent (see the class comment). A previous file, if any, is left intact in both cases.
+     */
     suspend fun put(analysis: TrackAnalysis): Boolean =
         io {
+            if (!analysis.complete || analysis.isTruncated(durationToleranceMs) || !analysis.isConsistent()) return@io false
             val name = fileNameFor(analysis.trackId)
             val text = CODEC.encodeToString(TrackAnalysis.serializer(), analysis)
             try {
@@ -154,20 +163,37 @@ class AnalysisStore(
         analysis.trackId == trackId &&
             analysis.schema == ANALYSIS_SCHEMA_VERSION &&
             analysis.analyzerVersion == ANALYZER_VERSION &&
-            (durationMs <= 0L || abs(analysis.durationMs - durationMs) <= durationToleranceMs)
+            analysis.complete &&
+            !analysis.isTruncated(durationToleranceMs) &&
+            (
+                durationMs <= 0L ||
+                    (
+                        abs(analysis.durationMs - durationMs) <= durationToleranceMs &&
+                            // A decode that is shorter than the track the caller has now is a truncated one.
+                            (analysis.decodedDurationMs <= 0L || analysis.decodedDurationMs >= durationMs - durationToleranceMs)
+                    )
+            )
 
     private fun readFile(
         name: String,
         trackId: String,
     ): TrackAnalysis? {
+        var failed = false
         val text =
             try {
                 directory.read(name)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
+                failed = true
                 null
-            } ?: return null
+            }
+        if (text == null) {
+            // A file that is gone (removed by the system or another component) must also leave the index, or it keeps
+            // counting against the file and byte limits. A read that failed may be temporary: keep the entry then.
+            if (!failed) discard(name)
+            return null
+        }
         val decoded =
             try {
                 val root = CODEC.parseToJsonElement(text).jsonObject
@@ -178,7 +204,7 @@ class AnalysisStore(
             } catch (_: Exception) {
                 null
             }
-        if (decoded == null || decoded.trackId != trackId) {
+        if (decoded == null || decoded.trackId != trackId || !decoded.isConsistent()) {
             discard(name)
             return null
         }
@@ -197,6 +223,12 @@ class AnalysisStore(
     }
 
     private fun markUsed(name: String) {
+        // The analysis can come from the memory LRU while its file was deleted behind the store's back: it must not be put
+        // back into the index then, or it counts against the limits and evicts good entries.
+        if (!runCatching { directory.exists(name) }.getOrDefault(true)) {
+            discard(name)
+            return
+        }
         val now = clock()
         runCatching { directory.touch(name, now) }
         val files = loadedIndex()
@@ -221,7 +253,7 @@ class AnalysisStore(
         index?.let { return it }
         val files = LinkedHashMap<String, AnalysisFileInfo>()
         var bytes = 0L
-        for (info in directory.list().sortedBy { it.modifiedMs }) {
+        for (info in directory.list().sortedWith(compareBy<AnalysisFileInfo>({ it.modifiedMs }, { it.name }))) {
             files[info.name] = info
             bytes += info.sizeBytes
         }
@@ -234,7 +266,7 @@ class AnalysisStore(
         const val DEFAULT_MAX_FILES = 3000
         const val DEFAULT_MAX_BYTES = 30L * 1024 * 1024
         const val DEFAULT_MEMORY_ENTRIES = 48
-        const val DEFAULT_DURATION_TOLERANCE_MS = 5_000L
+        const val DEFAULT_DURATION_TOLERANCE_MS = TrackAnalysis.DEFAULT_TOLERANCE_MS
 
         private val CODEC =
             Json {

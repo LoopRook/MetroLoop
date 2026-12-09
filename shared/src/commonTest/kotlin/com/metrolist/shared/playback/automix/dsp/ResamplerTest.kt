@@ -127,4 +127,24 @@ class ResamplerTest {
             assertContentEquals(whole, convert(x, 48_000, 24_000, chunk, halfband = true), "chunk $chunk")
         }
     }
+
+    @Test
+    fun halfBandAliasingStaysAboveEightyPercentOfTheNewNyquist() {
+        // A tone at f above the new Nyquist N folds to 2N - f. Everything that is allowed to fold (N to 1.2 N) lands
+        // between 0.8 N and N, which the onset mel bank does not cover; anything from 1.2 N upwards must be gone.
+        for ((inRate, outRate) in listOf(44_100 to 22_050, 48_000 to 24_000, 96_000 to 48_000)) {
+            val nyquist = outRate / 2.0
+            val folding = gainDb(1.05 * nyquist, inRate, outRate, halfband = true)
+            val stopEdge = gainDb(1.21 * nyquist, inRate, outRate, halfband = true)
+            val farStop = gainDb(1.6 * nyquist, inRate, outRate, halfband = true)
+            println(
+                "automix-metric: half-band $inRate->$outRate image of a tone at 1.05 N (lands at 0.95 N) = $folding dB, " +
+                    "at 1.21 N (would land at 0.79 N) = $stopEdge dB, at 1.6 N = $farStop dB",
+            )
+            // Documented: the transition band is centred on N, so the 1.05 N tone is only partly attenuated.
+            assertTrue(folding < -3.0, "1.05 N image $folding dB")
+            assertTrue(stopEdge < -60.0, "1.21 N image $stopEdge dB would land under 0.8 N")
+            assertTrue(farStop < -60.0, "1.6 N image $farStop dB")
+        }
+    }
 }

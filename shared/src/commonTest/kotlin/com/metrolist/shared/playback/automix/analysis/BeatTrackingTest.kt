@@ -141,8 +141,10 @@ class BeatTrackingTest {
             val analysis = analyse(ClickFixture(mixed, fixture.sampleRate, fixture.beatTimesSec, fixture.downbeatTimesSec, fixture.bpm))
             val f = Fixtures.fMeasure(beatsSec(analysis), fixture.beatTimesSec)
             val mae = Fixtures.meanAbsoluteError(beatsSec(analysis), fixture.beatTimesSec) * 1000
+            val snr = Signals.db(Signals.rms(fixture.samples) / Signals.rms(noise))
             println(
-                "automix-metric: 124 BPM clicks + white noise (about 0 dB SNR on average) -> bpm=${analysis.bpm}, F=$f, MAE=$mae ms, beatConfidence=${analysis.beatConfidence}",
+                "automix-metric: 124 BPM clicks + white noise (SNR %.1f dB over the whole track) -> bpm=${analysis.bpm}, ".format(snr) +
+                    "F=$f, MAE=$mae ms, beatConfidence=${analysis.beatConfidence}",
             )
             assertTrue(abs(analysis.bpm - 124f) <= 0.5, "bpm ${analysis.bpm}")
             assertTrue(f >= 0.9, "F-measure $f")
