@@ -155,7 +155,8 @@ internal fun migratedMetroLoopStyleValues(
  *   back to its ordinary crossfade instead of playing nothing. Automix wins when both keys are true, which is how it takes
  *   priority over crossfade. Metrolist's crossfade toggle can still be switched off afterwards; the choice stays AUTOMIX.
  *
- * Length and gapless stay on the Player and audio page. Engine code asks [metroLoopMixesBetweenSongs] (either key), and the
+ * The choice is the Between songs row on Settings > Playback. The length slider applies to Crossfade only (Automix picks the
+ * length from the music); gapless applies to both. Engine code asks [metroLoopMixesBetweenSongs] (either key), and the
  * Automix engine asks `metroLoopAutomix` alone.
  */
 enum class BetweenSongs { OFF, CROSSFADE, AUTOMIX }

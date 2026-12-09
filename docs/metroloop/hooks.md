@@ -182,6 +182,17 @@ Merge notes:
 |---|---|
 | 363 | Calls `obsidianStyleGroup(settings)` in the Appearance page, non-desktop block. |
 
+### `shared/src/commonMain/kotlin/com/metrolist/shared/ui/settings/PlaybackSettingsRegistration.kt` (Between songs)
+
+| Lines | Purpose |
+|---|---|
+| 22 | Imports `metroLoopMixesBetweenSongs`. |
+| 259 | One call, `metroLoopBetweenSongsRow(settings, host)`, in place of Metrolist's `crossfadeEnabled` switch (that switch block is deleted here; the function re-emits it unchanged on desktop and iOS). |
+| 273–275 | Crossfade length: disabled under Automix, with the note "Automix picks the length of each transition." (Automix's planner never reads `crossfadeDuration`). |
+| 285 | Gapless (same album): enabled for crossfade or Automix. |
+
+Merge notes: the function and the choice are in `ObsidianSettingsRegistration.kt`; the row keeps the id `crossfadeEnabled`. If upstream changes the switch's text or behaviour, copy the change into the non-Android branch of `metroLoopBetweenSongsRow`. The Between songs choice used to sit in Appearance > MetroLoop style; that group, its order entry and its string are gone.
+
 ### `shared/src/commonMain/kotlin/com/metrolist/shared/viewmodels/PlayerViewModel.kt` (song-change transition)
 
 | Lines | Purpose |

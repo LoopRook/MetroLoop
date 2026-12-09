@@ -14,7 +14,6 @@ internal fun List<SettingsGroupRegistration>.prioritized(page: SettingsPageId): 
                     "metroloopBackground",
                     "metroloopMotion",
                     "metroloopProgressBar",
-                    "metroloopBetweenSongs",
                     "playerAppearance",
                     "tabs",
                     "desktopLayouts",
