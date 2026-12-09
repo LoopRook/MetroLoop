@@ -253,6 +253,7 @@ import com.metrolist.shared.ui.components.sheetBackContent
 import com.metrolist.shared.ui.haptics.HapticEvent
 import com.metrolist.shared.ui.haptics.rememberMetrolistHaptics
 import com.metrolist.shared.ui.icons.MetrolistIcons
+import com.metrolist.shared.ui.metroloop.lyrics.rememberLyricsPhonePortraitHost // MetroLoop: lyrics style
 import com.metrolist.shared.ui.metroloop.player.MetroLoopTopBar // MetroLoop: T17 hooks
 import com.metrolist.shared.ui.metroloop.player.metroLoopTitleTransition // MetroLoop: T17 hooks
 import com.metrolist.shared.ui.metroloop.player.rememberMetroLoopPlayer // MetroLoop: T17 hooks
@@ -1944,6 +1945,7 @@ fun PlayerScreen(
                                             textColor = textBackgroundColor,
                                             isCasting = castState.isConnected,
                                             isBuffering = castState.isBuffering,
+                                            hostIsPhonePortrait = rememberLyricsPhonePortraitHost(), // MetroLoop: lyrics style
                                         )
                                     } else {
                                         Column(

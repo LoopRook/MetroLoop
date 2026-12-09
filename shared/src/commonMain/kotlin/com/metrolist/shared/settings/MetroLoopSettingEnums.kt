@@ -18,3 +18,7 @@ enum class SongTransitionStyle { AUTO, METROLIST, CLASSIC, SKETCH_WAVE }
 enum class ProgressBarStyle { AUTO, METROLIST, SQUIGGLY, LINEAR_GLOW }
 
 enum class MetroLoopToggle { AUTO, ON, OFF }
+
+// The lyrics style is a standalone option outside the presets (T22). METROLIST is Metrolist's own lyrics view, unchanged.
+// Stored as the ordinal under metroloop_lyrics_style: append only, never reorder.
+enum class MetroLoopLyricsStyle { METROLIST, FLUID, TIMELINE, KINETIC }
