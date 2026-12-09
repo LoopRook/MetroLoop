@@ -78,20 +78,21 @@ class PhaseLockTest {
     // ---- pre-roll --------------------------------------------------------------------------------------------------------------
 
     @Test
-    fun theCueIsPreRolledByTheMeasuredStartLatencyMinusTheBias() {
-        // 100 ms latency, rate 1.0: 100 - 40 = 60 ms further on.
-        assertEquals(5_060L, BeatPhase.preRolledCueMs(5_000, 100_000, 100_000, 100, 1f))
-        // The incoming plays 1.05x as fast: it would have covered 1.05x as much media time.
-        assertEquals(5_000L + (60 * 1.05f).toLong(), BeatPhase.preRolledCueMs(5_000, 100_000, 100_000, 100, 1.05f))
+    fun theCueIsPreRolledByTheMeasuredStartLatencyAndNothingElse() {
+        // 100 ms latency, rate 1.0: 100 ms further on. No bias either way.
+        assertEquals(5_100L, BeatPhase.preRolledCueMs(5_000, 100_000, 100_000, 100, 1f))
+        // The incoming plays 1.05x as fast: it would have covered 1.05x as much media time; 0.95x covers less.
+        assertEquals(5_000L + (100 * 1.05f).toLong(), BeatPhase.preRolledCueMs(5_000, 100_000, 100_000, 100, 1.05f))
+        assertEquals(5_000L + (100 * 0.95f).toLong(), BeatPhase.preRolledCueMs(5_000, 100_000, 100_000, 100, 0.95f))
         // The outgoing track already ran 30 ms past the planned start when the command was given.
-        assertEquals(5_090L, BeatPhase.preRolledCueMs(5_000, 100_000, 100_030, 100, 1f))
+        assertEquals(5_130L, BeatPhase.preRolledCueMs(5_000, 100_000, 100_030, 100, 1f))
         // The user's own speed: the latency passes at 1.5x on the outgoing clock.
-        assertEquals(5_000L + (150 - 40), BeatPhase.preRolledCueMs(5_000, 100_000, 100_000, 100, 1f, userSpeed = 1.5f))
+        assertEquals(5_000L + 150, BeatPhase.preRolledCueMs(5_000, 100_000, 100_000, 100, 1f, userSpeed = 1.5f))
     }
 
     @Test
     fun thePreRollNeverMovesTheCueBackwards() {
-        assertEquals(5_000L, BeatPhase.preRolledCueMs(5_000, 100_000, 100_000, 10, 1f))
+        assertEquals(5_000L, BeatPhase.preRolledCueMs(5_000, 100_000, 100_000, 0, 1f))
         assertEquals(5_000L, BeatPhase.preRolledCueMs(5_000, 100_000, 99_000, 0, 1.1f))
     }
 
@@ -155,31 +156,44 @@ class PhaseLockTest {
     }
 
     @Test
-    fun anEarlyIncomingBeatIsNeverSlowedBelowTheUsersSpeed() {
-        // Positive error wants 3% slower. At base 1.0 there is no room: the rate stays 1.0 and no nudge is started.
+    fun anEarlyIncomingBeatIsNudgedSlowerByThreePercent() {
+        // Positive error: the incoming beat comes early, so the incoming track slows down (3% below its base rate).
         val atOne = PhaseLock(1.0f)
-        assertEquals(1.0f, feed(atOne, 0, 5, 40.0).first)
-        assertEquals(0, atOne.nudges)
-        // At base 1.08 it slows to 1.0476, still above 1.0.
+        assertEquals(0.97f, feed(atOne, 0, 5, 40.0).first, 0.0005f)
+        assertEquals(1, atOne.nudges)
         val matched = PhaseLock(1.08f)
-        val rate = feed(matched, 0, 5, 40.0).first
-        assertEquals(1.08f * 0.97f, rate, 0.0005f)
-        assertTrue(rate >= 1.0f)
+        assertEquals(1.08f * 0.97f, feed(matched, 0, 5, 40.0).first, 0.0005f)
+        val slowed = PhaseLock(0.95f)
+        assertEquals(0.95f * 0.97f, feed(slowed, 0, 5, 40.0).first, 0.0005f)
     }
 
     @Test
-    fun theRateNeverLeavesOnePointZeroToOnePointOne() {
-        for (base in listOf(1.0f, 1.01f, 1.05f, 1.09f, 1.1f)) {
+    fun theRateNeverLeavesPointNineToOnePointOne() {
+        for (base in listOf(0.9f, 0.92f, 1.0f, 1.05f, 1.09f, 1.1f)) {
             for (error in listOf(-500.0, -100.0, -9.0, 9.0, 100.0, 500.0)) {
                 val lock = PhaseLock(base)
                 var t = 0L
                 repeat(60) {
                     val r = lock.update(t, 0.5f, error)
-                    assertTrue(r >= 1.0f && r <= 1.1f, "base $base error $error rate $r")
+                    assertTrue(r >= 0.9f && r <= 1.1f, "base $base error $error rate $r")
                     t += 100
                 }
             }
         }
+    }
+
+    @Test
+    fun atTheEdgeOfTheWindowThereIsNoRoomToMoveFurtherOut() {
+        // Base 1.1: a late beat wants faster, but 1.1 is the cap, so no nudge; an early beat can still slow down.
+        val fast = PhaseLock(1.1f)
+        assertEquals(1.1f, feed(fast, 0, 5, -40.0).first)
+        assertEquals(0, fast.nudges)
+        assertEquals(1.1f * 0.97f, feed(PhaseLock(1.1f), 0, 5, 40.0).first, 0.0005f)
+        // Base 0.9: the mirror image.
+        val slow = PhaseLock(0.9f)
+        assertEquals(0.9f, feed(slow, 0, 5, 40.0).first)
+        assertEquals(0, slow.nudges)
+        assertEquals(0.9f * 1.03f, feed(PhaseLock(0.9f), 0, 5, -40.0).first, 0.0005f)
     }
 
     @Test
@@ -247,33 +261,37 @@ class PhaseLockTest {
     @Test
     fun theLockClosesAnErrorInASimulatedMix() {
         // The incoming beat starts 45 ms late and the lock gets to act on every tenth of a second for 20 s.
-        val lock = PhaseLock(1.0f)
-        var error = -45.0
-        var t = 0L
-        repeat(200) {
-            val rate = lock.update(t, (t / 20_000.0).toFloat(), error)
-            // Closing speed: each 100 ms at rate r moves the phase by (r - base) * 100 ms.
-            error += (rate - 1.0f) * 100.0
-            t += 100
+        for (start in listOf(-45.0, 45.0, -120.0, 120.0)) {
+            val lock = PhaseLock(1.0f)
+            var error = start
+            var t = 0L
+            repeat(200) {
+                val rate = lock.update(t, (t / 20_000.0).toFloat(), error)
+                // Closing speed: each 100 ms at rate r moves the phase by (r - base) * 100 ms (a faster incoming beat is later).
+                error += (rate - 1.0f) * 100.0
+                t += 100
+            }
+            assertTrue(abs(error) <= PhaseLock.DEADBAND_MS + 3.0, "start $start error $error")
         }
-        assertTrue(abs(error) <= PhaseLock.DEADBAND_MS + 3.0, "error $error")
     }
 
     // ---- easing back ------------------------------------------------------------------------------------------------------------
 
     @Test
-    fun theRateEasesBackByHalfAPercentPerStep() {
-        var rate = 1.1f
-        var steps = 0
-        while (rate > 1f) {
-            val next = RateSlew.step(rate, 1f)
-            assertTrue(rate - next <= PhaseLock.EASE_STEP + 1e-6f, "step ${rate - next}")
-            assertTrue(next >= 1f)
-            rate = next
-            steps++
+    fun theRateEasesBackByHalfAPercentPerStepFromEitherSide() {
+        for (from in listOf(1.1f, 0.9f)) {
+            var rate = from
+            var steps = 0
+            while (rate != 1f) {
+                val next = RateSlew.step(rate, 1f)
+                assertTrue(abs(rate - next) <= PhaseLock.EASE_STEP + 1e-6f, "step ${rate - next}")
+                // Moves toward 1 and never overshoots it.
+                assertTrue(if (from > 1f) next >= 1f && next < rate else next <= 1f && next > rate)
+                rate = next
+                steps++
+            }
+            assertTrue(steps in 20..21, "from $from steps $steps") // 0.10 / 0.005 at 100 ms each: about two seconds, never a jump
         }
-        assertTrue(steps in 20..21, "steps $steps") // 0.10 / 0.005 at 100 ms each: about two seconds, never a jump
-        assertEquals(1.0f, rate)
     }
 
     @Test
@@ -290,5 +308,7 @@ class PhaseLockTest {
         assertEquals(0.03f, PhaseLock.NUDGE)
         assertEquals(5, PhaseLock.SAMPLES)
         assertEquals(0.9f, PhaseLock.ACTIVE_UNTIL_PROGRESS)
+        assertEquals(0.9f, PhaseLock.MIN_RATE)
+        assertEquals(1.1f, PhaseLock.MAX_RATE)
     }
 }

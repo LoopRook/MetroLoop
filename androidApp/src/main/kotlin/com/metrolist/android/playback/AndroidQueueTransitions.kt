@@ -1023,7 +1023,7 @@ internal class AndroidQueueTransitions(
 
     /**
      * The running state of one matched mix: the base rate, the phase lock, and what the log needs. Rates are applied to the next
-     * player only; they stay within 1.0..1.1 (the lock never slows the incoming track below the user's own speed).
+     * player only; they stay within 0.9..1.1 of the user's own speed.
      */
     private class MatchRun(
         val baseRate: Float,
@@ -1094,21 +1094,22 @@ internal class AndroidQueueTransitions(
     }
 
     /**
-     * After a matched mix the incoming track, now the current one, is still faster by up to 10%; this lowers its speed by
-     * 0.005 every 100 ms to the user's own speed (pitch stays locked, so there is no click, only a slowing tempo).
+     * After a matched mix the incoming track, now the current one, is still up to 10% faster or slower than the user's own
+     * speed; this moves its speed back by 0.005 every 100 ms (pitch stays locked, so there is no click, only a tempo that
+     * settles).
      */
     private fun easeRateBack(from: Float) {
         rateEaseJob?.cancel()
         rateEaseJob = null
-        if (from <= 1f) return
+        if (from == 1f) return
         val instanceId = player.currentPlaybackInstanceId
         rateEaseJob =
             scope.launch {
                 var rate = from
-                while (isActive && rate > 1f) {
+                while (isActive && rate != 1f) {
                     delay(PhaseLock.EASE_INTERVAL_MS.milliseconds)
                     // Another playback took over (a skip, a stop): its own rate was already reset with its player.
-                    rate = if (player.currentPlaybackInstanceId == instanceId) maxOf(RateSlew.step(rate, 1f), 1f) else 1f
+                    rate = if (player.currentPlaybackInstanceId == instanceId) RateSlew.step(rate, 1f) else 1f
                     player.setPrimaryPlaybackRate(rate)
                 }
             }

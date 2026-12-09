@@ -43,7 +43,7 @@ data class PlannerSettings(
     val advanced: Boolean = false,
     /**
      * Phase B "Match tempo". Off (the default) leaves every plan exactly as phase A makes it. On, an analysed mix of a pair with
-     * trusted beat grids is put on beats, gets an incoming rate of 1.0 to 1.1 and may become a long blend; any other pair
+     * trusted beat grids is put on beats, gets an incoming rate of 0.9 to 1.1 and may become a long blend; any other pair
      * keeps its phase A plan.
      */
     val matchTempo: Boolean = false,
@@ -186,18 +186,23 @@ object AutomixPlanner {
         if (out == null || inc == null) {
             return fallbackMix(current.id, duration, position, nextDuration, out, inc, REASON_PLANNED)
         }
-        if (isLive(current, next)) return liveFade(current.id, duration, position, nextDuration)
+
+        // MetroLoop phase B: with Match tempo on, a plan that is not a mix still carries a note saying why nothing was matched
+        // (it only adds the note to the plan; with the option off this does nothing).
+        fun noted(plan: AutomixPlan) =
+            if (settings.matchTempo) MatchedMixPlanner.apply(plan, out, inc, duration, nextDuration, position) else plan
+        if (isLive(current, next)) return noted(liveFade(current.id, duration, position, nextDuration))
 
         val trust = minOf(out.gridTrust(), inc.gridTrust())
         val mix =
             when (trust) {
-                GridTrust.NONE -> return fallbackMix(current.id, duration, position, nextDuration, out, inc, REASON_LOW_CONFIDENCE)
+                GridTrust.NONE -> return noted(fallbackMix(current.id, duration, position, nextDuration, out, inc, REASON_LOW_CONFIDENCE))
                 GridTrust.BEATS -> beatOnlyMix(current.id, duration, position, nextDuration, out, inc, settings, beatsPerBar(out))
                 GridTrust.BARS -> smartMix(current.id, duration, position, nextDuration, out, inc, settings)
             }
-        if (mix == null) return rescueMix(current.id, duration, position, nextDuration, "invalid-window")
+        if (mix == null) return noted(rescueMix(current.id, duration, position, nextDuration, "invalid-window"))
         // MetroLoop phase B: with Match tempo off this line does nothing, so the plan above is phase A's, untouched.
-        return if (settings.matchTempo) MatchedMixPlanner.apply(mix, out, inc, duration, nextDuration, position) else mix
+        return noted(mix)
     }
 
     private fun isLive(
@@ -249,12 +254,25 @@ object AutomixPlanner {
         isRealMix = false,
     )
 
+    /**
+     * The furthest the incoming track may be started or aimed at: 25% of it, and never more than 45 s past its audible start
+     * ([C.MAX_INCOMING_SKIP_MS]), so a long track does not lose its first minutes to a far-away "drop".
+     */
+    internal fun incomingSkipLimit(
+        nextDuration: Long,
+        inc: TrackAnalysis? = null,
+    ): Long {
+        val fraction = (nextDuration * C.MAX_INCOMING_SKIP_FRACTION).toLong()
+        val audible = inc?.audibleStartMs?.toLong()?.coerceAtLeast(0L) ?: 0L
+        return min(fraction, audible + C.MAX_INCOMING_SKIP_MS)
+    }
+
     private fun shortTrackFade(duration: Long): Long =
         min(C.SHORT_TRACK_MAX_FADE_MS, max(duration / C.SHORT_TRACK_DIVISOR, C.SHORT_TRACK_MIN_FADE_MS))
 
     /**
      * A fixed-length overlap that ends at [endMs]. Timed fades always use plain equal-power gains (Obsidian's non-advanced
-     * sound), and the incoming cue is held to 25% of the incoming track whatever the caller asked for.
+     * sound), and the incoming cue is held to [incomingSkipLimit] whatever the caller asked for.
      */
     private fun timed(
         trackId: String,
@@ -274,7 +292,7 @@ object AutomixPlanner {
             shouldStart = shouldStart(position, start, endMs, minPosition),
             transitionStartMs = start,
             transitionEndMs = endMs,
-            incomingCueMs = min(cue, (nextDuration * C.MAX_INCOMING_SKIP_FRACTION).toLong()).coerceAtLeast(0L),
+            incomingCueMs = min(cue, incomingSkipLimit(nextDuration)).coerceAtLeast(0L),
             fadeDurationMs = endMs - start,
             gainCurve = GainCurve.EQUAL_POWER,
             style = style,
@@ -363,7 +381,7 @@ object AutomixPlanner {
                 settings = settings,
             )
 
-        val latest = (nextDuration * C.MAX_INCOMING_SKIP_FRACTION).toLong()
+        val latest = incomingSkipLimit(nextDuration, inc)
         val cue = incomingCuePoint(inc, latest, nextDuration)
         val audible = inc.audibleStartMs.toLong()
         val distinctMixIn = cue > audible + C.DISTINCT_MIX_IN_MS
@@ -467,7 +485,7 @@ object AutomixPlanner {
         val minFade = (C.MIN_FADE_BEATS * beat).coerceIn(C.MIN_FADE_FLOOR_MS, C.MIN_FADE_CEIL_MS)
         val maxFade = fadeCeiling(C.MAX_FADE_BEATS * beat, endMs.toDouble(), nextDuration, settings)
 
-        val latest = (nextDuration * C.MAX_INCOMING_SKIP_FRACTION).toLong()
+        val latest = incomingSkipLimit(nextDuration, inc)
         val cue = incomingCuePoint(inc, latest, nextDuration, bars = false)
         val audible = inc.audibleStartMs.toLong()
         val distinctMixIn = cue > audible + C.DISTINCT_MIX_IN_MS
@@ -557,7 +575,7 @@ object AutomixPlanner {
 
     /**
      * The incoming cue of a beat-only mix: the beat of [inc] nearest [wanted], or the last beat at or before [latest] when
-     * that is past the 25% limit (the limit itself if no beat comes that early), so the cue stays on the grid.
+     * that is past the limit (the limit itself if no beat comes that early), so the cue stays on the grid.
      */
     private fun beatCue(
         inc: TrackAnalysis,
@@ -690,7 +708,7 @@ object AutomixPlanner {
     // ---- Incoming cue -------------------------------------------------------------------------------------------
 
     /**
-     * The point of the incoming track the mix aims for, never beyond [latest] (25% of the track). Order: the best ranked
+     * The point of the incoming track the mix aims for, never beyond [latest] ([incomingSkipLimit]: 25% of the track, at most 45 s in). Order: the best ranked
      * mix-in candidate that fits; else the intro end (or audible start, or first beat) moved onto a downbeat; else the
      * second phrase boundary; else the eighth downbeat. With [bars] false nothing bar- or phrase-anchored is used: the
      * intro end and phrases are skipped, and beats stand in for downbeats (the first beat after the audible start, else
@@ -740,7 +758,7 @@ object AutomixPlanner {
         return before?.toLong() ?: latest
     }
 
-    /** Pulls a start that overshoots the 25% limit back in whole bars. */
+    /** Pulls a start that overshoots the limit back in whole bars. */
     private fun capIncomingSkip(
         startMs: Long,
         latest: Long,

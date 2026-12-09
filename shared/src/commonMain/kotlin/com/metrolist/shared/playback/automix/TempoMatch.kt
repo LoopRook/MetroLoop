@@ -4,15 +4,14 @@
  *
  * MetroLoop (Metrolist fork), GPL-3.0. Automix phase B, the tempo policy. The three tiers and their reasons follow the
  * policy recorded from Obsidian Music v3.5.1 by Varun (github.com/Varun7009) in plans/piece3-automix.md section 1.3
- * ("Tier policy"): tempo range, confidence floors and octave folding. The rate rules are ours and stricter: the incoming track
- * only ever speeds up, within 1.0 to 1.1. No Obsidian source is copied; everything here is pure and runs in the JVM tests.
+ * ("Tier policy"): tempo range, confidence floors and octave folding. The rate rule is ours: the incoming track moves to
+ * the outgoing tempo, either way, within 0.9 to 1.1. No Obsidian source is copied; everything here is pure and runs in the JVM tests.
  */
 
 package com.metrolist.shared.playback.automix
 
 import kotlin.math.abs
 import kotlin.math.ln
-import kotlin.math.min
 import com.metrolist.shared.playback.automix.PlannerConstants as C
 
 /** How far a pair of tracks can be tempo matched. */
@@ -29,11 +28,11 @@ enum class MatchTier {
 
 /**
  * The tempo decision for one pair, kept on the plan. Only [MatchTier.BEATMATCHED] changes how the mix is played; the other
- * two tiers are reported for the log (and the tests), with [incomingRate] 1.
+ * two tiers are reported for the log (and the tests), with [incomingRate] 1 and the reason in [detail].
  */
 data class MixMatch(
     val tier: MatchTier,
-    /** Speed of the incoming track relative to the user's own playback speed: 1.0 to 1.1, never below 1. */
+    /** Speed of the incoming track relative to the user's own playback speed: 0.9 to 1.1 (1 for an unmatched pair). */
     val incomingRate: Float = 1f,
     /** Tempo of the outgoing track in BPM (from its beat grid), 0 when unknown. */
     val outgoingBpm: Double = 0.0,
@@ -46,6 +45,8 @@ data class MixMatch(
     /** Bars of four beats in a long blend (8 or 16), 0 for an ordinary-length mix. */
     val longBlendBars: Int = 0,
     val reason: String = "",
+    /** The reason in words with its numbers, for the log: "tempo gap 15% > 10% (outgoing 128.0, incoming 100.0 BPM)". */
+    val detail: String = "",
 ) {
     val isMatched: Boolean get() = tier == MatchTier.BEATMATCHED
 }
@@ -58,6 +59,7 @@ data class TempoDecision(
     val outgoingBpm: Double,
     val incomingBpm: Double,
     val reason: String,
+    val detail: String = "",
 )
 
 object TempoMatcher {
@@ -68,8 +70,10 @@ object TempoMatcher {
     const val REASON_NO_BEAT = "no-beat"
     const val REASON_CONFIDENCE = "beat-confidence"
     const val REASON_DISTANCE = "tempo-distance"
-    const val REASON_INCOMING_FASTER = "incoming-faster"
     const val REASON_SHORT_GRID = "short-beat-grid"
+
+    /** A plan the phase A planner made without a mix (a timed fade): nothing here to match. */
+    const val REASON_PHASE_A_PLAN = "phase-a-plan"
 
     /** Float noise in a tempo read from a grid must not tip a 10.0% pair over the limit; the rate itself is clamped to it. */
     private const val RATE_TOLERANCE = 0.001
@@ -81,12 +85,16 @@ object TempoMatcher {
         return a.bpm.toDouble()
     }
 
+    private fun one(value: Double): String = (kotlin.math.round(value * 10.0) / 10.0).toString()
+
+    private fun two(value: Float): String = (kotlin.math.round(value * 100f) / 100f).toString()
+
     /**
      * Decides how far the pair can be tempo matched. Octave folding is part of the decision: an analyser can report twice or
      * half the tempo of a song (the same song read 145 from one codec and 72.5 from another), so the incoming tempo is tried
      * at 0.5, 1 and 2 times its reported value and the one whose rate lands closest to 1 wins. The rate is the outgoing tempo
-     * over the (folded) incoming tempo, so the incoming track is the one that moves, and only ever upward: a rate under 1
-     * (the incoming track is the faster one) is not matched, because nothing here slows a track down.
+     * over the (folded) incoming tempo, so the incoming track is the one that moves: faster when the outgoing song is faster,
+     * slower when it is slower, within [C.MATCH_MIN_RATE]..[C.MATCH_MAX_RATE]. A pair further apart than that is not matched.
      */
     fun decide(
         out: TrackAnalysis,
@@ -98,23 +106,46 @@ object TempoMatcher {
         fun result(
             tier: MatchTier,
             reason: String,
+            detail: String,
             rate: Double = 1.0,
             octave: Double = 1.0,
             incFolded: Double = incBpm,
-        ) = TempoDecision(tier, rate.toFloat(), octave, outBpm, incFolded, reason)
+        ) = TempoDecision(tier, rate.toFloat(), octave, outBpm, incFolded, reason, detail)
 
-        if (outBpm !in C.MATCH_MIN_BPM..C.MATCH_MAX_BPM || incBpm !in C.MATCH_MIN_BPM..C.MATCH_MAX_BPM) {
-            return result(MatchTier.PLAIN_CROSSFADE, REASON_BPM_RANGE)
+        for ((name, bpm) in listOf("outgoing" to outBpm, "incoming" to incBpm)) {
+            if (bpm !in C.MATCH_MIN_BPM..C.MATCH_MAX_BPM) {
+                return result(
+                    MatchTier.PLAIN_CROSSFADE,
+                    REASON_BPM_RANGE,
+                    "tempo ${one(bpm)} BPM outside ${C.MATCH_MIN_BPM.toInt()}-${C.MATCH_MAX_BPM.toInt()} ($name)",
+                )
+            }
         }
-        if (!out.hasBeatGrid || !inc.hasBeatGrid) return result(MatchTier.PLAIN_CROSSFADE, REASON_NO_GRID)
+        for ((name, track) in listOf("outgoing" to out, "incoming" to inc)) {
+            if (!track.hasBeatGrid) return result(MatchTier.PLAIN_CROSSFADE, REASON_NO_GRID, "no beat grid ($name)")
+        }
         if (out.beatConfidence < C.MATCH_NO_BEAT_CONFIDENCE && inc.beatConfidence < C.MATCH_NO_BEAT_CONFIDENCE) {
-            return result(MatchTier.PLAIN_CROSSFADE, REASON_NO_BEAT)
+            return result(
+                MatchTier.PLAIN_CROSSFADE,
+                REASON_NO_BEAT,
+                "no beat in either song (confidence ${two(out.beatConfidence)} outgoing, ${two(inc.beatConfidence)} incoming)",
+            )
         }
-        if (out.beatConfidence < C.MATCH_MIN_BEAT_CONFIDENCE || inc.beatConfidence < C.MATCH_MIN_BEAT_CONFIDENCE) {
-            return result(MatchTier.DJ_ASSISTED, REASON_CONFIDENCE)
+        val weakest = if (out.beatConfidence <= inc.beatConfidence) "outgoing" to out else "incoming" to inc
+        if (weakest.second.beatConfidence < C.MATCH_MIN_BEAT_CONFIDENCE) {
+            val both = out.beatConfidence < C.MATCH_MIN_BEAT_CONFIDENCE && inc.beatConfidence < C.MATCH_MIN_BEAT_CONFIDENCE
+            val who = if (both) "both, lowest ${weakest.first}" else weakest.first
+            return result(
+                MatchTier.DJ_ASSISTED,
+                REASON_CONFIDENCE,
+                "beat confidence ${two(weakest.second.beatConfidence)} < ${C.MATCH_MIN_BEAT_CONFIDENCE} ($who)",
+            )
         }
-        if ((out.beats?.count ?: 0) < C.MATCH_MIN_BEATS || (inc.beats?.count ?: 0) < C.MATCH_MIN_BEATS) {
-            return result(MatchTier.DJ_ASSISTED, REASON_SHORT_GRID)
+        for ((name, track) in listOf("outgoing" to out, "incoming" to inc)) {
+            val count = track.beats?.count ?: 0
+            if (count < C.MATCH_MIN_BEATS) {
+                return result(MatchTier.DJ_ASSISTED, REASON_SHORT_GRID, "beat grid has $count beats < ${C.MATCH_MIN_BEATS} ($name)")
+            }
         }
 
         // The candidate whose rate is closest to 1 (on a log scale, so 0.9 and 1.11 weigh the same).
@@ -123,12 +154,42 @@ object TempoMatcher {
         for (o in octaves) if (abs(ln(outBpm / (incBpm * o))) < abs(ln(outBpm / (incBpm * best)))) best = o
         val folded = incBpm * best
         val rate = outBpm / folded
+        val octaveNote = if (best == 1.0) "" else " (incoming read x$best)"
         return when {
-            rate > C.MATCH_MAX_RATE + RATE_TOLERANCE -> result(MatchTier.DJ_ASSISTED, REASON_DISTANCE, 1.0, best, folded)
-            rate < 1.0 - C.MATCH_NEUTRAL_BAND -> result(MatchTier.DJ_ASSISTED, REASON_INCOMING_FASTER, 1.0, best, folded)
-            rate < 1.0 -> result(MatchTier.BEATMATCHED, REASON_SAME_TEMPO, 1.0, best, folded)
-            rate - 1.0 <= C.MATCH_NEUTRAL_BAND -> result(MatchTier.BEATMATCHED, REASON_SAME_TEMPO, 1.0, best, folded)
-            else -> result(MatchTier.BEATMATCHED, REASON_MATCHED, min(rate, C.MATCH_MAX_RATE), best, folded)
+            rate > C.MATCH_MAX_RATE + RATE_TOLERANCE || rate < C.MATCH_MIN_RATE - RATE_TOLERANCE -> {
+                val gap = abs(rate - 1.0) * 100.0
+                result(
+                    MatchTier.DJ_ASSISTED,
+                    REASON_DISTANCE,
+                    "tempo gap ${one(gap)}% > ${((C.MATCH_MAX_RATE - 1.0) * 100.0).toInt()}% " +
+                        "(outgoing ${one(outBpm)}, incoming ${one(folded)} BPM)$octaveNote",
+                    1.0,
+                    best,
+                    folded,
+                )
+            }
+
+            abs(rate - 1.0) <= C.MATCH_NEUTRAL_BAND -> {
+                result(
+                    MatchTier.BEATMATCHED,
+                    REASON_SAME_TEMPO,
+                    "same tempo (${one(outBpm)} vs ${one(folded)} BPM)$octaveNote",
+                    1.0,
+                    best,
+                    folded,
+                )
+            }
+
+            else -> {
+                result(
+                    MatchTier.BEATMATCHED,
+                    REASON_MATCHED,
+                    "rate ${(kotlin.math.round(rate * 1000.0) / 1000.0)} (outgoing ${one(outBpm)}, incoming ${one(folded)} BPM)$octaveNote",
+                    rate.coerceIn(C.MATCH_MIN_RATE, C.MATCH_MAX_RATE),
+                    best,
+                    folded,
+                )
+            }
         }
     }
 }

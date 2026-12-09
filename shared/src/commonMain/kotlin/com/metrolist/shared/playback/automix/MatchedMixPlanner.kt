@@ -27,7 +27,8 @@ internal object MatchedMixPlanner {
 
     /**
      * Annotates [plan] (the phase A plan of an analysed mix of [out] into [inc]) with the tempo decision, and rebuilds it on
-     * beats when the pair is matched. Plans that are not analysed mixes (timed, gapless, blocked) come back unchanged.
+     * beats when the pair is matched. A timed plan only gets a note saying why it was not matched; gapless and blocked plans come
+     * back unchanged.
      */
     fun apply(
         plan: AutomixPlan,
@@ -37,7 +38,21 @@ internal object MatchedMixPlanner {
         nextDuration: Long,
         position: Long,
     ): AutomixPlan {
-        if (plan.blocked || plan.isGapless || plan.style != PlanStyle.MIX) return plan
+        if (plan.blocked || plan.isGapless) return plan
+        // A timed fade (low confidence, a window the analysis could not make) has nothing to match: say so in the log, with
+        // the tempo check's own reason.
+        if (plan.style != PlanStyle.MIX) {
+            val tempo = TempoMatcher.decide(out, inc)
+            val note =
+                MixMatch(
+                    tier = MatchTier.PLAIN_CROSSFADE,
+                    outgoingBpm = tempo.outgoingBpm,
+                    incomingBpm = tempo.incomingBpm,
+                    reason = TempoMatcher.REASON_PHASE_A_PLAN,
+                    detail = "planner chose ${plan.style} (${plan.reason}); tempo check: ${tempo.detail}",
+                )
+            return plan.copy(match = note)
+        }
         val decision = TempoMatcher.decide(out, inc)
         val outBeats = out.beatTimesMs()
         val beatMs = out.beats?.intervalMs?.toDouble() ?: 0.0
@@ -49,10 +64,20 @@ internal object MatchedMixPlanner {
                 octave = decision.octave,
                 beatMs = beatMs,
                 reason = decision.reason,
+                detail = decision.detail,
             )
         if (decision.tier != MatchTier.BEATMATCHED || outBeats.size < 2 || beatMs <= 0.0) return plan.copy(match = base)
         val matched = rebuild(plan, out, inc, decision, base, duration, nextDuration, position)
-        return matched ?: plan.copy(match = base.copy(tier = MatchTier.DJ_ASSISTED, reason = REASON_ALIGNMENT, incomingBpm = 0.0))
+        return matched
+            ?: plan.copy(
+                match =
+                    base.copy(
+                        tier = MatchTier.DJ_ASSISTED,
+                        reason = REASON_ALIGNMENT,
+                        incomingBpm = 0.0,
+                        detail = "beats do not line up with the planned window (${decision.detail})",
+                    ),
+            )
     }
 
     private fun rebuild(
@@ -70,7 +95,7 @@ internal object MatchedMixPlanner {
         val period = base.beatMs
         val rate = decision.rate.toDouble()
         val contentEnd = out.contentEndMs.toLong().takeIf { it in 1..duration } ?: duration
-        val latest = (nextDuration * C.MAX_INCOMING_SKIP_FRACTION).toLong()
+        val latest = AutomixPlanner.incomingSkipLimit(nextDuration, inc)
 
         // The window end moves to the nearest beat of the outgoing track that is not after the planned end (so never past the
         // end of the track), by about one beat at most.

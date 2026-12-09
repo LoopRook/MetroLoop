@@ -69,6 +69,12 @@ object PlannerConstants {
     /** The incoming track is never started more than this fraction into itself. */
     const val MAX_INCOMING_SKIP_FRACTION = 0.25
 
+    /**
+     * ... nor more than this far past its audible start, whatever the fraction allows: on an 8-minute track 25% is two
+     * minutes, and a mix-in "drop" that deep into a song is skipping music the listener expects to hear.
+     */
+    const val MAX_INCOMING_SKIP_MS = 45_000L
+
     /** A cue this far past the audible start counts as a real mix-in point rather than "start of the track". */
     const val DISTINCT_MIX_IN_MS = 500L
 
@@ -182,9 +188,10 @@ object PlannerConstants {
     const val MATCH_MIN_BEAT_CONFIDENCE = 0.55f
 
     /**
-     * The incoming track only ever speeds up, by at most 10% (rate 1.0 to 1.1). A rate this far under 1.0 counts as
-     * "the same tempo" and is played at 1.0; anything lower would be a slow-down, which is never done.
+     * The incoming track is played at 0.9 to 1.1 times its speed (at most 10% either way), and a rate within
+     * [MATCH_NEUTRAL_BAND] of 1.0 counts as "the same tempo" and is played at 1.0. The user's own speed is multiplied in.
      */
+    const val MATCH_MIN_RATE = 0.90
     const val MATCH_MAX_RATE = 1.10
     const val MATCH_NEUTRAL_BAND = 0.005
 

@@ -125,12 +125,12 @@ interface AndroidPlaybackPlayer {
     // MetroLoop: Automix phase B.
 
     /**
-     * Speed of the preloaded next player relative to the user's own speed, 1.0 to 1.1 (pitch unchanged). Values outside the
-     * range are clamped: nothing here slows a track down. A factor only counts while that player is the next one.
+     * Speed of the preloaded next player relative to the user's own speed, 0.9 to 1.1 (pitch unchanged). Values outside the
+     * range are clamped. A factor only counts while that player is the next one.
      */
     fun setNextPlaybackRate(factor: Float)
 
-    /** The same for the playing track: the matched incoming track after the swap eases from its rate back to 1.0 with this. */
+    /** The same for the playing track: the matched incoming track after the swap eases from its rate (above or below 1.0) back to 1.0 with this. */
     fun setPrimaryPlaybackRate(factor: Float)
 
     /** How long before the end of the track the position is polled finely, so a mix window that opens early is not missed. */

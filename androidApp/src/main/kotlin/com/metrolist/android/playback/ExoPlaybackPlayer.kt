@@ -149,7 +149,8 @@ private const val SWITCH_READY_BUFFER_MS = 500L
 private const val SWITCH_RETARGET_THRESHOLD_MS = 100L
 private const val MAX_SWITCH_RETARGETS = 3
 private const val STATE_UPDATE_INTERVAL_MS = 100L
-private const val MAX_MATCH_RATE = 1.1f // MetroLoop: Automix phase B, the incoming track never runs more than 10% fast
+private const val MIN_MATCH_RATE = 0.9f // MetroLoop: Automix phase B, a matched track never runs more than 10% off its own speed
+private const val MAX_MATCH_RATE = 1.1f // MetroLoop: Automix phase B
 
 internal fun queuePlaybackSongToRetry(
     selectedSong: SongItem?,
@@ -1347,7 +1348,7 @@ class ExoPlaybackPlayer(
         synchronized(tempoPitchLock) {
             val candidate = nextPlayer ?: return
             nextRatePlayer = candidate
-            nextRateFactor = factor.coerceIn(1f, MAX_MATCH_RATE)
+            nextRateFactor = factor.coerceIn(MIN_MATCH_RATE, MAX_MATCH_RATE)
             setPlaybackParameters(candidate, scaled(currentTempoPitch(), nextRateFactor))
         }
     }
@@ -1355,7 +1356,7 @@ class ExoPlaybackPlayer(
     override fun setPrimaryPlaybackRate(factor: Float) {
         synchronized(tempoPitchLock) {
             primaryRatePlayer = exo
-            primaryRateFactor = factor.coerceIn(1f, MAX_MATCH_RATE)
+            primaryRateFactor = factor.coerceIn(MIN_MATCH_RATE, MAX_MATCH_RATE)
             setPlaybackParameters(exo, scaled(currentTempoPitch(), primaryRateFactor))
         }
     }

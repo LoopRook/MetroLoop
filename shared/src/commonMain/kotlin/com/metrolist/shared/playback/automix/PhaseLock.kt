@@ -21,7 +21,7 @@ object BeatPhase {
     /**
      * How far the incoming beat is ahead of the outgoing one, in ms of outgoing media time, wrapped to half a beat either way.
      * Positive: the incoming beat comes earlier, so the incoming track should slow down to let the other catch up; negative:
-     * it should speed up. Null when either position has no beat grid around it.
+     * it should speed up. (Both are possible: the lock nudges either way around the matched rate.) Null when either position has no beat grid around it.
      *
      * Each track's distance from its own nearest beat is taken in its own timeline. The incoming one is divided by [rate]
      * (it plays that much faster, so its media milliseconds are shorter on the clock), which puts both in the same units.
@@ -52,8 +52,8 @@ object BeatPhase {
      * Where to hold the incoming track before it starts so that, once it is actually playing, its beat meets the outgoing one.
      * The incoming track starts [startLatencyMs] after the command, and the outgoing track has by then moved on by that much
      * plus however far past [plannedStartMs] it already was ([outgoingPositionMs]); during that time the incoming one would
-     * have played [rate] times as fast. [biasMs] holds it slightly back, so the usual residual error is "late", which the lock
-     * can close by speeding up: the lock never slows the incoming track below the user's own speed.
+     * have played [rate] times as fast. There is no bias: the lock can close an error in either direction, so the cue is
+     * centred on the best estimate.
      */
     fun preRolledCueMs(
         cueMs: Long,
@@ -62,10 +62,9 @@ object BeatPhase {
         startLatencyMs: Long,
         rate: Float,
         userSpeed: Float = 1f,
-        biasMs: Long = PhaseLock.PRE_ROLL_BIAS_MS,
     ): Long {
-        val behind = (outgoingPositionMs - plannedStartMs).coerceAtLeast(0L) + (startLatencyMs * userSpeed).toLong() - biasMs
-        return cueMs + (behind.coerceAtLeast(0L) * rate).toLong()
+        val behind = (outgoingPositionMs - plannedStartMs).coerceAtLeast(0L) + (startLatencyMs * userSpeed).toLong()
+        return cueMs + (behind * rate).toLong()
     }
 }
 
@@ -98,9 +97,8 @@ class StartLatencyTracker(
 /**
  * The phase lock of one matched mix. [baseRate] is the matched incoming rate. Every call to [update] gets the clock, the mix
  * progress and the latest phase error ([BeatPhase.errorMs]) and returns the rate the incoming track should be heard at:
- * [baseRate] mostly, a 3% nudge of it when the median of five errors leaves the deadband. The result is kept within
- * [minRate]..[maxRate] (the engine passes 1.0 and 1.1: a matched mix never slows the incoming track down, nor goes above
- * 10% faster). The loop is closed on the measurement itself: nothing assumes how far a nudge moved the phase.
+ * [baseRate] mostly, a 3% nudge of it (faster or slower) when the median of five errors leaves the deadband. The result is
+ * kept within [minRate]..[maxRate] (0.9 and 1.1: never more than 10% off the user's own speed). The loop is closed on the measurement itself: nothing assumes how far a nudge moved the phase.
  */
 class PhaseLock(
     private val baseRate: Float,
@@ -145,11 +143,11 @@ class PhaseLock(
         val median = window.sorted()[SAMPLES / 2]
         lastMedianMs = median
         if (abs(median) <= DEADBAND_MS) return baseRate
-        // Positive error: the incoming beat is early, slow it; negative: speed it up.
+        // Positive error: the incoming beat is early, slow it; negative: it is late, speed it up.
         val wanted = baseRate * (1f + if (median > 0.0) -NUDGE else NUDGE)
         val rate = wanted.coerceIn(minRate, maxRate)
         val fraction = abs(rate - baseRate) / baseRate
-        if (fraction <= 0f) return baseRate // clamped to nothing: there is no room to move the phase this way
+        if (fraction <= 0f) return baseRate // clamped to nothing (the base is at the limit): no room to move the phase this way
         val durationMs = min(max((abs(median) / fraction).toLong(), MIN_NUDGE_MS), MAX_NUDGE_MS)
         nudgeRate = rate
         nudgeUntilMs = nowMs + durationMs
@@ -167,12 +165,9 @@ class PhaseLock(
         const val SETTLE_MS = 400L
         const val ACTIVE_UNTIL_PROGRESS = 0.9f
 
-        /** The matched rate of a mix is never below the user's own speed, nor more than 10% above it. */
-        const val MIN_RATE = 1.0f
+        /** The matched rate of a mix is never more than 10% away from the user's own speed, either way. */
+        const val MIN_RATE = 0.9f
         const val MAX_RATE = 1.1f
-
-        /** The incoming track is held this far back at the start, so the usual residual error is late (see [BeatPhase.preRolledCueMs]). */
-        const val PRE_ROLL_BIAS_MS = 40L
 
         /** After the mix the rate eases back to 1.0 by this much every [EASE_INTERVAL_MS]. */
         const val EASE_STEP = 0.005f

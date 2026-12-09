@@ -926,12 +926,16 @@ class AutomixPlannerTest {
     fun aShortIncomingGridPicksTheLastDownbeatWhenThereAreFewerThanNine() {
         val inc = slowTrack("b", 29)
         assertEquals(8, inc.downbeatTimesMs().size)
-        // Make the 25% limit loose enough that the last downbeat (index 7, 56 s) is reachable.
+        // Make the 25% limit loose enough that the last downbeat (index 7, 56 s) would be reachable by the fraction alone.
         val dur = 240_000L
         val wide = inc.copy(durationMs = dur, contentEndMs = dur.toInt())
         val p = plan(track("a", a4min), track("b", dur), analysis("a", a4min), wide)
-        // The last downbeat (index 7) is the target; the track starts one fade earlier so that point lands on the fade.
-        assertEquals(wide.downbeatTimesMs()[7].toLong() - p.fadeDurationMs, p.incomingCueMs, "min(8, size - 1) picks the last downbeat")
+        // The last downbeat (index 7) is the target, but the cue is also held to 45 s past the audible start (phase B follow-up:
+        // a cue 56 s into a song skips music the listener expects), so the target is the last downbeat within that limit. The
+        // track starts one fade earlier so that point lands on the fade.
+        val limit = AutomixPlanner.incomingSkipLimit(dur, wide)
+        val target = wide.downbeatTimesMs().last { it <= limit }.toLong()
+        assertEquals(target - p.fadeDurationMs, p.incomingCueMs, "the last downbeat within the skip limit")
     }
 
     @Test
