@@ -88,8 +88,11 @@ internal object BlendLength {
         // With no edge in the analysis there is nothing to say how far the music carries: the ordinary 4 bars.
         var bars = if (coverable == null) C.BLEND_SHORT_BARS else snapDown(floor(coverable).toInt())
         bars = minOf(bars, cap)
-        // A blend over 4 bars must not let a tempo gap pull the beats apart by more than the drift budget, and stays under [maxMs].
-        while (bars > C.BLEND_SHORT_BARS && (bars * barMs > maxMs || bars * barMs * driftGap > C.DRIFT_BUDGET_MS)) {
+        // A blend must not let a tempo gap pull the beats apart by more than the drift budget, and a blend over 4 bars stays
+        // under [maxMs]. The budget may take a close-tempo pair (gap up to 7%, the old "close" threshold) down to 2 bars
+        // (the planner's 4 s floor then applies, which is the length the old rule gave); a wider gap keeps the ordinary 4.
+        val floorBars = if (driftGap <= C.DRIFT_FLOOR_GAP) C.BLEND_MIN_BARS else C.BLEND_SHORT_BARS
+        while (bars > floorBars && ((bars > C.BLEND_SHORT_BARS && bars * barMs > maxMs) || bars * barMs * driftGap > C.DRIFT_BUDGET_MS)) {
             bars = snapDown(bars - 1)
         }
         return bars

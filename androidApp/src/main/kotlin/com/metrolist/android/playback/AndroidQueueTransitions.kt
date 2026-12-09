@@ -848,7 +848,8 @@ internal class AndroidQueueTransitions(
                     return@launch
                 }
                 val startPositionMs = player.getRealtimePositionMs()
-                if (mix != null && holdMs > 0L) startLatency.record(SystemClock.elapsedRealtime() - latencyStartedAtMs)
+                // Only a matched mix (which re-seeks to the pre-rolled cue) measures the latency the pre-roll has to cover.
+                if (matchRun != null && holdMs > 0L) startLatency.record(SystemClock.elapsedRealtime() - latencyStartedAtMs)
                 // MetroLoop: Automix. The fade begins where the incoming track actually started rendering (the planned start, or
                 // later when it was slow or the mix began inside the window), so the gains never jump.
                 // A start past the planned end still ramps over a short span (never a jump to the end of the fade).
@@ -994,7 +995,7 @@ internal class AndroidQueueTransitions(
                         Timber.tag(AUTOMIX_TAG).i("match done %s", matchRun.summary())
                         // The outgoing track (and its speed) left with the swap.
                         outgoingMoved = false
-                        easeRateBack(matchRun.incomingRate, matchRun.backMs())
+                        easeRateBack(matchRun.incomingRate, matchRun.backMs(player.playbackSpeed.value))
                     }
                 } else {
                     crossfadeController.cancel()
@@ -1079,7 +1080,7 @@ internal class AndroidQueueTransitions(
         val initialIncomingRate: Float get() = loop.initialIncomingRate
 
         /** How long the incoming song, once it is the only one, takes to return to its own speed (see [RateEase.backMs]). */
-        fun backMs(): Long = RateEase.backMs(incoming.beats?.intervalMs?.toDouble() ?: 0.0, loop.incomingRate)
+        fun backMs(userSpeed: Float): Long = RateEase.backMs(incoming.beats?.intervalMs?.toDouble() ?: 0.0, loop.incomingRate, userSpeed)
 
         /** How far into the incoming track the pre-rolled cue may go (see [BeatPhase.cueLimitMs]). */
         fun cueLimitMs(fadeMs: Long): Long = BeatPhase.cueLimitMs(incoming, fadeMs, baseRate)

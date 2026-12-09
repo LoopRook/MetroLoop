@@ -241,13 +241,18 @@ object RateEase {
         return from + (to - from) * smooth(elapsedMs.toFloat() / durationMs)
     }
 
-    /** How long the return to 1.0 takes for a song of beat period [beatMs] (media ms) playing at [rate]. */
+    /** How long the return to 1.0 takes for a song of beat period [beatMs] (media ms) playing at [rate] and the user's [userSpeed]. */
     fun backMs(
         beatMs: Double,
         rate: Float,
+        userSpeed: Float = 1f,
     ): Long {
-        if (beatMs <= 0.0 || rate <= 0f) return BACK_MIN_MS
-        return (BACK_BARS * 4 * beatMs / rate).toLong().coerceIn(BACK_MIN_MS, BACK_MAX_MS)
+        if (beatMs <= 0.0 || rate <= 0f || userSpeed <= 0f) return BACK_MIN_MS
+        // On the clock a bar lasts its media length divided by everything that speeds the song up: the rate and the user's speed.
+        return kotlin.math
+            .round(BACK_BARS * 4 * beatMs / (rate * userSpeed))
+            .toLong()
+            .coerceIn(BACK_MIN_MS, BACK_MAX_MS)
     }
 
     fun outgoingRampMs(fadeMs: Long): Long = (fadeMs / 2).coerceIn(OUTGOING_RAMP_MIN_MS, OUTGOING_RAMP_MAX_MS)
@@ -331,7 +336,7 @@ class PhaseLockLoop(
     fun errorNow(
         outPositionMs: Long,
         incPositionMs: Long,
-    ): Double? = BeatPhase.errorMs(outBeatsMs, outPositionMs, incBeatsMs, incPositionMs, baseRate, periodMs)
+    ): Double? = BeatPhase.errorMs(outBeatsMs, outPositionMs, incBeatsMs, incPositionMs, rate, periodMs)
 
     /** One frame: null when no tick is due, else what was measured and the rates to apply. */
     fun tick(

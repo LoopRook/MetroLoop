@@ -190,7 +190,7 @@ object AutomixPlanner {
         // MetroLoop phase B: with Match tempo on, a plan that is not a mix still carries a note saying why nothing was matched
         // (it only adds the note to the plan; with the option off this does nothing).
         fun noted(plan: AutomixPlan) =
-            if (settings.matchTempo) MatchedMixPlanner.apply(plan, out, inc, duration, nextDuration, position) else plan
+            if (settings.matchTempo) MatchedMixPlanner.apply(plan, out, inc, duration, nextDuration, position, beatsPerBar(out)) else plan
         if (isLive(current, next)) return noted(liveFade(current.id, duration, position, nextDuration))
 
         val trust = minOf(out.gridTrust(), inc.gridTrust())
@@ -198,7 +198,7 @@ object AutomixPlanner {
             when (trust) {
                 GridTrust.NONE -> return noted(fallbackMix(current.id, duration, position, nextDuration, out, inc, REASON_LOW_CONFIDENCE))
                 GridTrust.BEATS -> beatOnlyMix(current.id, duration, position, nextDuration, out, inc, settings, beatsPerBar(out))
-                GridTrust.BARS -> smartMix(current.id, duration, position, nextDuration, out, inc, settings)
+                GridTrust.BARS -> smartMix(current.id, duration, position, nextDuration, out, inc, settings, beatsPerBar(out))
             }
         if (mix == null) return noted(rescueMix(current.id, duration, position, nextDuration, "invalid-window"))
         // MetroLoop phase B: with Match tempo off this line does nothing, so the plan above is phase A's, untouched.
@@ -360,13 +360,15 @@ object AutomixPlanner {
         out: TrackAnalysis,
         inc: TrackAnalysis,
         settings: PlannerSettings,
+        perBar: Int?,
+        allowLong: Boolean = true,
     ): AutomixPlan? {
         val contentEnd = resolveContentEnd(out, duration)
         val anchor = chooseAnchor(out, contentEnd, position)
         val beatOut = beatMs(out)
 
         // Fade length: the plain overlap, stretched so the incoming intro fits, held inside the window limits.
-        val blend = overlapMs(out, inc, contentEnd, nextDuration, barsTrusted = true)
+        val blend = overlapMs(out, inc, contentEnd, nextDuration, barsTrusted = allowLong, perBar = perBar)
         val overlap = blend.ms
         val minFade =
             if (beatOut > 0.0) {
@@ -404,14 +406,30 @@ object AutomixPlanner {
 
         // The mix may not open earlier than max(fade + 4 s, 18 s) before the end of the music.
         val leadLimit = max(fade + C.LEAD_EXTRA_MS, C.MIN_LEAD_MS.toDouble())
-        val startMs = max(start, contentEnd - leadLimit).roundToLong()
+        var startMs = max(start, contentEnd - leadLimit).roundToLong()
         val endMs = anchor.roundToLong()
+        // A long blend with Match tempo off has no lock: its start goes onto an outgoing bar line (the first one at or after the
+        // planned start, within one bar, so the blend is never longer than planned). The phase check below then only has the
+        // incoming side left to settle.
+        if (blend.long) startMs = barLineAtOrAfter(out, startMs, endMs, C.BEATS_PER_BAR * beatOut)
         val fadeMs = endMs - startMs
         if (startMs < 0L || fadeMs < max(C.MIN_VALID_WINDOW_MS, fadeFloor(anchor, nextDuration)) || endMs > duration) return null
 
         // The incoming track begins early enough that its mix-in point lands inside the fade, but never before it is audible.
         val incomingStart = if (distinctMixIn) max(audible, cue - fadeMs) else cue
-        val cueMs = capIncomingSkip(incomingStart, latest, beatMs(inc))
+        var cueMs = capIncomingSkip(incomingStart, latest, beatMs(inc))
+
+        // B2 fix round 2: a long blend (over 4 bars) with Match tempo off has no lock, so it only makes sense when the two grids
+        // are in phase at its start. The cue goes onto the incoming grid (a bar line when one is near), and when the predicted
+        // beat offset is still over the limit the ordinary 4-bar blend is planned instead.
+        if (blend.long) {
+            val snapped = gridCue(inc, cueMs, latest)
+            val offset = phaseOffsetMs(out, startMs, inc, snapped)
+            if (offset == null || abs(offset) > C.LONG_BLEND_MAX_OFFSET_MS) {
+                return smartMix(trackId, duration, position, nextDuration, out, inc, settings, perBar, allowLong = false)
+            }
+            cueMs = snapped
+        }
 
         return AutomixPlan(
             trackId = trackId,
@@ -424,6 +442,66 @@ object AutomixPlanner {
             style = PlanStyle.MIX,
             reason = REASON_SMART,
         )
+    }
+
+    /** Beat times are whole milliseconds: a bar line this much before the start counts as the start. */
+    private const val GRID_ROUNDING_MS = 10L
+
+    /** The first downbeat of [out] at or after [startMs] and within [barMs] of it, or [startMs] itself when there is none. */
+    private fun barLineAtOrAfter(
+        out: TrackAnalysis,
+        startMs: Long,
+        endMs: Long,
+        barMs: Double,
+    ): Long {
+        val near = out.downbeatTimesMs().firstOrNull { it >= startMs - GRID_ROUNDING_MS }
+        return if (near != null && near - startMs < barMs &&
+            endMs - near >= C.MIN_VALID_WINDOW_MS
+        ) {
+            maxOf(near.toLong(), startMs)
+        } else {
+            startMs
+        }
+    }
+
+    /**
+     * The incoming cue for a long blend: the downbeat nearest [wanted] when one lies within a beat of it, else the nearest
+     * beat, never before the music is audible (50 ms of slack) and never past [latest]. The analysis' own grid times.
+     */
+    private fun gridCue(
+        inc: TrackAnalysis,
+        wanted: Long,
+        latest: Long,
+    ): Long {
+        val from = inc.audibleStartMs - C.GRID_CUE_AUDIBLE_SLACK_MS
+        val beats = inc.beatTimesMs().filter { it >= from && it <= latest }
+        if (beats.isEmpty()) return wanted
+        val beat = beatMs(inc)
+        val nearestBeat = beats.minBy { abs(it - wanted) }
+        val bar = inc.downbeatTimesMs().filter { it >= from && it <= latest }.minByOrNull { abs(it - wanted) }
+        return (if (bar != null && abs(bar - wanted) <= beat) bar else nearestBeat).toLong()
+    }
+
+    /**
+     * Where the incoming beat falls against the outgoing one when the blend opens at [startMs] on the outgoing track and
+     * [cueMs] on the incoming one, in ms of outgoing time, wrapped to half a beat (positive: the incoming beat is late).
+     * Null when either grid is missing. Tempos within 1% are treated as equal: the drift they cause is budgeted separately.
+     */
+    internal fun phaseOffsetMs(
+        out: TrackAnalysis,
+        startMs: Long,
+        inc: TrackAnalysis,
+        cueMs: Long,
+    ): Double? {
+        val outBeats = out.beatTimesMs()
+        val incBeats = inc.beatTimesMs()
+        val period = beatMs(out)
+        if (outBeats.size < 2 || incBeats.size < 2 || period <= 0.0) return null
+        val dOut = startMs - outBeats[MatchedMixPlanner.nearestIndex(outBeats, startMs)]
+        val dInc = cueMs - incBeats[MatchedMixPlanner.nearestIndex(incBeats, cueMs)]
+        var error = (dInc - dOut).toDouble()
+        error -= kotlin.math.round(error / period) * period
+        return error
     }
 
     /** Plain equal power unless the advanced switch is on, which selects Obsidian's FILTER shapes. */
@@ -799,10 +877,12 @@ object AutomixPlanner {
         contentEnd: Long,
         nextDuration: Long,
         barsTrusted: Boolean,
+        perBar: Int? = null,
     ): Overlap {
         val beat = beatMs(out)
         if (beat <= 0.0 || inc.bpm <= 0f) return Overlap(C.OVERLAP_FALLBACK_MS, 0, false)
-        val barMs = C.BEATS_PER_BAR * beat
+        // The bar is the track's own metre (3/4, 6/8 ...) when the analyser reported one, else four beats.
+        val barMs = (perBar?.takeIf { it in C.MIN_BEATS_PER_BAR..C.MAX_BEATS_PER_BAR } ?: C.BEATS_PER_BAR) * beat
         val gap = abs(1.0 - foldedTempoRatio(TempoMatcher.tempoBpm(out), TempoMatcher.tempoBpm(inc)))
         val gridsTrusted =
             out.beatConfidence >= C.MATCH_MIN_BEAT_CONFIDENCE && inc.beatConfidence >= C.MATCH_MIN_BEAT_CONFIDENCE && barsTrusted

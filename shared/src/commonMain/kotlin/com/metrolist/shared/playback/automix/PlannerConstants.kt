@@ -130,6 +130,15 @@ object PlannerConstants {
     const val DRIFT_BUDGET_MS = 60.0
     const val BLEND_MIN_BARS = 2
 
+    /** A tempo gap up to this (the old "close tempo" threshold) may be blended in 2 bars so the drift budget holds. */
+    const val DRIFT_FLOOR_GAP = 0.07
+
+    /** A long blend without a lock must start with the two beat grids this close together (predicted offset, ms). */
+    const val LONG_BLEND_MAX_OFFSET_MS = 20.0
+
+    /** The cue of a long blend may sit this far before the audible start (grid rounding). */
+    const val GRID_CUE_AUDIBLE_SLACK_MS = 50
+
     /** The ordinary blend (the old 16 beats) and the cap for a pair that may not blend long. */
     const val BLEND_SHORT_BARS = 4
 

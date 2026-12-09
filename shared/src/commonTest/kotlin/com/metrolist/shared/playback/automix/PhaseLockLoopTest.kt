@@ -264,6 +264,28 @@ class PhaseLockLoopTest {
     }
 
     @Test
+    fun theErrorIsConvertedWithTheCurrentRateNotTheBaseRate() {
+        // Eight ticks of a 90 ms late incoming beat inside the lock window: the loop moves off its base rate.
+        val outBeats = grid(120.0)
+        val incBeats = grid(120.0)
+        val loop = PhaseLockLoop(1f, outBeats, incBeats, 500.0)
+        var outPos = outBeats[200].toLong()
+        var incPos = incBeats[100].toLong() - 90
+        repeat(12) { i ->
+            loop.tick(5_000_000L + i * 100L, 0.3f, outPos, incPos)
+            outPos += 100
+            incPos += 100
+        }
+        assertTrue(loop.rate != 1f, "rate ${loop.rate}")
+        val out = outBeats[200].toLong() + 400
+        val inc = incBeats[100].toLong() + 1_000 + 170
+        assertEquals(
+            BeatPhase.errorMs(outBeats, out, incBeats, inc, loop.rate, 500.0),
+            loop.errorNow(out, inc),
+        )
+    }
+
+    @Test
     fun withoutASplitTheOutgoingTrackIsLeftAlone() {
         val run = simulate(baseRate = 1.04f, incBpm = 120.0, outBpm = 125.0)
         assertTrue(run.outgoingRates.all { it == 1f })

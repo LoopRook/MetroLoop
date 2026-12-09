@@ -37,6 +37,7 @@ internal object MatchedMixPlanner {
         duration: Long,
         nextDuration: Long,
         position: Long,
+        perBar: Int? = null,
     ): AutomixPlan {
         if (plan.blocked || plan.isGapless) return plan
         // A timed fade (low confidence, a window the analysis could not make) has nothing to match: say so in the log, with
@@ -67,7 +68,7 @@ internal object MatchedMixPlanner {
                 detail = decision.detail,
             )
         if (decision.tier != MatchTier.BEATMATCHED || outBeats.size < 2 || beatMs <= 0.0) return plan.copy(match = base)
-        val matched = rebuild(plan, out, inc, decision, base, duration, nextDuration, position)
+        val matched = rebuild(plan, out, inc, decision, base, duration, nextDuration, position, barBeats(perBar))
         return matched
             ?: plan.copy(
                 match =
@@ -79,6 +80,9 @@ internal object MatchedMixPlanner {
             )
     }
 
+    /** Beats in a bar: the track's reported metre when sane, else four. */
+    private fun barBeats(perBar: Int?): Int = perBar?.takeIf { it in C.MIN_BEATS_PER_BAR..C.MAX_BEATS_PER_BAR } ?: C.BEATS_PER_BAR
+
     private fun rebuild(
         plan: AutomixPlan,
         out: TrackAnalysis,
@@ -88,6 +92,7 @@ internal object MatchedMixPlanner {
         duration: Long,
         nextDuration: Long,
         position: Long,
+        barBeats: Int,
     ): AutomixPlan? {
         val outBeats = out.beatTimesMs()
         val incBeats = inc.beatTimesMs()
@@ -113,9 +118,9 @@ internal object MatchedMixPlanner {
         var count = originalBeats
         var bars = 0
         val shortEndIndex = endIndex
-        val longBars = longBlendBars(out, inc, outBeats, endIndex, cue, rate, period, nextDuration, contentEnd)
+        val longBars = longBlendBars(out, inc, outBeats, endIndex, cue, rate, period, nextDuration, contentEnd, barBeats)
         if (longBars != 0) {
-            val long = 4 * longBars
+            val long = barBeats * longBars
             // Earlier ends only (up to three beats), so the long blend can start on a bar.
             val candidates = (endIndex downTo max(long, endIndex - 3)).filter { it - long >= 0 }
             val bar = candidates.firstOrNull { !barsTrusted || outBeats[it - long] in outDownbeats } ?: candidates.firstOrNull()
@@ -152,8 +157,8 @@ internal object MatchedMixPlanner {
         // An ordinary blend may not come out shorter than phase A's. A long phase A blend (B2) may: snapping the end to a beat can
         // leave the end more than 4 s before the content end, and the lead rule above then shortens the window; the match is kept
         // as long as what is left is still an ordinary blend (4 bars).
-        val phaseALong = plan.fadeDurationMs > C.BLEND_SHORT_BARS * C.BEATS_PER_BAR * period + period
-        val shortest = if (phaseALong) C.BLEND_SHORT_BARS * C.BEATS_PER_BAR * period - period else plan.fadeDurationMs - period - 1.0
+        val phaseALong = plan.fadeDurationMs > C.BLEND_SHORT_BARS * barBeats * period + period
+        val shortest = if (phaseALong) C.BLEND_SHORT_BARS * barBeats * period - period else plan.fadeDurationMs - period - 1.0
         if (bars == 0 && fadeMs < shortest) return null
 
         val shouldStart = position > min(C.MIN_START_POSITION_MS, startMs) && position >= startMs && position < endMs
@@ -191,6 +196,7 @@ internal object MatchedMixPlanner {
         period: Double,
         nextDuration: Long,
         contentEnd: Long,
+        barBeats: Int,
     ): Int {
         val outroStart = out.outroStartMs?.toLong() ?: return 0
         val introEnd = inc.introEndMs?.toLong() ?: return 0
@@ -200,7 +206,7 @@ internal object MatchedMixPlanner {
         if (endMs < contentEnd - C.LEAD_EXTRA_MS) return 0
         val edge = C.LONG_BLEND_EDGE_BEATS * period
         for (bars in intArrayOf(C.BLEND_LONGEST_BARS, C.BLEND_LONG_BARS)) {
-            val fade = bars * 4 * period
+            val fade = bars * barBeats * period
             if (fade > C.LONG_BLEND_MAX_MS) continue
             if (fade > C.MAX_FADE_TRACK_FRACTION * endMs || fade > C.MAX_FADE_TRACK_FRACTION * nextDuration) continue
             val outFrom = endMs - fade

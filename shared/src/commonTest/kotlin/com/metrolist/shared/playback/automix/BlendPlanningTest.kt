@@ -170,7 +170,20 @@ class BlendPlanningTest {
         // 8 bars of 2 s is 16 s: at a 0.2% gap that is 32 ms of drift (fine), at 0.5% 80 ms (over the 60 ms budget).
         assertEquals(8, BlendLength.bars(80_000.0, 80_000.0, bar, longAllowed = true, steady = false, driftGap = 0.002))
         assertEquals(4, BlendLength.bars(80_000.0, 80_000.0, bar, longAllowed = true, steady = false, driftGap = 0.005))
-        assertEquals(4, BlendLength.bars(80_000.0, 80_000.0, bar, longAllowed = true, steady = false, driftGap = 0.01))
+        // Fix round 2: the 4-bar floor no longer bypasses the budget. 1% over 4 bars of 2 s is 80 ms: down to 2 bars.
+        assertEquals(2, BlendLength.bars(80_000.0, 80_000.0, bar, longAllowed = true, steady = false, driftGap = 0.01))
+    }
+
+    @Test
+    fun aMidGapPairIsBlendedInTwoBarsSoTheDriftBudgetHolds() {
+        // 3%: 4 bars of 2 s would drift 240 ms; 2 bars drift 120 ms (and the planner's 4 s floor is the old length).
+        assertEquals(2, BlendLength.bars(80_000.0, 80_000.0, bar, longAllowed = false, steady = false, driftGap = 0.03))
+        assertEquals(2, BlendLength.bars(null, null, bar, longAllowed = false, steady = false, driftGap = 0.067))
+        // A gap wider than the old "close" threshold (7%) keeps the ordinary 4 bars.
+        assertEquals(4, BlendLength.bars(80_000.0, 80_000.0, bar, longAllowed = false, steady = false, driftGap = 0.10))
+        assertEquals(4, BlendLength.bars(80_000.0, 80_000.0, bar, longAllowed = false, steady = false, driftGap = 0.28))
+        // No gap, no drift: 4 bars.
+        assertEquals(4, BlendLength.bars(80_000.0, 80_000.0, bar, longAllowed = false, steady = false, driftGap = 0.0))
     }
 
     @Test
@@ -201,11 +214,22 @@ class BlendPlanningTest {
     }
 
     @Test
-    fun aGapOfAFewPercentGetsTheOrdinaryFourBarsNotAShorterOne() {
+    fun aGapOfAFewPercentIsHeldToTheDriftBudgetAtThreePercent() {
+        // Fix round 2: 3.1% (132), 3.1% (124) and 6.7% (120) blend about 4 s (the planner's floor, the length the old rule gave),
+        // so the drift is no worse than before: 4 s x 3.1% = 125 ms, not the 235 ms of a 7.5 s blend.
         for (inc in listOf(132f, 124f, 120f)) {
             val p = plan(analysisPair(incBpm = inc))
-            assertEquals(4 * bar128, p.fadeDurationMs.toDouble(), bar128 / 2, "inc $inc fade ${p.fadeDurationMs}")
+            assertTrue(p.fadeDurationMs in 3_500L..4_700L, "inc $inc fade ${p.fadeDurationMs}")
+            // The 6.7% pair sits on the same 4 s floor the old rule gave it (250 ms of drift, as before); the 3% pairs are 125 ms.
+            val gap = kotlin.math.abs(1.0 - inc / 128.0)
+            if (gap < 0.05) assertTrue(p.fadeDurationMs * gap <= 135.0, "inc $inc drift ${p.fadeDurationMs * gap} ms")
         }
+    }
+
+    @Test
+    fun aGapWiderThanSevenPercentKeepsTheOrdinaryFourBars() {
+        val p = plan(analysisPair(incBpm = 100f))
+        assertEquals(4 * bar128, p.fadeDurationMs.toDouble(), bar128 / 2, "fade ${p.fadeDurationMs}")
     }
 
     @Test
@@ -249,9 +273,9 @@ class BlendPlanningTest {
         // 128 vs 128.8: 0.6% gap: 8 bars would drift 90 ms, so 4 bars.
         val half = plan(analysisPair(incBpm = 128.8f))
         assertEquals(4 * bar128, half.fadeDurationMs.toDouble(), bar128 / 2, "half ${half.fadeDurationMs}")
-        // 128 vs 132: 3%: not the same tempo at all.
+        // 128 vs 132: 3%: not the same tempo at all, and the drift budget holds it to the 4 s floor.
         val gap = plan(analysisPair(incBpm = 132f))
-        assertEquals(4 * bar128, gap.fadeDurationMs.toDouble(), bar128 / 2)
+        assertTrue(gap.fadeDurationMs <= 4_700L, "gap ${gap.fadeDurationMs}")
     }
 
     @Test
@@ -271,6 +295,104 @@ class BlendPlanningTest {
     fun anUntrustedBeatGridNeverBlendsLong() {
         val p = plan(analysisPair(beatConfidence = 0.4f))
         assertTrue(p.fadeDurationMs <= 12_000L, "fade ${p.fadeDurationMs}")
+    }
+
+    // ---- the phase of a long blend with Match tempo off (fix round 2) ---------------------------------------------------------------
+
+    private fun offsetOf(
+        pair: Pair<TrackAnalysis, TrackAnalysis>,
+        p: AutomixPlan,
+    ) = AutomixPlanner.phaseOffsetMs(pair.first, p.transitionStartMs, pair.second, p.incomingCueMs)
+
+    @Test
+    fun aLongBlendPutsItsCueOnTheIncomingGridSoTheBeatsMeet() {
+        // The fixture's cue is the audible start, 200 ms: 0.43 of a 469 ms beat off the grid. The first fix-round-2 plan snaps it.
+        val pair = analysisPair()
+        val p = plan(pair)
+        assertTrue(p.fadeDurationMs > 12_000L, "still a long blend: ${p.fadeDurationMs}")
+        val offset = offsetOf(pair, p)!!
+        assertTrue(kotlin.math.abs(offset) <= 20.0, "predicted beat offset $offset ms")
+        val beats =
+            pair.second
+                .beatTimesMs()
+                .map { it.toLong() }
+                .toSet()
+        assertTrue(p.incomingCueMs in beats, "cue ${p.incomingCueMs} is on an incoming beat")
+    }
+
+    @Test
+    fun aLongBlendFollowsAnIncomingGridThatDoesNotStartAtZero() {
+        val (out, inc) = analysisPair()
+        val shifted = inc.copy(beats = inc.beats!!.copy(firstMs = 137))
+        val p = plan(out to shifted)
+        assertTrue(p.fadeDurationMs > 12_000L)
+        assertTrue(p.incomingCueMs in shifted.beatTimesMs().map { it.toLong() }.toSet(), "cue ${p.incomingCueMs}")
+        assertTrue(kotlin.math.abs(offsetOf(out to shifted, p)!!) <= 20.0)
+    }
+
+    @Test
+    fun aLongBlendStartPulledOffTheGridByAPhraseBoundaryIsPutBackOnABarLine() {
+        // A phrase boundary 200 ms off the outgoing beat grid pulls the planned start off the grid. Without a lock the two grids
+        // would meet 200 ms apart for the whole blend, so the start moves to the next bar line (a little shorter than 8 bars).
+        val (out, inc) = analysisPair()
+        val offGrid = out.copy(phraseBoundariesMs = listOf(225_200))
+        val p = plan(offGrid to inc)
+        assertTrue(p.fadeDurationMs in (7 * bar128).toLong()..(8 * bar128).toLong() + 1, "fade ${p.fadeDurationMs}")
+        assertTrue(kotlin.math.abs(offsetOf(offGrid to inc, p)!!) <= 20.0, "offset ${offsetOf(offGrid to inc, p)}")
+        assertTrue(p.transitionStartMs in offGrid.downbeatTimesMs().map { it.toLong() }.toSet(), "start ${p.transitionStartMs}")
+    }
+
+    @Test
+    fun aLongBlendWhoseCueCannotBePutOnTheGridKeepsTheShortBlend() {
+        // The incoming music is audible only from 60 s, past the 25% mix-in limit (55 s): no beat of its grid is usable as a cue,
+        // so the cue stays off the grid and a 15 s blend would hold the offset. The plan is the ordinary 4-bar blend.
+        val (out, inc) = analysisPair(introMs = 100_000)
+        val late = inc.copy(audibleStartMs = 60_000)
+        val p = plan(out to late)
+        assertEquals(4 * bar128, p.fadeDurationMs.toDouble(), bar128 / 2, "fade ${p.fadeDurationMs}")
+    }
+
+    @Test
+    fun theOffsetIsMeasuredAgainstTheNearestBeatOfEachGrid() {
+        val (out, inc) = analysisPair()
+        assertEquals(0.0, AutomixPlanner.phaseOffsetMs(out, 225_000, inc, 0)!!, 1.0)
+        assertEquals(200.0, AutomixPlanner.phaseOffsetMs(out, 225_000, inc, 200)!!, 1.0)
+        assertEquals(-200.0, AutomixPlanner.phaseOffsetMs(out, 225_200, inc, 0)!!, 1.0)
+        assertNull(AutomixPlanner.phaseOffsetMs(out.copy(beats = null), 225_000, inc, 0))
+    }
+
+    // ---- the metre (fix round 2) ----------------------------------------------------------------------------------------------------
+
+    @Test
+    fun theBarOfALongBlendIsTheTracksOwnMetre() {
+        val (out, inc) = analysisPair(outBpm = 120f, incBpm = 120f)
+        val four =
+            AutomixPlanner.planWith(
+                PlannerTrack("o", outMs),
+                PlannerTrack("n", incMs),
+                out,
+                inc,
+                0L,
+                PlannerSettings(),
+                PlannerQueueState(),
+            ) {
+                null
+            }
+        val three =
+            AutomixPlanner.planWith(
+                PlannerTrack("o", outMs),
+                PlannerTrack("n", incMs),
+                out,
+                inc,
+                0L,
+                PlannerSettings(),
+                PlannerQueueState(),
+            ) {
+                3
+            }
+        // 8 bars of 4 beats at 120 BPM are 16 s, 8 bars of 3 beats are 12 s.
+        assertEquals(16_000.0, four.fadeDurationMs.toDouble(), 2_000.0, "4/4 ${four.fadeDurationMs}")
+        assertEquals(12_000.0, three.fadeDurationMs.toDouble(), 1_500.0, "3/4 ${three.fadeDurationMs}")
     }
 
     // ---- with Match tempo on --------------------------------------------------------------------------------------------------------

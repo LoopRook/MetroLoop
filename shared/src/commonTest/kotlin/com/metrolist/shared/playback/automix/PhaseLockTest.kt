@@ -386,6 +386,15 @@ class PhaseLockTest {
     }
 
     @Test
+    fun theReturnTakesEightBarsOfWallClockTimeAtTheUsersSpeed() {
+        // 120 BPM at 0.8x: 8 bars last 20 s on the clock (the clamp used to hide that the old formula said 16 s).
+        assertEquals(20_000L, RateEase.backMs(500.0, 1f, 0.8f))
+        assertEquals(12_800L, RateEase.backMs(500.0, 1f, 1.25f))
+        assertEquals(RateEase.backMs(500.0, 1f), RateEase.backMs(500.0, 1f, 1f))
+        assertEquals(RateEase.BACK_MIN_MS, RateEase.backMs(500.0, 1f, 0f))
+    }
+
+    @Test
     fun theOutgoingTrackReachesTheMeetingTempoOverHalfTheBlendHeldToTwoToSixSeconds() {
         assertEquals(2_000L, RateEase.outgoingRampMs(3_000))
         assertEquals(4_000L, RateEase.outgoingRampMs(8_000))
