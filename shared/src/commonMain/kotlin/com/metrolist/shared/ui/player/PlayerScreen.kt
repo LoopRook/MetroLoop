@@ -2780,6 +2780,7 @@ fun PlayerScreen(
                                             // MetroLoop: H8 title-row menu button; like moved to the top bar, share is in the menu.
                                             mlScene.titleActions(
                                                 isLyricsVisible = uiState.isLyricsVisible,
+                                                like = mlScene.like(isLiked, toggleDisplayedLike), // MetroLoop: T21 heart when no top bar
                                                 isLyricsExpanded = uiState.isLyricsExpanded,
                                                 onToggleLyricsExpanded = { viewModel.setLyricsExpanded(!uiState.isLyricsExpanded) },
                                                 onShowLyricsMenu = { showLyricsMenu = true },
