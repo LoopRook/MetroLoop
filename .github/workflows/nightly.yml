@@ -17,7 +17,9 @@ concurrency:
 jobs:
   version:
     name: Resolve nightly version
-    if: github.ref == 'refs/heads/main'
+    # MetroLoop: nightlies publish a Metrolist release with upstream secrets. Every other
+    # job in this workflow needs this one, so the guard skips the whole fork run.
+    if: github.repository == 'MetrolistGroup/Metrolist' && github.ref == 'refs/heads/main'
     runs-on: ${{ github.event_name == 'schedule' && 'blacksmith-2vcpu-ubuntu-2604;scheduling=flex' || 'blacksmith-2vcpu-ubuntu-2604' }}
     timeout-minutes: 5
     outputs:

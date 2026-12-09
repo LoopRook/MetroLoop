@@ -1,0 +1,216 @@
+name: MetroLoop upstream sync
+
+# MetroLoop: merge Metrolist main every week and run the fork gate on the result.
+# A clean merge that passes the gate opens a PR to main. A conflict, or a gate
+# failure, opens an issue. Manual repair steps live in docs/metroloop/hooks.md.
+on:
+  schedule:
+    # Mondays 06:00 UTC, so the result is ready at the start of the week.
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+# Minimal: push the dated sync branch, open its PR, and file the failure issue.
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: metroloop-upstream-sync
+  cancel-in-progress: false
+
+env:
+  UPSTREAM_REPOSITORY: MetrolistGroup/Metrolist
+  UPSTREAM_BRANCH: main
+
+jobs:
+  sync:
+    name: Merge upstream and run the gate
+    runs-on: ubuntu-latest
+    # The first run also builds the Linux FFmpeg natives from source; later runs restore the cache.
+    timeout-minutes: 180
+    steps:
+      - name: Check out main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Fetch upstream main
+        id: upstream
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --no-tags "https://github.com/$UPSTREAM_REPOSITORY.git" "$UPSTREAM_BRANCH"
+          echo "sha=$(git rev-parse FETCH_HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Merge upstream main onto a dated branch
+        id: merge
+        shell: bash
+        env:
+          UPSTREAM_SHA: ${{ steps.upstream.outputs.sha }}
+        run: |
+          set -euo pipefail
+          branch="metroloop/upstream-sync-$(date -u +%Y-%m-%d)"
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+          # Quiet weeks leave main already containing upstream; skip without a red run.
+          if git merge-base --is-ancestor "$UPSTREAM_SHA" HEAD; then
+            echo "status=current" >> "$GITHUB_OUTPUT"
+            echo "main already contains $UPSTREAM_SHA."
+            exit 0
+          fi
+          git switch -c "$branch"
+          # Merging a fetch result needs an identity; the Actions bot matches the token's author.
+          if git -c user.name="github-actions[bot]" \
+               -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+               merge --no-ff --no-edit "$UPSTREAM_SHA" \
+               -m "Merge upstream Metrolist main into $branch"; then
+            echo "status=merged" >> "$GITHUB_OUTPUT"
+            echo "Merged $UPSTREAM_SHA without conflicts."
+          else
+            git diff --name-only --diff-filter=U | sort -u > "$RUNNER_TEMP/conflicting-files.txt"
+            git merge --abort
+            echo "status=conflict" >> "$GITHUB_OUTPUT"
+            echo "Conflicting files:"
+            cat "$RUNNER_TEMP/conflicting-files.txt"
+          fi
+
+      - name: Push the sync branch
+        if: steps.merge.outputs.status == 'merged'
+        shell: bash
+        env:
+          BRANCH: ${{ steps.merge.outputs.branch }}
+        run: |
+          set -euo pipefail
+          # A same-day rerun replaces the previous branch; its PR follows the new commit.
+          git push --force origin "HEAD:refs/heads/$BRANCH"
+
+      - name: Check out submodules
+        if: steps.merge.outputs.status == 'merged'
+        shell: bash
+        run: |
+          git submodule sync --recursive
+          git submodule update --init --recursive
+
+      - name: Prepare desktop FFmpeg
+        if: steps.merge.outputs.status == 'merged'
+        uses: ./.github/actions/desktop-ffmpeg
+        with:
+          platform: linux-x86_64
+
+      # Same JDK and Gradle setup as the inherited Android build.
+      - name: Prepare CI Gradle
+        if: steps.merge.outputs.status == 'merged'
+        uses: ./.github/actions/prepare-ci-gradle
+        with:
+          cache-scope: metroloop-upstream-sync
+          persist-configuration-cache: 'false'
+
+      - name: Set up Android SDK
+        if: steps.merge.outputs.status == 'merged'
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+        with:
+          accept-android-sdk-licenses: false
+          packages: ''
+
+      - name: Install Android SDK packages
+        if: steps.merge.outputs.status == 'merged'
+        shell: bash
+        run: android --sdk="$ANDROID_HOME" --no-metrics sdk install platform-tools < <(yes)
+
+      - name: Run the MetroLoop gate
+        id: gate
+        if: steps.merge.outputs.status == 'merged'
+        shell: bash
+        env:
+          JAVA_TOOL_OPTIONS: -Djava.awt.headless=true
+        run: |
+          set -euo pipefail
+          ./gradlew \
+            :shared:desktopTest \
+            --tests 'com.metrolist.shared.ui.obsidian.*' \
+            --tests 'com.metrolist.shared.playback.automix.*' \
+            :shared:ktlintCheck \
+            :androidApp:ktlintCheck \
+            :androidApp:assembleDebug \
+            :desktopApp:compileKotlinJvm \
+            --no-daemon \
+            "-Dorg.gradle.jvmargs=-Xmx8g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC -Dfile.encoding=UTF-8"
+
+      - name: Open or update the sync pull request
+        if: steps.merge.outputs.status == 'merged' && steps.gate.outcome == 'success'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ steps.merge.outputs.branch }}
+        run: |
+          set -euo pipefail
+          body="$RUNNER_TEMP/pull-request.md"
+          cat > "$body" <<EOF
+          Weekly merge of \`${UPSTREAM_REPOSITORY}\` main into \`main\`.
+
+          The gate passed: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}
+
+          Before merging, check the hook table in [docs/metroloop/hooks.md](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/blob/main/docs/metroloop/hooks.md): a clean text merge can still drop a \`// MetroLoop:\` hook or one of the untagged changes.
+          EOF
+          existing="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --base main --state open --json number --jq '.[0].number // empty')"
+          if [[ -n "$existing" ]]; then
+            gh pr comment "$existing" --repo "$GITHUB_REPOSITORY" --body-file "$body"
+          else
+            gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$BRANCH" \
+              --title "Merge upstream Metrolist main ($(date -u +%Y-%m-%d))" \
+              --body-file "$body"
+          fi
+
+      - name: Report a merge conflict
+        if: always() && steps.merge.outputs.status == 'conflict'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPSTREAM_SHA: ${{ steps.upstream.outputs.sha }}
+        run: |
+          set -euo pipefail
+          body="$RUNNER_TEMP/issue.md"
+          {
+            echo "The scheduled merge of \`${UPSTREAM_REPOSITORY}\` main (\`${UPSTREAM_SHA}\`) conflicts with this fork, so nothing was merged or pushed."
+            echo
+            echo "## Conflicting files"
+            echo
+            sed 's/^/- `/' "$RUNNER_TEMP/conflicting-files.txt" | sed 's/$/`/'
+            echo
+            echo "Resolve the merge by hand, keeping fork-only files and re-applying each \`// MetroLoop:\` hunk."
+            echo
+            echo "Repair steps: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/blob/main/docs/metroloop/hooks.md"
+          } > "$body"
+          gh issue create --repo "$GITHUB_REPOSITORY" \
+            --title "MetroLoop upstream sync conflict ($(date -u +%Y-%m-%d))" \
+            --body-file "$body"
+
+      - name: Report a failed gate
+        if: failure() && steps.gate.outcome == 'failure'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ steps.merge.outputs.branch }}
+          UPSTREAM_SHA: ${{ steps.upstream.outputs.sha }}
+        run: |
+          set -euo pipefail
+          body="$RUNNER_TEMP/issue.md"
+          base="$(git merge-base origin/main "$UPSTREAM_SHA")"
+          {
+            echo "The merge of \`${UPSTREAM_REPOSITORY}\` main (\`${UPSTREAM_SHA}\`) was clean and is pushed as \`${BRANCH}\`, but the gate failed: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+            echo
+            echo "## Files changed on both sides"
+            echo
+            echo "These files changed upstream and in the fork since the merge base, so a hook may have been dropped even without a conflict:"
+            echo
+            comm -12 \
+              <(git diff --name-only "$base" origin/main | sort) \
+              <(git diff --name-only "$base" HEAD | sort) |
+              sed 's/^/- `/' | sed 's/$/`/' || true
+            echo
+            echo "Repair steps: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/blob/main/docs/metroloop/hooks.md"
+          } > "$body"
+          gh issue create --repo "$GITHUB_REPOSITORY" \
+            --title "MetroLoop upstream sync gate failed ($(date -u +%Y-%m-%d))" \
+            --body-file "$body"

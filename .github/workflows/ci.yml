@@ -19,7 +19,9 @@ concurrency:
 jobs:
   changes:
     name: Select checks and repository checks
-    if: ${{ !github.event.pull_request.draft }}
+    # MetroLoop: the daily main run only refreshes upstream caches and costs iOS minutes.
+    # Fork PRs and manual runs still get the plain checks; every other job needs this one.
+    if: ${{ !github.event.pull_request.draft && (github.event_name != 'schedule' || github.repository == 'MetrolistGroup/Metrolist') }}
     runs-on: blacksmith-2vcpu-ubuntu-2604
     timeout-minutes: 5
     outputs:
