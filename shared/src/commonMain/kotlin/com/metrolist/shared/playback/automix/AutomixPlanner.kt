@@ -19,6 +19,7 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.round
 import kotlin.math.roundToLong
 import com.metrolist.shared.playback.automix.PlannerConstants as C
 
@@ -205,7 +206,9 @@ object AutomixPlanner {
                 rescueMix(current.id, duration, position, nextDuration, "invalid-window").copy(note = noWindowNote(trust, out, duration)),
             )
         }
-        // MetroLoop phase B: with Match tempo off this line does nothing, so the plan above is phase A's, untouched.
+        // MetroLoop phase B: with Match tempo off this line does nothing. The plan above is phase A's apart from one deliberate
+        // B3 change that applies with Automix on whatever Match tempo says: beatOnlyMix ends a window at the last beat when a
+        // quiet tail (up to 8 s, 16 beats) follows it, where phase A fell back to a timed fade (see docs/metroloop/hooks.md).
         return noted(mix)
     }
 
@@ -565,7 +568,11 @@ object AutomixPlanner {
         val beats = out.beatTimesMs()
         val contentEnd = resolveContentEnd(out, duration)
         val endIndex = beats.indexOfLast { it <= contentEnd }
-        if (beat <= 0.0 || endIndex < 0 || contentEnd - beats[endIndex] > endSnapLimitMs(beat)) return null
+        if (beat <= 0.0 || endIndex < 0) return null
+        // The window may end up to 2 beats before the content end. A longer tail (the ring-out the beat tracker leaves out) only
+        // counts when it is quiet: a grid that merely stopped early would otherwise cut real music.
+        val ringOut = tailIsRingOut(out, beats[endIndex], contentEnd)
+        if (contentEnd - beats[endIndex] > endSnapLimitMs(beat, ringOut)) return null
         val endMs = beats[endIndex].toLong()
 
         val minFade = (C.MIN_FADE_BEATS * beat).coerceIn(C.MIN_FADE_FLOOR_MS, C.MIN_FADE_CEIL_MS)
@@ -606,8 +613,48 @@ object AutomixPlanner {
         )
     }
 
-    /** How far before the content end the last beat of the outgoing grid may be and still end a beat-only window (see the constants). */
-    internal fun endSnapLimitMs(beat: Double): Double = max(C.BEAT_ONLY_END_SNAP_BEATS * beat, C.BEAT_ONLY_END_SNAP_MAX_MS.toDouble())
+    /**
+     * How far before the content end the last beat of the outgoing grid may be and still end a beat-only window: 2 beats, or when
+     * the tail is a [ringOut] up to 8 s but at most 16 beats (see the constants).
+     */
+    internal fun endSnapLimitMs(
+        beat: Double,
+        ringOut: Boolean = true,
+    ): Double {
+        val short = C.BEAT_ONLY_END_SNAP_BEATS * beat
+        if (!ringOut) return short
+        return max(short, min(C.BEAT_ONLY_END_SNAP_MAX_MS.toDouble(), C.BEAT_ONLY_END_SNAP_MAX_BEATS * beat))
+    }
+
+    /** Mean energy of the tail [lastBeatMs, contentEnd) against the 16 s before the last beat; null without an energy curve. */
+    internal fun tailEnergyRatio(
+        out: TrackAnalysis,
+        lastBeatMs: Int,
+        contentEnd: Long,
+    ): Double? {
+        val curve = out.energyCurve ?: return null
+        if (curve.stepMs <= 0 || curve.levels.isEmpty()) return null
+
+        fun mean(
+            fromMs: Long,
+            toMs: Long,
+        ): Double? {
+            val first = (max(0L, fromMs) / curve.stepMs).toInt().coerceAtMost(curve.levels.size - 1)
+            val last = (toMs / curve.stepMs).toInt().coerceIn(first, curve.levels.size - 1)
+            val n = last - first + 1
+            return if (n <= 0) null else (first..last).sumOf { curve.levels[it].toDouble() } / n
+        }
+        val tail = mean(lastBeatMs.toLong(), contentEnd) ?: return null
+        val body = mean(lastBeatMs.toLong() - C.RING_OUT_BODY_MS, lastBeatMs.toLong()) ?: return null
+        return if (body <= 0.0) null else tail / body
+    }
+
+    /** True when the tail after the last beat is quiet (see [tailEnergyRatio], [C.RING_OUT_MAX_ENERGY_RATIO]); false without proof. */
+    internal fun tailIsRingOut(
+        out: TrackAnalysis,
+        lastBeatMs: Int,
+        contentEnd: Long,
+    ): Boolean = tailEnergyRatio(out, lastBeatMs, contentEnd)?.let { it <= C.RING_OUT_MAX_ENERGY_RATIO } ?: false
 
     /** The numbers behind a plan that found no window, for the `note=` of the log line. */
     private fun noWindowNote(
@@ -620,8 +667,11 @@ object AutomixPlanner {
         val beat = beatMs(out)
         val lastBeat = beats.lastOrNull { it <= contentEnd }
         val tail = lastBeat?.let { contentEnd - it }
+        val ratio = lastBeat?.let { tailEnergyRatio(out, it, contentEnd) }
+        val ringOut = lastBeat?.let { tailIsRingOut(out, it, contentEnd) } ?: false
         return "no window: trust=$trust beats=${beats.size} beatMs=${beat.toLong()} contentEnd=$contentEnd " +
-            "lastBeat=${lastBeat ?: "none"} tailMs=${tail ?: "n/a"} snapLimitMs=${endSnapLimitMs(beat).toLong()}"
+            "lastBeat=${lastBeat ?: "none"} tailMs=${tail ?: "n/a"} tailEnergy=${ratio?.let { round(it * 100.0) / 100.0 } ?: "n/a"} " +
+            "snapLimitMs=${endSnapLimitMs(beat, ringOut).toLong()}"
     }
 
     /**

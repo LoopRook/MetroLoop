@@ -54,6 +54,8 @@ data class MixMatch(
     val beatMs: Double = 0.0,
     /** Bars of four beats in a long blend (8 or 16), 0 for an ordinary-length mix. */
     val longBlendBars: Int = 0,
+    /** Beats in the blend window of a matched mix (B3: a long blend without a trusted downbeat is counted in beats, so bars = 0). */
+    val blendBeats: Int = 0,
     val reason: String = "",
     /** The reason in words with its numbers, for the log: "tempo gap 15% > 10% (outgoing 128.0, incoming 100.0 BPM)". */
     val detail: String = "",

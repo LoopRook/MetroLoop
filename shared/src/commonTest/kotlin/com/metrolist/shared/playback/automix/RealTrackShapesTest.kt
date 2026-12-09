@@ -25,19 +25,39 @@ class RealTrackShapesTest {
         return a.copy(beats = BeatGrid(grid.firstMs, grid.intervalMs, List(keep) { 0 }))
     }
 
+    /** Energy that is [body] until [tailMs] before the content end and [tail] after it (a ring-out when [tail] is low). */
+    private fun tailEnergy(
+        tailMs: Int,
+        tail: Int,
+        body: Int = 600,
+    ): EnergyCurve =
+        EnergyCurve(
+            stepMs = 500,
+            scale = 0.3f,
+            levels = List((outMs / 500).toInt() + 1) { if (it * 500L >= outMs - tailMs) tail else body },
+        )
+
+    /** [trusted] gives the pair a trusted downbeat (confidence 0.8); else 0.05, so only the beats are trusted. */
     private fun out(
         bpm: Float,
         tailMs: Int = 0,
         outroStartMs: Int? = null,
         energy: Boolean = false,
+        trusted: Boolean = false,
+        tailLevel: Int? = 100,
     ) = withTail(
         matchAnalysis(
             "o",
             outMs,
             bpm = bpm,
-            downbeatConfidence = 0.05f,
+            downbeatConfidence = if (trusted) 0.8f else 0.05f,
             outroStartMs = outroStartMs,
-            energy = if (energy) flatEnergy(outMs) else null,
+            energy =
+                when {
+                    energy -> flatEnergy(outMs)
+                    tailMs > 0 && tailLevel != null -> tailEnergy(tailMs, tailLevel)
+                    else -> null
+                },
         ),
         tailMs,
     )
@@ -46,11 +66,12 @@ class RealTrackShapesTest {
         bpm: Float,
         introEndMs: Int? = null,
         energy: Boolean = false,
+        trusted: Boolean = false,
     ) = matchAnalysis(
         "n",
         incMs,
         bpm = bpm,
-        downbeatConfidence = 0.05f,
+        downbeatConfidence = if (trusted) 0.8f else 0.05f,
         introEndMs = introEndMs,
         energy = if (energy) flatEnergy(incMs) else null,
     )
@@ -103,10 +124,43 @@ class RealTrackShapesTest {
     }
 
     @Test
-    fun theSnapLimitIsTwoBeatsOrEightSecondsWhicheverIsMore() {
+    fun aLoudTailIsNeverStretchedOver() {
+        // The grid ends 5 s early but the music goes on at full level: the tracker may simply have stopped. Two beats, as before.
+        val loud = plan(out(100f, tailMs = 5_000, tailLevel = 600), inc(100f))
+        assertEquals("automix-fallback-invalid-window", loud.reason)
+        assertTrue(Regex("tailEnergy=1(\\.0)?[ )]").containsMatchIn(loud.note), loud.note)
+        // No energy curve at all is no proof either.
+        val unknown = plan(out(100f, tailMs = 5_000, tailLevel = null), inc(100f))
+        assertEquals("automix-fallback-invalid-window", unknown.reason)
+        assertTrue("tailEnergy=n/a" in unknown.note, unknown.note)
+        // A tail of up to two beats needs no proof.
+        assertEquals("automix-planned-beat-only", plan(out(100f), inc(100f)).reason)
+    }
+
+    @Test
+    fun aQuietTailIsHeldToSixteenBeatsToo() {
+        // 200 BPM: 16 beats are 4.8 s, so a 6 s ring-out is refused and a 4 s one is taken.
+        assertEquals("automix-fallback-invalid-window", plan(out(200f, tailMs = 6_000), inc(200f)).reason)
+        assertEquals("automix-planned-beat-only", plan(out(200f, tailMs = 4_000), inc(200f)).reason)
+    }
+
+    @Test
+    fun theSnapLimitIsTwoBeatsOrAQuietTailOfEightSecondsAtMostSixteenBeats() {
         assertEquals(8_000.0, AutomixPlanner.endSnapLimitMs(500.0))
+        assertEquals(1_000.0, AutomixPlanner.endSnapLimitMs(500.0, ringOut = false))
+        assertEquals(4_800.0, AutomixPlanner.endSnapLimitMs(300.0))
         assertEquals(8_000.0, AutomixPlanner.endSnapLimitMs(3_000.0))
         assertEquals(10_000.0, AutomixPlanner.endSnapLimitMs(5_000.0))
+    }
+
+    @Test
+    fun theTailEnergyRatioIsTheTailAgainstTheSixteenSecondsBefore() {
+        val o = out(100f, tailMs = 5_000, tailLevel = 150)
+        val lastBeat = o.beatTimesMs().last()
+        // 150 against 600, with the beat grid ending up to a beat before the level drops: between 0.25 and 0.4.
+        assertEquals(0.32, AutomixPlanner.tailEnergyRatio(o, lastBeat, o.contentEndMs.toLong())!!, 0.1)
+        assertTrue(AutomixPlanner.tailIsRingOut(o, lastBeat, o.contentEndMs.toLong()))
+        assertEquals(null, AutomixPlanner.tailEnergyRatio(out(100f), lastBeat, o.contentEndMs.toLong()))
     }
 
     // ---- matched blends long enough to hear --------------------------------------------------------------------------------------
@@ -135,27 +189,47 @@ class RealTrackShapesTest {
         assertTrue(off.fadeDurationMs < 9_000L, "off ${off.fadeDurationMs}")
     }
 
-    // ---- long blends need one calm side, not two ----------------------------------------------------------------------------------
+    // ---- long blends need one calm side, and bars need a trusted downbeat ----------------------------------------------------------------
 
     @Test
-    fun aCalmIntroAloneGivesEightBars() {
-        val p = plan(out(120f), inc(120f, introEndMs = 60_000, energy = true), on)
+    fun aCalmIntroAloneGivesEightBarsWhenTheDownbeatIsTrusted() {
+        val p = plan(out(120f, trusted = true), inc(120f, introEndMs = 60_000, energy = true, trusted = true), on)
         assertEquals(8, p.match?.longBlendBars, "${p.reason} ${p.match}")
+        assertEquals(32, p.match?.blendBeats)
         assertEquals("automix-beatmatched-long", p.reason)
         assertEquals(16_000.0, p.fadeDurationMs.toDouble(), 600.0)
     }
 
     @Test
-    fun aCalmOutroAloneGivesEightBars() {
-        val p = plan(out(120f, outroStartMs = 150_000, energy = true), inc(120f), on)
+    fun aCalmOutroAloneGivesEightBarsWhenTheDownbeatIsTrusted() {
+        val p = plan(out(120f, outroStartMs = 150_000, energy = true, trusted = true), inc(120f, trusted = true), on)
         assertEquals(8, p.match?.longBlendBars, "${p.reason} ${p.match}")
     }
 
     @Test
-    fun twoCalmSidesGiveSixteenBars() {
-        val p = plan(out(120f, outroStartMs = 150_000, energy = true), inc(120f, introEndMs = 80_000, energy = true), on)
+    fun twoCalmSidesGiveSixteenBarsWhenTheDownbeatIsTrusted() {
+        val p =
+            plan(
+                out(120f, outroStartMs = 150_000, energy = true, trusted = true),
+                inc(120f, introEndMs = 80_000, energy = true, trusted = true),
+                on,
+            )
         assertEquals(16, p.match?.longBlendBars, "${p.reason} ${p.match}")
         assertEquals(32_000.0, p.fadeDurationMs.toDouble(), 600.0)
+    }
+
+    @Test
+    fun withoutATrustedDownbeatALongBlendIsThirtyTwoBeatsNotBars() {
+        // The same calm intro, but only the beats are trusted: no bars to count, no phrase to open on. 32 beats, bars = 0.
+        val p = plan(out(120f), inc(120f, introEndMs = 60_000, energy = true), on)
+        assertEquals("automix-beatmatched-long", p.reason)
+        assertEquals(0, p.match?.longBlendBars)
+        assertEquals(32, p.match?.blendBeats)
+        assertEquals(16_000.0, p.fadeDurationMs.toDouble(), 600.0)
+        assertTrue(" beats=32 " in AutomixTransitions.describe(p, currentAnalysed = true, nextAnalysed = true))
+        // Two calm sides do not make it longer: 16 bars would need the bars.
+        val both = plan(out(120f, outroStartMs = 150_000, energy = true), inc(120f, introEndMs = 80_000, energy = true), on)
+        assertEquals(32, both.match?.blendBeats)
     }
 
     @Test
@@ -163,14 +237,16 @@ class RealTrackShapesTest {
         val p = plan(out(120f), inc(120f), on)
         assertEquals(0, p.match?.longBlendBars)
         assertTrue(p.fadeDurationMs < 12_100L, "fade ${p.fadeDurationMs}")
+        assertTrue(p.reason != "automix-beatmatched-long")
     }
 
     @Test
     fun aCalmEdgeThatIsNotSteadyDoesNotCount() {
         // An intro that covers the blend but whose energy swings (not steady, as on the real tracks of the B2 log).
         val swinging = EnergyCurve(stepMs = 500, scale = 0.3f, levels = List((incMs / 500).toInt() + 1) { if (it % 4 < 2) 100 else 900 })
-        val i = inc(120f, introEndMs = 60_000).copy(energyCurve = swinging)
-        val p = plan(out(120f), i, on)
+        val i = inc(120f, introEndMs = 60_000, trusted = true).copy(energyCurve = swinging)
+        val p = plan(out(120f, trusted = true), i, on)
         assertEquals(0, p.match?.longBlendBars)
+        assertTrue(p.reason != "automix-beatmatched-long")
     }
 }

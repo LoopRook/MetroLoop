@@ -315,7 +315,7 @@ object AutomixTransitions {
             ""
         } else {
             " match=${match.tier} rate=${match.incomingRate} octave=${match.octave} bpm=${tenth(match.outgoingBpm)}->" +
-                "${tenth(match.incomingBpm)} bars=${match.longBlendBars} why=${match.reason}" +
+                "${tenth(match.incomingBpm)} bars=${match.longBlendBars} beats=${match.blendBeats} why=${match.reason}" +
                 (if (match.detail.isEmpty()) "" else " (${match.detail})")
         }
 }

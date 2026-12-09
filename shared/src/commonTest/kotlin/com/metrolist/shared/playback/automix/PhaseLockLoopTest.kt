@@ -108,7 +108,10 @@ class PhaseLockLoopTest {
     @Test
     fun withoutAnyTickTheSummaryReportsNoSamples() {
         val loop = PhaseLockLoop(1f, grid(120.0), grid(120.0), 500.0)
-        assertEquals("samples=0 within20ms=n/a maxAbsMs=0.0 corrections=0 rate=1.0 outgoingRate=1.0", loop.summary())
+        assertEquals(
+            "samples=0 within20ms=n/a maxAbsMs=0.0 corrections=0 rate=1.0 outgoingRate=1.0 allSamples=0 within20msAll=n/a settledMs=n/a",
+            loop.summary(),
+        )
     }
 
     @Test
@@ -417,5 +420,55 @@ class PhaseLockLoopTest {
                 )
             }
         }
+    }
+
+    // ---- B3 review: headroom at the tempo extremes, and the summary counts every sample -----------------------------------------------
+
+    @Test
+    fun aPairAtTheTenPercentLimitStillCorrectsALateStart() {
+        // Incoming 10% slower (base rate 1.10), the outgoing track moving to 0.9535. A late incoming beat asks for a faster rate:
+        // the heard rate may not leave 0.9..1.1, but the relative rate can rise as the outgoing track slows down.
+        val run =
+            simulate(
+                outBpm = 120.0,
+                incBpm = 120.0 / 1.10,
+                baseRate = 1.10f,
+                startErrorMs = -40.0,
+                durationMs = 9_000,
+                outgoingTarget = 0.9535f,
+                outgoingRampMs = 2_400,
+            )
+        assertTrue(run.rates.max() > 1.105f, "the lock never moved off the base: max ${run.rates.max()}")
+        assertTrue(run.incomingRates.all { it <= 1.1f + 1e-4f }, "heard ${run.incomingRates.max()}")
+        assertTrue(run.incomingRates.all { it >= 0.9f - 1e-4f })
+        assertTrue(abs(run.finalError!!) < 40.0, "final ${run.finalError}")
+    }
+
+    @Test
+    fun aPairAtTheOtherLimitStillCorrectsAnEarlyStart() {
+        val run =
+            simulate(
+                outBpm = 120.0,
+                incBpm = 120.0 / 0.90,
+                baseRate = 0.90f,
+                startErrorMs = 40.0,
+                durationMs = 9_000,
+                outgoingTarget = 1.0541f,
+                outgoingRampMs = 2_400,
+            )
+        assertTrue(run.rates.min() < 0.895f, "the lock never moved off the base: min ${run.rates.min()}")
+        assertTrue(run.incomingRates.all { it >= 0.9f - 1e-4f }, "heard ${run.incomingRates.min()}")
+        assertTrue(run.incomingRates.all { it <= 1.1f + 1e-4f })
+    }
+
+    @Test
+    fun theSummaryCountsTheSettlingSamplesInTheAllFigure() {
+        val run = simulate(startErrorMs = 0.0, durationMs = 6_000, reportBias = ::freshPlayerBias)
+        // The settled share is perfect, the all-sample share is lower by exactly the bogus first ticks.
+        assertEquals(100, 100 * run.loop.withinTwentyMs / run.loop.samples)
+        assertTrue(run.loop.allSamples > run.loop.samples)
+        assertTrue(run.loop.allWithinTwentyMs < run.loop.allSamples)
+        assertTrue(run.loop.summary().contains("within20msAll="), run.loop.summary())
+        assertTrue(run.loop.summary().contains("settledMs="), run.loop.summary())
     }
 }

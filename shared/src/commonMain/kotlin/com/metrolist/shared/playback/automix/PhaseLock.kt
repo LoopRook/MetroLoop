@@ -114,6 +114,34 @@ class StartLatencyTracker(
         while (samples.size > WINDOW) samples.removeFirst()
     }
 
+    /** What [calibrate] took from one mix: the latency its settled error implies, and what went into the estimate. */
+    class Calibration(
+        val inferredMs: Long,
+        val recordedMs: Long,
+    )
+
+    /**
+     * Learns from one matched mix: the latency its first settled error implies ([BeatPhase.calibratedLatencyMs]) goes into the
+     * estimate, bounded to [MAX_STEP_MS] either side of the current estimate (the latency varies from mix to mix, so a single
+     * mix is a nudge to a prior, never a jump). Null, and nothing recorded, when [preRollClamped]: the held cue was cut at the
+     * planner's limit, so the settled error is the cut (the whole shortfall), not the latency, and recording it would feed its
+     * own shortfall back into the next pre-roll (the B3 review's ratchet). The lock still works on that mix; only the
+     * calibration skips it.
+     */
+    fun calibrate(
+        usedMs: Long,
+        settledErrorMs: Double,
+        userSpeed: Float,
+        preRollClamped: Boolean,
+    ): Calibration? {
+        if (preRollClamped) return null
+        val inferred = BeatPhase.calibratedLatencyMs(usedMs, settledErrorMs, userSpeed)
+        val now = estimateMs()
+        val recorded = inferred.coerceIn(now - MAX_STEP_MS, now + MAX_STEP_MS).coerceAtLeast(0L)
+        record(recorded)
+        return Calibration(inferred, recorded)
+    }
+
     /** The estimate, or [initialMs] before anything was measured. */
     fun estimateMs(): Long {
         if (samples.isEmpty()) return initialMs
@@ -126,6 +154,9 @@ class StartLatencyTracker(
         const val DEFAULT_MS = 180L
         const val WINDOW = 5
         const val MAX_PLAUSIBLE_MS = 800L
+
+        /** One mix moves the estimate by at most this much (the B2 log implied 94, 168 and 246 ms for three mixes in a row). */
+        const val MAX_STEP_MS = 80L
     }
 }
 
@@ -148,12 +179,14 @@ class PhaseLock(
     private var filled = 0
     private var next = 0
     private var correcting = false
+    private var heldWanted = 0f
+    private var reversalVotes = 0
 
-    /** The last median error in ms (what the log shows), null before the first five samples. */
+    /** The last median error in ms (what the log shows), null before the first [MIN_SAMPLES] samples. */
     var lastMedianMs: Double? = null
         private set
 
-    /** The first median ever taken: the error before any correction acted (null until [SAMPLES] samples came in). */
+    /** The first median ever taken: the error before any correction acted (null until [MIN_SAMPLES] samples came in). */
     var firstMedianMs: Double? = null
         private set
 
@@ -179,12 +212,19 @@ class PhaseLock(
         window[next] = errorMs
         next = (next + 1) % SAMPLES
         if (filled < SAMPLES) filled++
-        if (filled < SAMPLES) return baseRate
-        val median = window.sorted()[SAMPLES / 2]
+        if (filled < MIN_SAMPLES) return baseRate
+        // The median of what there is (3 samples at first, up to 5): reacts after 300 ms but is smoother as the window fills.
+        val median = window.copyOf(filled).sorted()[filled / 2]
         lastMedianMs = median
         if (firstMedianMs == null) firstMedianMs = median
         // Positive error: the incoming beat is early, slow it; negative: it is late, speed it up.
-        val wanted = if (abs(median) <= DEADBAND_MS) 0f else (-median / horizonMs).toFloat().coerceIn(-MAX_CORRECTION, MAX_CORRECTION)
+        val asked = if (abs(median) <= DEADBAND_MS) 0f else (-median / horizonMs).toFloat().coerceIn(-MAX_CORRECTION, MAX_CORRECTION)
+        // A noisy measurement must not swing the rate back and forth: reversing a correction takes two medians in a row on the
+        // other side (the B2 log's errors jump by 40-50 ms between neighbouring ticks). Starting one or ending one is immediate.
+        val reversing = heldWanted != 0f && asked != 0f && (asked > 0f) != (heldWanted > 0f)
+        reversalVotes = if (reversing) reversalVotes + 1 else 0
+        val wanted = if (reversing && reversalVotes < REVERSAL_VOTES) heldWanted else asked
+        heldWanted = wanted
         val rate = (baseRate * (1f + wanted)).coerceIn(minRate, maxRate)
         // Clamped to nothing (the base is at the limit): no room to move the phase this way.
         correction = if (rate == baseRate) 0f else (rate - baseRate) / baseRate
@@ -197,6 +237,8 @@ class PhaseLock(
     private fun rateFor(fraction: Float): Float = (baseRate * (1f + fraction)).coerceIn(minRate, maxRate)
 
     private fun reset() {
+        heldWanted = 0f
+        reversalVotes = 0
         filled = 0
         next = 0
         correction = 0f
@@ -207,7 +249,12 @@ class PhaseLock(
         /** The correction horizon for a blend of [blendMs]: a quarter of it, between [MIN_HORIZON_MS] and [HORIZON_MS]. */
         fun horizonFor(blendMs: Long): Double = (blendMs / 4.0).coerceIn(MIN_HORIZON_MS, HORIZON_MS)
 
-        const val SAMPLES = 3
+        /** The median window: up to this many samples, but the lock acts from [MIN_SAMPLES]. */
+        const val SAMPLES = 5
+        const val MIN_SAMPLES = 3
+
+        /** Medians in a row on the other side of a running correction before it reverses. */
+        const val REVERSAL_VOTES = 2
         const val DEADBAND_MS = 8.0
 
         /** The correction closes an error in about this long: a 40 ms error asks for 2%, 100 ms or more for the 5% bound. */
@@ -224,8 +271,8 @@ class PhaseLock(
         const val MIN_RATE = 0.9f
         const val MAX_RATE = 1.1f
 
-        /** The rate moves by at most this much every [EASE_INTERVAL_MS]. */
-        const val EASE_STEP = 0.005f
+        /** The rate moves by at most this much every [EASE_INTERVAL_MS] (3% a second; B2 had 5%, which can wobble audibly). */
+        const val EASE_STEP = 0.003f
         const val EASE_INTERVAL_MS = 100L
     }
 }
@@ -331,7 +378,10 @@ class PhaseLockLoop(
     horizonMs: Double = PhaseLock.HORIZON_MS,
 ) {
     private val gate = TickGate(PhaseLock.EASE_INTERVAL_MS)
-    private val lock = PhaseLock(baseRate, horizonMs = horizonMs)
+
+    // The lock works on the rate relative to the outgoing track with room either side of the base (a pair at the 10% limit has
+    // none inside 0.9..1.1); what is heard (relative x outgoing speed) is held to 0.9..1.1 below.
+    private val lock = PhaseLock(baseRate, RELATIVE_MIN, RELATIVE_MAX, horizonMs)
     private var startedAtMs = 0L
     private var started = false
 
@@ -354,6 +404,12 @@ class PhaseLockLoop(
     var withinTwentyMs: Int = 0
         private set
     var maxAbsErrorMs: Double = 0.0
+        private set
+
+    /** Every sample, the settling ones too (the plan's acceptance, "within 20 ms for 90% of the mix", counts them all). */
+    var allSamples: Int = 0
+        private set
+    var allWithinTwentyMs: Int = 0
         private set
     val corrections: Int get() = lock.corrections
 
@@ -401,6 +457,10 @@ class PhaseLockLoop(
         // B2 test showed +40 ms at the start and -124 ms 200 ms later, for a beat that had not moved). Neither the lock nor the
         // statistics use those samples.
         val settling = nowMs - startedAtMs < SETTLE_MS
+        if (error != null) {
+            allSamples++
+            if (abs(error) <= WITHIN_MS) allWithinTwentyMs++
+        }
         if (error != null && !settling) {
             samples++
             if (abs(error) <= WITHIN_MS) withinTwentyMs++
@@ -408,11 +468,11 @@ class PhaseLockLoop(
         }
         val correctionsBefore = lock.corrections
         val target = lock.update(nowMs, progress, if (settling) null else error)
-        val nextRate = RateSlew.step(rate, target)
         val incomingBefore = incomingRate
         val outgoingBefore = outgoingRate
-        rate = nextRate
         outgoingRate = RateEase.rateAt(outgoingStart, outgoingTarget, nowMs - startedAtMs, outgoingRampMs)
+        // The slewed rate, held so that the heard incoming rate stays inside 0.9..1.1 of the user's speed whatever the lock asked.
+        rate = RateSlew.step(rate, target).coerceIn(PhaseLock.MIN_RATE / outgoingRate, PhaseLock.MAX_RATE / outgoingRate)
         return Tick(
             error,
             rate,
@@ -429,12 +489,18 @@ class PhaseLockLoop(
     /** The `match done` statistics. */
     fun summary(): String {
         val share = if (samples > 0) "${round(100.0 * withinTwentyMs / samples).toInt()}%" else "n/a"
+        val all = if (allSamples > 0) "${round(100.0 * allWithinTwentyMs / allSamples).toInt()}%" else "n/a"
         return "samples=$samples within20ms=$share maxAbsMs=${tenth(maxAbsErrorMs)} corrections=$corrections " +
-            "rate=${tenth4(incomingRate.toDouble())} outgoingRate=${tenth4(outgoingRate.toDouble())}"
+            "rate=${tenth4(incomingRate.toDouble())} outgoingRate=${tenth4(outgoingRate.toDouble())} " +
+            "allSamples=$allSamples within20msAll=$all settledMs=${settledErrorMs?.let { tenth(it) } ?: "n/a"}"
     }
 
     companion object {
         const val WITHIN_MS = 20.0
+
+        /** The lock's own bounds on the relative rate; the heard rate is held to [PhaseLock.MIN_RATE]..[PhaseLock.MAX_RATE]. */
+        const val RELATIVE_MIN = 0.8f
+        const val RELATIVE_MAX = 1.25f
 
         /** The first part of a mix in which the incoming player's reported position is not used (see [tick]). */
         const val SETTLE_MS = 400L

@@ -150,7 +150,89 @@ class PhaseLockTest {
         assertEquals(1_000.0, PhaseLock.horizonFor(0))
     }
 
+    // ---- B3 review: the calibration must not ratchet and must not jump ----------------------------------------------------------
+
+    @Test
+    fun aClampedPreRollNeverCalibrates() {
+        val t = StartLatencyTracker()
+        assertEquals(null, t.calibrate(180, -400.0, 1f, preRollClamped = true))
+        assertEquals(StartLatencyTracker.DEFAULT_MS, t.estimateMs())
+    }
+
+    @Test
+    fun aMixThatIsClampedEveryTimeDoesNotGrowTheEstimate() {
+        // The B3 review's H1: the held cue sits on the planner's limit, so the incoming starts late by the whole pre-roll and the
+        // settled error is that shortfall. Without the guard each mix adds it and the next one is cut again, up to the 800 ms cap.
+        val t = StartLatencyTracker()
+        val cue = 20_000L
+        val limit = cue // the planner's cue is the limit: no room to pre-roll at all
+        repeat(8) {
+            val used = t.estimateMs()
+            val unclamped = BeatPhase.preRolledCueMs(cue, 100_000, 102_000, used, 1f)
+            val hold = BeatPhase.preRolledCueMs(cue, 100_000, 102_000, used, 1f, limitMs = limit)
+            val clamped = hold < unclamped
+            assertTrue(clamped, "the pre-roll should be cut here")
+            // The shortfall (what the cut left out) shows up as a late beat.
+            t.calibrate(used, -(unclamped - hold).toDouble(), 1f, clamped)
+        }
+        assertEquals(StartLatencyTracker.DEFAULT_MS, t.estimateMs())
+    }
+
+    @Test
+    fun oneMixMovesTheEstimateByAtMostEightyMilliseconds() {
+        val t = StartLatencyTracker()
+        // The settled error says 600 ms: the estimate takes the bounded step, not the jump.
+        val c = t.calibrate(180, -420.0, 1f, preRollClamped = false)!!
+        assertEquals(600L, c.inferredMs)
+        assertEquals(180L + StartLatencyTracker.MAX_STEP_MS, c.recordedMs)
+        assertEquals(260L, t.estimateMs())
+        // And downward the same, never below zero.
+        val d = StartLatencyTracker(100)
+        assertEquals(20L, d.calibrate(100, 500.0, 1f, false)!!.recordedMs)
+        assertEquals(0L, StartLatencyTracker(40).calibrate(40, 500.0, 1f, false)!!.recordedMs)
+    }
+
+    @Test
+    fun aVaryingLatencyIsATrackedPriorNotAChase() {
+        // The B2 log implied 246, 168, 94 ms for three mixes in a row; one wild mix (500 ms) in the middle must not drag the next
+        // pre-rolls far.
+        val t = StartLatencyTracker()
+        for (truth in listOf(246L, 168L, 94L, 500L, 150L, 170L, 160L)) {
+            val used = t.estimateMs()
+            t.calibrate(used, (used - truth).toDouble(), 1f, false)
+        }
+        // The median of the last five bounded samples sits in the normal band, not near the 500 ms outlier.
+        assertTrue(t.estimateMs() in 120L..260L, "estimate ${t.estimateMs()}")
+    }
+
     // ---- the lock --------------------------------------------------------------------------------------------------------------
+
+    @Test
+    fun aSingleSampleOnTheOtherSideDoesNotReverseARunningCorrection() {
+        val lock = PhaseLock(1.0f)
+        val (running, t1) = feed(lock, 0, 5, -50.0) // late beat: speeding up
+        assertTrue(running > 1.02f, "running $running")
+        // One early sample (+50): the median of five is still late, so nothing changes anyway.
+        val (afterOne, t2) = feed(lock, t1, 1, 50.0)
+        assertEquals(running, afterOne, 0.0005f)
+        // Three early samples make the median early: the first such median is held, the second reverses.
+        val (first, t3) = feed(lock, t2, 2, 50.0)
+        assertTrue(first > 1.0f, "held at $first")
+        val (second, _) = feed(lock, t3, 1, 50.0)
+        assertTrue(second < 1.0f, "reversed to $second")
+    }
+
+    @Test
+    fun theWindowGrowsToFiveSamplesAndTheMedianUsesWhatThereIs() {
+        val lock = PhaseLock(1.0f)
+        feed(lock, 0, 3, -40.0)
+        assertEquals(-40.0, lock.lastMedianMs!!, 0.001)
+        assertEquals(-40.0, lock.firstMedianMs!!, 0.001)
+        // Two outliers among five do not move the median.
+        val l2 = PhaseLock(1.0f)
+        for (e in listOf(-30.0, 400.0, -32.0, -31.0, -500.0)) l2.update(0, 0.3f, e)
+        assertEquals(-31.0, l2.lastMedianMs!!, 0.001)
+    }
 
     /** Feeds [n] equal samples 100 ms apart starting at [from]; returns the last rate and the clock after. */
     private fun feed(
@@ -356,7 +438,7 @@ class PhaseLockTest {
     // ---- easing back ------------------------------------------------------------------------------------------------------------
 
     @Test
-    fun theRateEasesBackByHalfAPercentPerStepFromEitherSide() {
+    fun theRateEasesBackByAThirdOfAPercentPerStepFromEitherSide() {
         for (from in listOf(1.1f, 0.9f)) {
             var rate = from
             var steps = 0
@@ -368,14 +450,14 @@ class PhaseLockTest {
                 rate = next
                 steps++
             }
-            assertTrue(steps in 20..21, "from $from steps $steps") // 0.10 / 0.005 at 100 ms each: about two seconds, never a jump
+            assertTrue(steps in 33..34, "from $from steps $steps") // 0.10 / 0.003 at 100 ms each: about three seconds, never a jump
         }
     }
 
     @Test
     fun theSlewLimitsRisesToo() {
-        assertEquals(1.005f, RateSlew.step(1.0f, 1.1f), 1e-6f)
-        assertEquals(1.0f, RateSlew.step(1.003f, 1.0f))
+        assertEquals(1.003f, RateSlew.step(1.0f, 1.1f), 1e-6f)
+        assertEquals(1.0f, RateSlew.step(1.002f, 1.0f))
     }
 
     // ---- the slow ease (B2) --------------------------------------------------------------------------------------------------------
@@ -445,13 +527,16 @@ class PhaseLockTest {
 
     @Test
     fun theEaseConstantsAreTheOwnersNumbers() {
-        assertEquals(0.005f, PhaseLock.EASE_STEP)
+        assertEquals(0.003f, PhaseLock.EASE_STEP)
         assertEquals(100L, PhaseLock.EASE_INTERVAL_MS)
         assertEquals(8.0, PhaseLock.DEADBAND_MS)
         assertEquals(0.05f, PhaseLock.MAX_CORRECTION)
         assertEquals(2_000.0, PhaseLock.HORIZON_MS)
         assertEquals(1_000.0, PhaseLock.MIN_HORIZON_MS)
-        assertEquals(3, PhaseLock.SAMPLES)
+        assertEquals(5, PhaseLock.SAMPLES)
+        assertEquals(3, PhaseLock.MIN_SAMPLES)
+        assertEquals(2, PhaseLock.REVERSAL_VOTES)
+        assertEquals(80L, StartLatencyTracker.MAX_STEP_MS)
         assertEquals(400L, PhaseLockLoop.SETTLE_MS)
         assertEquals(0.9f, PhaseLock.ACTIVE_UNTIL_PROGRESS)
         assertEquals(0.9f, PhaseLock.MIN_RATE)

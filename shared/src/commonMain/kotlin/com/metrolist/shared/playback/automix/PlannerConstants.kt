@@ -190,6 +190,13 @@ object PlannerConstants {
     const val BEAT_ONLY_END_SNAP_BEATS = 2
     const val BEAT_ONLY_END_SNAP_MAX_MS = 8_000L
 
+    /** ...but never more than this many beats (a 200 BPM song would otherwise lose 26 beats), and only for a quiet tail. */
+    const val BEAT_ONLY_END_SNAP_MAX_BEATS = 16
+
+    /** The tail after the last beat is a ring-out when its mean energy is at most this share of the 16 s before it. */
+    const val RING_OUT_MAX_ENERGY_RATIO = 0.5
+    const val RING_OUT_BODY_MS = 16_000
+
     /** Below this the bar phase is a guess (A1-4 review M4: about 0.2; clean clicks 0.74-0.78, noise 0.11): beats may be trusted, bars are not. */
     const val MIN_DOWNBEAT_CONFIDENCE = 0.2f
 
@@ -243,5 +250,8 @@ object PlannerConstants {
      * (B2 listening test). It is held to [MATCHED_MAX_MS], so a slow song gets fewer beats rather than a longer blend.
      */
     const val MATCHED_MIN_BEATS = 16
+
+    /** A long blend without a trusted downbeat has no bars to count: it is this many beats (32 = what 8 bars would be). */
+    const val LONG_BLEND_UNTRUSTED_BEATS = 32
     const val MATCHED_MAX_MS = 12_000.0
 }
