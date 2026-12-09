@@ -33,4 +33,6 @@
     <string name="metroloop_option_linear_glow">Linear glow</string>
     <string name="metroloop_option_off">Off</string>
     <string name="metroloop_option_crossfade">Crossfade</string>
+    <!-- Replaces disable_animated_artwork_on_mobile_data_desc on that one switch (hook in AppearanceSettingsRegistration.kt); the title stays upstream's. -->
+    <string name="metroloop_animated_artwork_mobile_data_desc">Show still artwork instead of animated covers and Canvas videos while on mobile data.</string>
 </resources>

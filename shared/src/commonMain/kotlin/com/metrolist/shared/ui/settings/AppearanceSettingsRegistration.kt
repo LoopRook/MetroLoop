@@ -876,7 +876,7 @@ internal fun SettingsUiRegistryBuilder.registerAppearanceSettings(host: SharedSe
                     switch(
                         id = "disableAnimatedArtworkOnMobileData",
                         title = stringResource(Res.string.disable_animated_artwork_on_mobile_data),
-                        description = stringResource(Res.string.disable_animated_artwork_on_mobile_data_desc),
+                        description = stringResource(Res.string.metroloop_animated_artwork_mobile_data_desc), // MetroLoop: Canvas wording
                         checked = settings.disableAnimatedArtworkOnMobileData,
                     ) { settings.disableAnimatedArtworkOnMobileData = it }
                 }
