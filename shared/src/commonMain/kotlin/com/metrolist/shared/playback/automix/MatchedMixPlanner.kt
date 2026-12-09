@@ -11,6 +11,7 @@
 package com.metrolist.shared.playback.automix
 
 import kotlin.math.abs
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToLong
@@ -117,33 +118,44 @@ internal object MatchedMixPlanner {
 
         var count = originalBeats
         var bars = 0
+        var longBlend = false
         val shortEndIndex = endIndex
-        val longBars = longBlendBars(out, inc, outBeats, endIndex, cue, rate, period, nextDuration, contentEnd, barBeats)
-        if (longBars != 0) {
-            val long = barBeats * longBars
+        val longPlan = longBlendBars(out, inc, outBeats, endIndex, cue, rate, period, nextDuration, contentEnd, barBeats, barsTrusted)
+        if (longPlan.beats != 0) {
+            val long = longPlan.beats
             // Earlier ends only (up to three beats), so the long blend can start on a bar.
             val candidates = (endIndex downTo max(long, endIndex - 3)).filter { it - long >= 0 }
             val bar = candidates.firstOrNull { !barsTrusted || outBeats[it - long] in outDownbeats } ?: candidates.firstOrNull()
             if (bar != null) {
                 endIndex = bar
                 count = long
-                bars = longBars
+                bars = longPlan.bars
+                longBlend = true
             }
+        }
+
+        // B3: an ordinary matched blend is at least 16 beats (see C.MATCHED_MIN_BEATS), when the tracks and the 40% rule allow it.
+        fun matchedLength(): Int {
+            val wanted = min(C.MATCHED_MIN_BEATS, floor(C.MATCHED_MAX_MS / period).toInt())
+            val share = C.MAX_FADE_TRACK_FRACTION * min(outBeats[shortEndIndex].toDouble(), nextDuration.toDouble())
+            return if (wanted > originalBeats && wanted * period <= share && shortEndIndex - wanted >= 0) wanted else originalBeats
         }
 
         // A long blend that does not fit falls back to the ordinary length instead of giving the match up.
         fun backToNormalLength() {
             endIndex = shortEndIndex
-            count = originalBeats
+            count = matchedLength()
             bars = 0
+            longBlend = false
         }
-        if (bars != 0 && endIndex - count < 0) backToNormalLength()
+        if (!longBlend) count = matchedLength()
+        if (longBlend && endIndex - count < 0) backToNormalLength()
         if (endIndex - count < 0) return null
 
         // The window may not open earlier than max(fade + 4 s, 18 s) before the end of the music.
         fun opensTooEarly(n: Int) = outBeats[endIndex - n] < contentEnd - max(n * period + C.LEAD_EXTRA_MS, C.MIN_LEAD_MS.toDouble())
         while (count > 1 && endIndex - count >= 0 && opensTooEarly(count)) {
-            if (bars != 0) {
+            if (longBlend) {
                 backToNormalLength()
                 continue
             }
@@ -159,7 +171,7 @@ internal object MatchedMixPlanner {
         // as long as what is left is still an ordinary blend (4 bars).
         val phaseALong = plan.fadeDurationMs > C.BLEND_SHORT_BARS * barBeats * period + period
         val shortest = if (phaseALong) C.BLEND_SHORT_BARS * barBeats * period - period else plan.fadeDurationMs - period - 1.0
-        if (bars == 0 && fadeMs < shortest) return null
+        if (!longBlend && fadeMs < shortest) return null
 
         val shouldStart = position > min(C.MIN_START_POSITION_MS, startMs) && position >= startMs && position < endMs
         return plan.copy(
@@ -168,12 +180,13 @@ internal object MatchedMixPlanner {
             transitionEndMs = endMs,
             incomingCueMs = cue,
             fadeDurationMs = fadeMs,
-            reason = if (bars != 0) REASON_BEATMATCHED_LONG else REASON_BEATMATCHED,
+            reason = if (longBlend) REASON_BEATMATCHED_LONG else REASON_BEATMATCHED,
             match =
                 base.copy(
                     incomingRate = decision.rate,
                     outgoingRate = decision.outgoingRate,
                     longBlendBars = bars,
+                    blendBeats = count,
                     reason = decision.reason,
                     beatMs = period,
                 ),
@@ -181,8 +194,9 @@ internal object MatchedMixPlanner {
     }
 
     /**
-     * 16 or 8 bars when both tracks carry a long, steady stretch for it: the outgoing outro covers the whole blend, the
-     * incoming intro covers everything the incoming track plays during it, both stretches are steady, the keys do not clash
+     * 16 bars when both tracks carry a long, steady stretch for it (the outgoing outro covers the whole blend and the incoming
+     * intro covers everything the incoming track plays during it, both stretches steady), 8 bars when one of them does (B3: the
+     * B2 test found no pair with both). The keys must not clash
      * (Camelot, see [KeyCompat]), and the blend fits the limits (32 s, 40% of either track). Else 0, and the phase A length
      * stays (which, since B2, is itself sized from the same edges).
      */
@@ -197,25 +211,55 @@ internal object MatchedMixPlanner {
         nextDuration: Long,
         contentEnd: Long,
         barBeats: Int,
-    ): Int {
-        val outroStart = out.outroStartMs?.toLong() ?: return 0
-        val introEnd = inc.introEndMs?.toLong() ?: return 0
+        barsTrusted: Boolean,
+    ): LongBlend {
+        // B3: one calm side is enough for 8 bars (a bare intro under a full outgoing song, or a full incoming song over an outro).
+        val outroStart = out.outroStartMs?.toLong()
+        val introEnd = inc.introEndMs?.toLong()
+        if (outroStart == null && introEnd == null) return LongBlend.NONE
         // Keys are a weak hint (B2): an unknown or untrusted key never blocks, a clash on the Camelot wheel keeps the blend short.
-        if (KeyCompat.verdict(out, inc) == KeyVerdict.CLASH) return 0
+        if (KeyCompat.verdict(out, inc) == KeyVerdict.CLASH) return LongBlend.NONE
         val endMs = outBeats[endIndex].toDouble()
-        if (endMs < contentEnd - C.LEAD_EXTRA_MS) return 0
+        // The window may end before the content end by the ring-out that has no beat (see C.BEAT_ONLY_END_SNAP_MAX_MS).
+        if (endMs < contentEnd - max(C.LEAD_EXTRA_MS, C.BEAT_ONLY_END_SNAP_MAX_MS)) return LongBlend.NONE
         val edge = C.LONG_BLEND_EDGE_BEATS * period
-        for (bars in intArrayOf(C.BLEND_LONGEST_BARS, C.BLEND_LONG_BARS)) {
-            val fade = bars * barBeats * period
+        // With trusted bars: 16 bars (both sides calm) or 8 bars (one). Without a trusted downbeat there are no bars to count and a
+        // blend would open mid-phrase, so it is counted in beats instead (32, one calm side is enough); the lock keeps the beats.
+        val lengths =
+            if (barsTrusted) {
+                listOf(
+                    LongBlend(C.BLEND_LONGEST_BARS, C.BLEND_LONGEST_BARS * barBeats),
+                    LongBlend(
+                        C.BLEND_LONG_BARS,
+                        C.BLEND_LONG_BARS * barBeats,
+                    ),
+                )
+            } else {
+                listOf(LongBlend(0, C.LONG_BLEND_UNTRUSTED_BEATS))
+            }
+        for (candidate in lengths) {
+            val bars = candidate.bars
+            val fade = candidate.beats * period
             if (fade > C.LONG_BLEND_MAX_MS) continue
             if (fade > C.MAX_FADE_TRACK_FRACTION * endMs || fade > C.MAX_FADE_TRACK_FRACTION * nextDuration) continue
             val outFrom = endMs - fade
             val incTo = cueMs + fade * rate
-            if (outroStart > outFrom + edge || introEnd < incTo - edge) continue
-            if (!steady(out.energyCurve, outFrom, endMs) || !steady(inc.energyCurve, cueMs.toDouble(), incTo)) continue
-            return bars
+            val outCalm = outroStart != null && outroStart <= outFrom + edge && steady(out.energyCurve, outFrom, endMs)
+            val incCalm = introEnd != null && introEnd >= incTo - edge && steady(inc.energyCurve, cueMs.toDouble(), incTo)
+            // The longest blend needs both sides calm.
+            if (if (bars == C.BLEND_LONGEST_BARS) outCalm && incCalm else outCalm || incCalm) return candidate
         }
-        return 0
+        return LongBlend.NONE
+    }
+
+    /** A long blend: [beats] beats of the outgoing grid, [bars] of them counted in bars (0 when the downbeat is not trusted). */
+    private class LongBlend(
+        val bars: Int,
+        val beats: Int,
+    ) {
+        companion object {
+            val NONE = LongBlend(0, 0)
+        }
     }
 
     /** True when the level over [fromMs, toMs) is steady: enough samples and a standard deviation within 30% of the mean. */

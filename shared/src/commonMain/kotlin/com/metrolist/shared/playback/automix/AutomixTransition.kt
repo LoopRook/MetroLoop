@@ -304,7 +304,8 @@ object AutomixTransitions {
         "plan cur=${plan.trackId} next=${plan.nextTrackId} style=${plan.style} reason=${plan.reason} " +
             "start=${plan.transitionStartMs} end=${plan.transitionEndMs} fade=${plan.fadeDurationMs} cue=${plan.incomingCueMs} " +
             "curve=${plan.gainCurve.riseShape}/${plan.gainCurve.fallShape} blocked=${plan.blocked} " +
-            "analysis=cur:$currentAnalysed,next:$nextAnalysed" + describeMatch(plan.match)
+            "analysis=cur:$currentAnalysed,next:$nextAnalysed" + describeMatch(plan.match) +
+            (if (plan.note.isEmpty()) "" else " note=(${plan.note})")
 
     // MetroLoop: Automix phase B. Only plans made with "Match tempo" on carry a match, so the line is unchanged when it is off.
     private fun tenth(value: Double): Double = kotlin.math.round(value * 10.0) / 10.0
@@ -314,7 +315,7 @@ object AutomixTransitions {
             ""
         } else {
             " match=${match.tier} rate=${match.incomingRate} octave=${match.octave} bpm=${tenth(match.outgoingBpm)}->" +
-                "${tenth(match.incomingBpm)} bars=${match.longBlendBars} why=${match.reason}" +
+                "${tenth(match.incomingBpm)} bars=${match.longBlendBars} beats=${match.blendBeats} why=${match.reason}" +
                 (if (match.detail.isEmpty()) "" else " (${match.detail})")
         }
 }
