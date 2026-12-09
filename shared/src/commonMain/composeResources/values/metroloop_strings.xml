@@ -39,8 +39,9 @@
     <string name="metroloop_lyrics_style">Lyrics style</string>
     <string name="metroloop_lyrics_style_desc">Fluid, Kinetic and Timeline redraw the lyrics on the phone player in portrait. Metrolist keeps its own lyrics view, and every other screen does too. Lyrics settings that a style does not use are locked while it is on.</string>
     <string name="metroloop_lyrics_blur">Blur unfocused lines</string>
-    <string name="metroloop_lyrics_not_used_by">Not used by the %1$s lyrics style</string>
+    <string name="metroloop_lyrics_not_used_by">Not used by the %1$s lyrics style. Metrolist's own view still uses it for unsynced lyrics, landscape and tablets.</string>
     <string name="metroloop_lyrics_fluid">Fluid</string>
     <string name="metroloop_lyrics_kinetic">Kinetic</string>
     <string name="metroloop_lyrics_timeline">Timeline</string>
+    <string name="metroloop_lyrics_instrumental_break">Instrumental break</string>
 </resources>
