@@ -7,7 +7,7 @@
  * no Obsidian source copied.
  */
 
-package com.metrolist.shared.ui.obsidian.immersive
+package com.metrolist.shared.ui.metroloop.immersive
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -24,7 +24,7 @@ private const val LYRICS_TWEEN_MS = 260
  * It starts at its target, so the art is simply there when the player opens. Only the lyrics move it, with a short fade.
  */
 @Stable
-internal class ObsidianImmersive(
+internal class MetroLoopImmersive(
     initial: Float,
 ) {
     /** 0 = hidden, 1 = full bleed. Read it in draw and layer blocks only. */
@@ -37,13 +37,13 @@ internal class ObsidianImmersive(
  * @param motionEnabled false snaps instead of fading.
  */
 @Composable
-internal fun rememberObsidianImmersive(
+internal fun rememberMetroLoopImmersive(
     immersive: Boolean,
     lyricsOpen: Boolean,
     motionEnabled: Boolean,
-): ObsidianImmersive {
+): MetroLoopImmersive {
     val shown = immersiveArtShown(immersive, lyricsOpen)
-    val state = remember { ObsidianImmersive(if (shown) 1f else 0f) }
+    val state = remember { MetroLoopImmersive(if (shown) 1f else 0f) }
     LaunchedEffect(shown, motionEnabled) {
         val target = if (shown) 1f else 0f
         if (!motionEnabled) {

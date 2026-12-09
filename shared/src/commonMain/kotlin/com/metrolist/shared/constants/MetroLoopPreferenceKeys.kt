@@ -1,11 +1,11 @@
 /*
  * MetroLoop (Metrolist fork), GPL-3.0.
- * Preference keys for the Obsidian style options. Kept apart from PreferenceKeys.kt to avoid upstream merge conflicts.
+ * Preference keys for the MetroLoop style options. Kept apart from PreferenceKeys.kt to avoid upstream merge conflicts.
  */
 
 package com.metrolist.shared.constants
 
-val MetroLoopObsidianMasterKey = "metroloop_obsidian_master"
+val MetroLoopLegacyMasterKey = "metroloop_obsidian_master"
 val MetroLoopPlayerLayoutKey = "metroloop_player_layout"
 val MetroLoopSongTransitionKey = "metroloop_song_transition"
 val MetroLoopProgressBarKey = "metroloop_progress_bar"

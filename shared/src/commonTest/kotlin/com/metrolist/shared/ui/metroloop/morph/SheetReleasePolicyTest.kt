@@ -3,7 +3,7 @@
  * Effect design after Obsidian Music v3.5.1 by Varun (github.com/Varun7009): mini to full player morph.
  */
 
-package com.metrolist.shared.ui.obsidian.morph
+package com.metrolist.shared.ui.metroloop.morph
 
 import kotlin.test.Test
 import kotlin.test.assertEquals

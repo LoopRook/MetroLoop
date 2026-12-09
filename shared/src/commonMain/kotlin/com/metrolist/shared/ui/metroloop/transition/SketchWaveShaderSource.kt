@@ -3,7 +3,7 @@
 // Apache-2.0 label), recovered by decompiling the APK (shader04): the equations, constants and
 // statement order follow the original; identifiers were renamed and the code was split into helpers
 // and adapted for MetroLoop. See docs/metroloop/NOTICE.md for the licence status.
-package com.metrolist.shared.ui.obsidian.transition
+package com.metrolist.shared.ui.metroloop.transition
 
 /**
  * AGSL source for the Sketch Wave artwork effect, applied as a RenderEffect on the artwork layer

@@ -7,7 +7,7 @@
  * parameters; no Obsidian source copied.
  */
 
-package com.metrolist.shared.ui.obsidian.motion
+package com.metrolist.shared.ui.metroloop.motion
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -21,7 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import com.metrolist.shared.ui.obsidian.ObsidianMotionTokens
+import com.metrolist.shared.ui.metroloop.MetroLoopMotionTokens
 
 /**
  * Scales the element down while it is pressed, using only `graphicsLayer`, so
@@ -29,7 +29,7 @@ import com.metrolist.shared.ui.obsidian.ObsidianMotionTokens
  */
 fun Modifier.pressSquish(
     enabled: Boolean,
-    pressedScale: Float = ObsidianMotionTokens.PRESS_SQUISH_SCALE,
+    pressedScale: Float = MetroLoopMotionTokens.PRESS_SQUISH_SCALE,
 ): Modifier =
     if (!enabled) {
         this
@@ -37,20 +37,20 @@ fun Modifier.pressSquish(
         composed {
             val targetScale =
                 pressedScale.coerceIn(
-                    ObsidianMotionTokens.PRESS_SQUISH_PARAM_MIN_SCALE,
-                    ObsidianMotionTokens.PRESS_SQUISH_PARAM_MAX_SCALE,
+                    MetroLoopMotionTokens.PRESS_SQUISH_PARAM_MIN_SCALE,
+                    MetroLoopMotionTokens.PRESS_SQUISH_PARAM_MAX_SCALE,
                 )
             var pressed by remember { mutableStateOf(false) }
             val scale by animateFloatAsState(
                 targetValue = if (pressed) targetScale else 1f,
-                animationSpec = ObsidianMotionTokens.PressSquishSpring,
-                label = "obsidian_press_squish",
+                animationSpec = MetroLoopMotionTokens.PressSquishSpring,
+                label = "press_squish",
             )
             graphicsLayer {
                 val clamped =
                     scale.coerceIn(
-                        ObsidianMotionTokens.PRESS_SQUISH_VALUE_MIN_SCALE,
-                        ObsidianMotionTokens.PRESS_SQUISH_VALUE_MAX_SCALE,
+                        MetroLoopMotionTokens.PRESS_SQUISH_VALUE_MIN_SCALE,
+                        MetroLoopMotionTokens.PRESS_SQUISH_VALUE_MAX_SCALE,
                     )
                 scaleX = clamped
                 scaleY = clamped

@@ -7,7 +7,7 @@
  * parameters; no Obsidian source copied.
  */
 
-package com.metrolist.shared.ui.obsidian.immersive
+package com.metrolist.shared.ui.metroloop.immersive
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
@@ -33,7 +33,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
-import com.metrolist.shared.ui.obsidian.transition.ObsidianArtworkTransition
+import com.metrolist.shared.ui.metroloop.transition.MetroLoopArtworkTransition
 import com.metrolist.shared.ui.player.PlayerArtworkCrossfade
 import com.metrolist.shared.ui.player.PlayerBackgroundArtwork
 import kotlin.math.roundToInt
@@ -62,8 +62,8 @@ internal fun Modifier.immersiveCardHidden(enabled: Boolean): Modifier = if (!ena
  * Metrolist's own cover cross-fade and no session is ever mounted, so none can be aborted.
  */
 @Composable
-internal fun ObsidianImmersiveArtworkLayer(
-    immersive: ObsidianImmersive,
+internal fun MetroLoopImmersiveArtworkLayer(
+    immersive: MetroLoopImmersive,
     source: FullBleedTransitionSource,
     thumbnailUrl: String,
     crossfade: PlayerArtworkCrossfade,
@@ -85,7 +85,7 @@ internal fun ObsidianImmersiveArtworkLayer(
         }
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = posterAlpha() }) {
             if (transitionOn) {
-                ObsidianArtworkTransition(
+                MetroLoopArtworkTransition(
                     tracker = source.tracker,
                     enabled = source.enabled,
                     uiState = source.uiState,

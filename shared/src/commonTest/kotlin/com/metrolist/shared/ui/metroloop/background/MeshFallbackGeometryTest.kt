@@ -1,5 +1,5 @@
 // MetroLoop (Metrolist fork), GPL-3.0. Live Background fallback circles and shader points; pure maths.
-package com.metrolist.shared.ui.obsidian.background
+package com.metrolist.shared.ui.metroloop.background
 
 import kotlin.math.abs
 import kotlin.math.hypot

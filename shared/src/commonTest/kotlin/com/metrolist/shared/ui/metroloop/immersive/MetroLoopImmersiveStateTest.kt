@@ -1,13 +1,13 @@
 // MetroLoop (Metrolist fork), GPL-3.0.
 // Behaviour after Obsidian Music v3.5.1 by Varun (github.com/Varun7009): Immersive Player Mode rules.
-package com.metrolist.shared.ui.obsidian.immersive
+package com.metrolist.shared.ui.metroloop.immersive
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-class ObsidianImmersiveStateTest {
+class MetroLoopImmersiveStateTest {
     @Test
     fun theArtIsShownWheneverImmersiveAppliesAndTheLyricsAreClosed() {
         assertTrue(immersiveArtShown(immersive = true, lyricsOpen = false))

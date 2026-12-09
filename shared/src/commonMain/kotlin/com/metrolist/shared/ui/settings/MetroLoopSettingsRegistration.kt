@@ -15,9 +15,9 @@ import com.metrolist.shared.generated.resources.*
 import com.metrolist.shared.settings.BetweenSongs
 import com.metrolist.shared.settings.MetroLoopDevice
 import com.metrolist.shared.settings.MetroLoopOverriddenRow
+import com.metrolist.shared.settings.MetroLoopPlayerLayout
 import com.metrolist.shared.settings.MetroLoopPresets
-import com.metrolist.shared.settings.ObsidianPlayerLayout
-import com.metrolist.shared.settings.ObsidianToggle
+import com.metrolist.shared.settings.MetroLoopToggle
 import com.metrolist.shared.settings.PlayerStylePreset
 import com.metrolist.shared.settings.ProgressBarStyle
 import com.metrolist.shared.settings.Settings
@@ -29,7 +29,7 @@ import com.metrolist.shared.settings.metroLoopShowsMatchTempo
 import com.metrolist.shared.settings.metroLoopStyleOptions
 import com.metrolist.shared.settings.setMetroLoopCrossfadeSwitch
 import com.metrolist.shared.ui.LocalIsTv
-import com.metrolist.shared.ui.obsidian.layout.isObsidianPhone
+import com.metrolist.shared.ui.metroloop.layout.isMetroLoopPhone
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -38,13 +38,13 @@ import org.jetbrains.compose.resources.stringResource
  * can be changed on its own; the preset row shows Custom when the options match neither preset.
  */
 @Composable
-internal fun SettingsPageRegistryBuilder.obsidianStyleGroup(
+internal fun SettingsPageRegistryBuilder.metroLoopStyleGroup(
     settings: Settings,
     host: SharedSettingsHost,
 ) {
     val styleName = stringResource(Res.string.metroloop_style_name)
     val metrolist = stringResource(Res.string.metroloop_option_metrolist)
-    val styleLabel = stringResource(Res.string.metroloop_option_obsidian, styleName)
+    val styleLabel = stringResource(Res.string.metroloop_option_metroloop, styleName)
     val customLabel = stringResource(Res.string.metroloop_option_custom)
     val options = settings.metroLoopStyleOptions()
     val preset = MetroLoopPresets.detect(options)
@@ -55,8 +55,8 @@ internal fun SettingsPageRegistryBuilder.obsidianStyleGroup(
         )
     val layoutChoices =
         listOf(
-            SettingsChoice(ObsidianPlayerLayout.METROLIST.name, metrolist),
-            SettingsChoice(ObsidianPlayerLayout.OBSIDIAN.name, styleLabel),
+            SettingsChoice(MetroLoopPlayerLayout.METROLIST.name, metrolist),
+            SettingsChoice(MetroLoopPlayerLayout.METROLOOP.name, styleLabel),
         )
     val transitionChoices =
         listOf(
@@ -67,8 +67,8 @@ internal fun SettingsPageRegistryBuilder.obsidianStyleGroup(
     val progressChoices =
         listOf(
             SettingsChoice(ProgressBarStyle.METROLIST.name, metrolist),
-            SettingsChoice(ProgressBarStyle.OBSIDIAN_SQUIGGLY.name, stringResource(Res.string.metroloop_option_obsidian_squiggly)),
-            SettingsChoice(ProgressBarStyle.OBSIDIAN_LINEAR.name, stringResource(Res.string.metroloop_option_obsidian_linear)),
+            SettingsChoice(ProgressBarStyle.SQUIGGLY.name, stringResource(Res.string.metroloop_option_squiggly)),
+            SettingsChoice(ProgressBarStyle.LINEAR_GLOW.name, stringResource(Res.string.metroloop_option_linear_glow)),
         )
 
     group("metroloopStyle", styleName) {
@@ -88,7 +88,7 @@ internal fun SettingsPageRegistryBuilder.obsidianStyleGroup(
             valueLabel = layoutChoices.first { it.id == options.layout.name }.label,
             choices = layoutChoices,
             selectedChoiceId = options.layout.name,
-        ) { settings.metroLoopPlayerLayout = ObsidianPlayerLayout.valueOf(it) }
+        ) { settings.metroLoopPlayerLayout = MetroLoopPlayerLayout.valueOf(it) }
         toggle("metroloopImmersiveArtwork", Res.string.metroloop_immersive_artwork, options.immersiveArtwork) {
             settings.metroLoopImmersiveArtwork = it
         }
@@ -185,10 +185,10 @@ private fun SettingsGroupRegistryBuilder.toggle(
     id: String,
     title: StringResource,
     checked: Boolean,
-    onChange: (ObsidianToggle) -> Unit,
+    onChange: (MetroLoopToggle) -> Unit,
 ) {
     switch(id = id, title = stringResource(title), checked = checked) {
-        onChange(if (it) ObsidianToggle.ON else ObsidianToggle.OFF)
+        onChange(if (it) MetroLoopToggle.ON else MetroLoopToggle.OFF)
     }
 }
 
@@ -216,7 +216,7 @@ internal fun metroLoopRowLock(
     val smallestWidthDp = with(density) { minOf(windowSize.width, windowSize.height).toDp().value }
     val device =
         MetroLoopDevice(
-            phone = isObsidianPhone(obsidianLayout = true, isTv = LocalIsTv.current, smallestWidthDp = smallestWidthDp),
+            phone = isMetroLoopPhone(metroLoopLayout = true, isTv = LocalIsTv.current, smallestWidthDp = smallestWidthDp),
             portrait = windowSize.width <= windowSize.height,
         )
     val locked = isOverriddenByMetroLoop(row, settings.metroLoopStyleOptions(), sectionAvailable = available, device = device)

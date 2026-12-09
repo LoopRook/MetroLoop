@@ -4,10 +4,10 @@
  *
  * MetroLoop (Metrolist fork), GPL-3.0. Effect design after Obsidian Music v3.5.1
  * by Varun (github.com/Varun7009); platform plumbing for the mesh shader in
- * ObsidianMeshShaderSource.kt.
+ * MetroLoopMeshShaderSource.kt.
  */
 
-package com.metrolist.shared.ui.obsidian.background
+package com.metrolist.shared.ui.metroloop.background
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -16,7 +16,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 internal const val MESH_SHADER_MIN_SDK = 33
 
 /** A compiled mesh shader that fills a draw scope. */
-internal interface ObsidianMeshShader {
+internal interface MetroLoopMeshShader {
     /**
      * Fills the whole [scope].
      *
@@ -40,4 +40,4 @@ internal interface ObsidianMeshShader {
  * skiko targets return null for now.
  */
 @Composable
-internal expect fun rememberObsidianMeshShader(): ObsidianMeshShader?
+internal expect fun rememberMetroLoopMeshShader(): MetroLoopMeshShader?

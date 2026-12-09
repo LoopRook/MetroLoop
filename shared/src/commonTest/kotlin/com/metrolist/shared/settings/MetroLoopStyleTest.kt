@@ -6,8 +6,8 @@
 package com.metrolist.shared.settings
 
 import com.metrolist.shared.constants.MetroLoopImmersiveArtworkKey
+import com.metrolist.shared.constants.MetroLoopLegacyMasterKey
 import com.metrolist.shared.constants.MetroLoopLiveBackgroundKey
-import com.metrolist.shared.constants.MetroLoopObsidianMasterKey
 import com.metrolist.shared.constants.MetroLoopPlayerLayoutKey
 import com.metrolist.shared.constants.MetroLoopPlayerMorphKey
 import com.metrolist.shared.constants.MetroLoopPressSquishKey
@@ -40,9 +40,9 @@ class MetroLoopStyleTest {
     @Test
     fun theMetroLoopPresetIsWhatTheOldMasterOnResolved() {
         // Verified against the old resolver: master on with every option on Auto.
-        assertEquals(ObsidianPlayerLayout.OBSIDIAN, metroLoop.layout)
+        assertEquals(MetroLoopPlayerLayout.METROLOOP, metroLoop.layout)
         assertEquals(SongTransitionStyle.SKETCH_WAVE, metroLoop.transition)
-        assertEquals(ProgressBarStyle.OBSIDIAN_LINEAR, metroLoop.progress)
+        assertEquals(ProgressBarStyle.LINEAR_GLOW, metroLoop.progress)
         assertTrue(metroLoop.morph && metroLoop.pressSquish && metroLoop.textBlurIn)
         assertTrue(metroLoop.liveBackground && metroLoop.immersiveArtwork)
     }
@@ -68,7 +68,7 @@ class MetroLoopStyleTest {
 
     @Test
     fun customChoicesOutsideBothPresetsAreCustom() {
-        val options = metroLoop.copy(transition = SongTransitionStyle.CLASSIC, progress = ProgressBarStyle.OBSIDIAN_SQUIGGLY)
+        val options = metroLoop.copy(transition = SongTransitionStyle.CLASSIC, progress = ProgressBarStyle.SQUIGGLY)
         assertEquals(PlayerStylePreset.CUSTOM, MetroLoopPresets.detect(options))
     }
 
@@ -88,19 +88,19 @@ class MetroLoopStyleTest {
     fun anOptionStaysChangeableAfterAPresetAndTheRowShowsCustom() {
         val settings = Settings(MapSettings())
         settings.applyMetroLoopStyle(metroLoop)
-        settings.metroLoopPressSquish = ObsidianToggle.OFF
+        settings.metroLoopPressSquish = MetroLoopToggle.OFF
         assertEquals(PlayerStylePreset.CUSTOM, MetroLoopPresets.detect(settings.metroLoopStyleOptions()))
-        settings.metroLoopPressSquish = ObsidianToggle.ON
+        settings.metroLoopPressSquish = MetroLoopToggle.ON
         assertEquals(PlayerStylePreset.METROLOOP, MetroLoopPresets.detect(settings.metroLoopStyleOptions()))
     }
 
     @Test
     fun aStrayAutoReadsAsTheMetrolistValue() {
         val settings = Settings(MapSettings())
-        settings.metroLoopPlayerLayout = ObsidianPlayerLayout.AUTO
+        settings.metroLoopPlayerLayout = MetroLoopPlayerLayout.AUTO
         settings.metroLoopSongTransition = SongTransitionStyle.AUTO
         settings.metroLoopProgressBar = ProgressBarStyle.AUTO
-        settings.metroLoopLiveBackground = ObsidianToggle.AUTO
+        settings.metroLoopLiveBackground = MetroLoopToggle.AUTO
         assertEquals(metrolist, settings.metroLoopStyleOptions())
     }
 
@@ -112,7 +112,7 @@ class MetroLoopStyleTest {
     }
 
     private fun assertNoAuto(settings: Settings) {
-        assertNotEquals(ObsidianPlayerLayout.AUTO, settings.metroLoopPlayerLayout)
+        assertNotEquals(MetroLoopPlayerLayout.AUTO, settings.metroLoopPlayerLayout)
         assertNotEquals(SongTransitionStyle.AUTO, settings.metroLoopSongTransition)
         assertNotEquals(ProgressBarStyle.AUTO, settings.metroLoopProgressBar)
         listOf(
@@ -121,7 +121,7 @@ class MetroLoopStyleTest {
             settings.metroLoopTextBlurIn,
             settings.metroLoopLiveBackground,
             settings.metroLoopImmersiveArtwork,
-        ).forEach { assertNotEquals(ObsidianToggle.AUTO, it) }
+        ).forEach { assertNotEquals(MetroLoopToggle.AUTO, it) }
     }
 
     // ---- migration ----------------------------------------------------------------------------------------------------
@@ -141,33 +141,33 @@ class MetroLoopStyleTest {
     // What each option resolved to under the old resolver, written out by hand: master on / master off.
     private val expectedOn =
         mapOf(
-            MetroLoopPlayerLayoutKey to ObsidianPlayerLayout.OBSIDIAN.ordinal,
+            MetroLoopPlayerLayoutKey to MetroLoopPlayerLayout.METROLOOP.ordinal,
             MetroLoopSongTransitionKey to SongTransitionStyle.SKETCH_WAVE.ordinal,
-            MetroLoopProgressBarKey to ProgressBarStyle.OBSIDIAN_LINEAR.ordinal,
-            MetroLoopPlayerMorphKey to ObsidianToggle.ON.ordinal,
-            MetroLoopPressSquishKey to ObsidianToggle.ON.ordinal,
-            MetroLoopTextBlurInKey to ObsidianToggle.ON.ordinal,
-            MetroLoopLiveBackgroundKey to ObsidianToggle.ON.ordinal,
-            MetroLoopImmersiveArtworkKey to ObsidianToggle.ON.ordinal,
+            MetroLoopProgressBarKey to ProgressBarStyle.LINEAR_GLOW.ordinal,
+            MetroLoopPlayerMorphKey to MetroLoopToggle.ON.ordinal,
+            MetroLoopPressSquishKey to MetroLoopToggle.ON.ordinal,
+            MetroLoopTextBlurInKey to MetroLoopToggle.ON.ordinal,
+            MetroLoopLiveBackgroundKey to MetroLoopToggle.ON.ordinal,
+            MetroLoopImmersiveArtworkKey to MetroLoopToggle.ON.ordinal,
         )
     private val expectedOff =
         mapOf(
-            MetroLoopPlayerLayoutKey to ObsidianPlayerLayout.METROLIST.ordinal,
+            MetroLoopPlayerLayoutKey to MetroLoopPlayerLayout.METROLIST.ordinal,
             MetroLoopSongTransitionKey to SongTransitionStyle.METROLIST.ordinal,
             MetroLoopProgressBarKey to ProgressBarStyle.METROLIST.ordinal,
-            MetroLoopPlayerMorphKey to ObsidianToggle.OFF.ordinal,
-            MetroLoopPressSquishKey to ObsidianToggle.OFF.ordinal,
-            MetroLoopTextBlurInKey to ObsidianToggle.OFF.ordinal,
-            MetroLoopLiveBackgroundKey to ObsidianToggle.OFF.ordinal,
-            MetroLoopImmersiveArtworkKey to ObsidianToggle.OFF.ordinal,
+            MetroLoopPlayerMorphKey to MetroLoopToggle.OFF.ordinal,
+            MetroLoopPressSquishKey to MetroLoopToggle.OFF.ordinal,
+            MetroLoopTextBlurInKey to MetroLoopToggle.OFF.ordinal,
+            MetroLoopLiveBackgroundKey to MetroLoopToggle.OFF.ordinal,
+            MetroLoopImmersiveArtworkKey to MetroLoopToggle.OFF.ordinal,
         )
 
     @Test
     fun autoIsOrdinalZeroInEveryEnum() {
-        assertEquals(LEGACY_AUTO_ORDINAL, ObsidianPlayerLayout.AUTO.ordinal)
+        assertEquals(LEGACY_AUTO_ORDINAL, MetroLoopPlayerLayout.AUTO.ordinal)
         assertEquals(LEGACY_AUTO_ORDINAL, SongTransitionStyle.AUTO.ordinal)
         assertEquals(LEGACY_AUTO_ORDINAL, ProgressBarStyle.AUTO.ordinal)
-        assertEquals(LEGACY_AUTO_ORDINAL, ObsidianToggle.AUTO.ordinal)
+        assertEquals(LEGACY_AUTO_ORDINAL, MetroLoopToggle.AUTO.ordinal)
         assertEquals(allKeys.toSet(), METROLOOP_STYLE_KEYS.toSet())
     }
 
@@ -201,7 +201,7 @@ class MetroLoopStyleTest {
         master: Boolean?,
         stored: Map<String, Int>,
     ) = MapSettings().also { map ->
-        master?.let { map.putBoolean(MetroLoopObsidianMasterKey, it) }
+        master?.let { map.putBoolean(MetroLoopLegacyMasterKey, it) }
         stored.forEach { (key, value) -> map.putInt(key, value) }
     }
 
@@ -214,7 +214,7 @@ class MetroLoopStyleTest {
             assertEquals(metroLoop, settings.metroLoopStyleOptions())
             assertEquals(PlayerStylePreset.METROLOOP, MetroLoopPresets.detect(settings.metroLoopStyleOptions()))
             allKeys.forEach { assertEquals(expectedOn.getValue(it), map.getInt(it, -1), it) }
-            assertTrue(map.getBoolean(MetroLoopObsidianMasterKey, false), "the master key is kept")
+            assertTrue(map.getBoolean(MetroLoopLegacyMasterKey, false), "the master key is kept")
         }
     }
 
@@ -227,8 +227,8 @@ class MetroLoopStyleTest {
                 mapOf(
                     MetroLoopPlayerLayoutKey to LEGACY_AUTO_ORDINAL,
                     MetroLoopPlayerMorphKey to LEGACY_AUTO_ORDINAL,
-                    MetroLoopLiveBackgroundKey to ObsidianToggle.ON.ordinal,
-                    MetroLoopImmersiveArtworkKey to ObsidianToggle.ON.ordinal,
+                    MetroLoopLiveBackgroundKey to MetroLoopToggle.ON.ordinal,
+                    MetroLoopImmersiveArtworkKey to MetroLoopToggle.ON.ordinal,
                 ),
             )
         val settings = Settings(map)
@@ -252,15 +252,15 @@ class MetroLoopStyleTest {
                 true,
                 mapOf(
                     MetroLoopSongTransitionKey to SongTransitionStyle.CLASSIC.ordinal,
-                    MetroLoopProgressBarKey to ProgressBarStyle.OBSIDIAN_SQUIGGLY.ordinal,
-                    MetroLoopPressSquishKey to ObsidianToggle.OFF.ordinal,
+                    MetroLoopProgressBarKey to ProgressBarStyle.SQUIGGLY.ordinal,
+                    MetroLoopPressSquishKey to MetroLoopToggle.OFF.ordinal,
                 ),
             )
         val options = Settings(map).metroLoopStyleOptions()
         assertEquals(
             metroLoop.copy(
                 transition = SongTransitionStyle.CLASSIC,
-                progress = ProgressBarStyle.OBSIDIAN_SQUIGGLY,
+                progress = ProgressBarStyle.SQUIGGLY,
                 pressSquish = false,
             ),
             options,
@@ -288,7 +288,7 @@ class MetroLoopStyleTest {
             PortableSettings(
                 entries =
                     listOf(
-                        PortableSetting(MetroLoopObsidianMasterKey, SettingType.BOOLEAN, "true"),
+                        PortableSetting(MetroLoopLegacyMasterKey, SettingType.BOOLEAN, "true"),
                         entry(MetroLoopPlayerLayoutKey, LEGACY_AUTO_ORDINAL),
                         entry(MetroLoopSongTransitionKey, SongTransitionStyle.CLASSIC.ordinal),
                     ),
@@ -296,7 +296,7 @@ class MetroLoopStyleTest {
         )
         // The Auto layout becomes MetroLoop (the backup's master is ON); the keys the backup lacks keep the device's values.
         assertEquals(
-            metrolist.copy(layout = ObsidianPlayerLayout.OBSIDIAN, transition = SongTransitionStyle.CLASSIC),
+            metrolist.copy(layout = MetroLoopPlayerLayout.METROLOOP, transition = SongTransitionStyle.CLASSIC),
             settings.metroLoopStyleOptions(),
         )
     }
@@ -304,21 +304,21 @@ class MetroLoopStyleTest {
     @Test
     fun mergingAnOldBackupKeepsTheDevicesExplicitChoicesTheBackupDoesNotMention() {
         val settings = Settings(MapSettings())
-        settings.applyMetroLoopStyle(metroLoop.copy(progress = ProgressBarStyle.OBSIDIAN_SQUIGGLY, liveBackground = false))
+        settings.applyMetroLoopStyle(metroLoop.copy(progress = ProgressBarStyle.SQUIGGLY, liveBackground = false))
         // A pre-T16 backup: the old master ON, one Auto value and one explicit value. The other keys are missing.
         settings.importBackupSettings(
             PortableSettings(
                 entries =
                     listOf(
-                        PortableSetting(MetroLoopObsidianMasterKey, SettingType.BOOLEAN, "true"),
+                        PortableSetting(MetroLoopLegacyMasterKey, SettingType.BOOLEAN, "true"),
                         PortableSetting(MetroLoopPressSquishKey, SettingType.INT, LEGACY_AUTO_ORDINAL.toString()),
-                        PortableSetting(MetroLoopImmersiveArtworkKey, SettingType.INT, ObsidianToggle.OFF.ordinal.toString()),
+                        PortableSetting(MetroLoopImmersiveArtworkKey, SettingType.INT, MetroLoopToggle.OFF.ordinal.toString()),
                     ),
             ),
         )
         val options = settings.metroLoopStyleOptions()
         // Missing keys are left alone: Squiggly and live background off survive.
-        assertEquals(ProgressBarStyle.OBSIDIAN_SQUIGGLY, options.progress)
+        assertEquals(ProgressBarStyle.SQUIGGLY, options.progress)
         assertFalse(options.liveBackground)
         // The Auto value that the backup carries is converted with the backup's master, and the explicit value is applied.
         assertTrue(options.pressSquish)
@@ -329,7 +329,7 @@ class MetroLoopStyleTest {
     fun aFullRestoreOfAnOldSnapshotResolvesKeysItLacks() {
         val settings = Settings(MapSettings())
         settings.restoreBackupSettingsSnapshot(
-            PortableSettings(entries = listOf(PortableSetting(MetroLoopObsidianMasterKey, SettingType.BOOLEAN, "true"))),
+            PortableSettings(entries = listOf(PortableSetting(MetroLoopLegacyMasterKey, SettingType.BOOLEAN, "true"))),
         )
         assertEquals(metroLoop, settings.metroLoopStyleOptions())
     }
@@ -351,7 +351,7 @@ class MetroLoopStyleTest {
         settings.importBackupSettings(
             PortableSettings(
                 entries =
-                    listOf(PortableSetting(MetroLoopObsidianMasterKey, SettingType.BOOLEAN, "true")) +
+                    listOf(PortableSetting(MetroLoopLegacyMasterKey, SettingType.BOOLEAN, "true")) +
                         expectedOff.map { (key, value) -> PortableSetting(key, SettingType.INT, value.toString()) },
             ),
         )
@@ -406,7 +406,7 @@ class MetroLoopStyleTest {
 
     @Test
     fun immersiveBackgroundLockNeedsAPortraitPhone() {
-        val immersiveOnly = metrolist.copy(layout = ObsidianPlayerLayout.OBSIDIAN, immersiveArtwork = true)
+        val immersiveOnly = metrolist.copy(layout = MetroLoopPlayerLayout.METROLOOP, immersiveArtwork = true)
         assertTrue(MetroLoopOverriddenRow.PLAYER_BACKGROUND_STYLE in overridden(immersiveOnly))
         assertFalse(MetroLoopOverriddenRow.PLAYER_BACKGROUND_STYLE in overridden(immersiveOnly, device = MetroLoopDevice(false, true)))
     }
@@ -424,14 +424,14 @@ class MetroLoopStyleTest {
     @Test
     fun theProgressBarOverridesTheSliderRowsWhateverTheLayout() {
         val rows = setOf(MetroLoopOverriddenRow.SLIDER_STYLE, MetroLoopOverriddenRow.SLIDER_THICKNESS)
-        for (progress in listOf(ProgressBarStyle.OBSIDIAN_SQUIGGLY, ProgressBarStyle.OBSIDIAN_LINEAR)) {
+        for (progress in listOf(ProgressBarStyle.SQUIGGLY, ProgressBarStyle.LINEAR_GLOW)) {
             assertEquals(rows, overridden(metrolist.copy(progress = progress)), "$progress")
         }
     }
 
     @Test
     fun theLayoutOverridesTheLayoutRowsOnly() {
-        val options = metrolist.copy(layout = ObsidianPlayerLayout.OBSIDIAN)
+        val options = metrolist.copy(layout = MetroLoopPlayerLayout.METROLOOP)
         assertEquals(
             setOf(
                 MetroLoopOverriddenRow.PLAYER_TYPE,
@@ -454,7 +454,7 @@ class MetroLoopStyleTest {
         assertFalse(MetroLoopOverriddenRow.PLAYER_THUMBNAIL_STYLE in withoutLayout)
         assertFalse(MetroLoopOverriddenRow.IMMERSIVE_PLAYER in withoutLayout)
         assertFalse(MetroLoopOverriddenRow.PLAYER_BACKGROUND_STYLE in withoutLayout)
-        val withLayout = overridden(metrolist.copy(layout = ObsidianPlayerLayout.OBSIDIAN, immersiveArtwork = true))
+        val withLayout = overridden(metrolist.copy(layout = MetroLoopPlayerLayout.METROLOOP, immersiveArtwork = true))
         assertTrue(MetroLoopOverriddenRow.PLAYER_THUMBNAIL_STYLE in withLayout)
         assertTrue(MetroLoopOverriddenRow.IMMERSIVE_PLAYER in withLayout)
         assertTrue(MetroLoopOverriddenRow.PLAYER_BACKGROUND_STYLE in withLayout)

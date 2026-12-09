@@ -7,9 +7,9 @@
  * from recorded parameters; no Obsidian source copied.
  */
 
-package com.metrolist.shared.ui.obsidian.transition
+package com.metrolist.shared.ui.metroloop.transition
 
-import com.metrolist.shared.ui.obsidian.SongTransitionKind
+import com.metrolist.shared.ui.metroloop.SongTransitionKind
 
 /** What a horizontal swipe on the player artwork does. */
 internal enum class SwipeArtworkMode {
@@ -28,7 +28,7 @@ internal enum class SwipeArtworkMode {
  *
  * @param swipeEnabled swipe-to-change is on and allowed (setting, not TV, no touch exploration, not a guest).
  * @param transition the resolved song-change transition. NONE (motion off) keeps the slide, as Metrolist does today.
- * @param transitionHostsArtwork true only while [ObsidianArtworkTransition] draws the artwork under the swipe
+ * @param transitionHostsArtwork true only while [MetroLoopArtworkTransition] draws the artwork under the swipe
  * box. The fullscreen, canvas, video and beside-title artwork and the lyrics view are not drawn by it,
  * so a swipe there keeps the slide.
  */
@@ -47,7 +47,7 @@ internal fun swipeArtworkMode(
 internal fun SongTransitionKind.playsOnSwipe(): Boolean = this == SongTransitionKind.CLASSIC || this == SongTransitionKind.SKETCH_WAVE
 
 /**
- * The branch of the player that composes [ObsidianArtworkTransition] (the compact thumbnail). The render
+ * The branch of the player that composes [MetroLoopArtworkTransition] (the compact thumbnail). The render
  * branch and the swipe gate both call this, so they cannot disagree. The caller adds its own check that the
  * song has artwork, because the branch smart-casts it.
  */

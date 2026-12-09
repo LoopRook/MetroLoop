@@ -7,7 +7,7 @@
  * Re-implemented from recorded parameters; no Obsidian source copied.
  */
 
-package com.metrolist.shared.ui.obsidian.slider
+package com.metrolist.shared.ui.metroloop.slider
 
 import android.graphics.BlurMaskFilter
 import android.graphics.Paint

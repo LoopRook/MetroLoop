@@ -85,8 +85,8 @@ import com.metrolist.shared.ui.components.PrefetchPlayerArtwork
 import com.metrolist.shared.ui.components.images.AsyncImage
 import com.metrolist.shared.ui.components.playbackAnimationDelayMillis
 import com.metrolist.shared.ui.components.playbackAnimationOrigin
-import com.metrolist.shared.ui.obsidian.immersive.FullBleedArtworkTransitionHost // MetroLoop: T14a
-import com.metrolist.shared.ui.obsidian.immersive.FullBleedTransitionSource // MetroLoop: T14a
+import com.metrolist.shared.ui.metroloop.immersive.FullBleedArtworkTransitionHost // MetroLoop: T14a
+import com.metrolist.shared.ui.metroloop.immersive.FullBleedTransitionSource // MetroLoop: T14a
 import com.metrolist.shared.ui.utils.artworkHorizontalProgressiveBlur
 import com.metrolist.shared.ui.utils.supportsNativeBlur
 import com.metrolist.shared.ui.utils.toImageBitmap

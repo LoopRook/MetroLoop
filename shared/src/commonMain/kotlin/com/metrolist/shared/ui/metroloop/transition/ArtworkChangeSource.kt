@@ -7,7 +7,7 @@
  * from recorded parameters; no Obsidian source copied.
  */
 
-package com.metrolist.shared.ui.obsidian.transition
+package com.metrolist.shared.ui.metroloop.transition
 
 import androidx.compose.runtime.Stable
 import kotlin.math.abs

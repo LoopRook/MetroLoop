@@ -1,6 +1,6 @@
 // MetroLoop (Metrolist fork), GPL-3.0.
 // Effect design after Obsidian Music v3.5.1 by Varun (github.com/Varun7009): song-change driver selection.
-package com.metrolist.shared.ui.obsidian.transition
+package com.metrolist.shared.ui.metroloop.transition
 
 import kotlin.test.Test
 import kotlin.test.assertEquals

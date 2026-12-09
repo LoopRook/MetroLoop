@@ -5,7 +5,7 @@
  * MetroLoop (Metrolist fork), GPL-3.0.
  */
 
-package com.metrolist.shared.ui.obsidian.player
+package com.metrolist.shared.ui.metroloop.player
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -19,17 +19,17 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
 import com.metrolist.shared.settings.PlayerBackgroundStyle
 import com.metrolist.shared.settings.Settings
-import com.metrolist.shared.ui.obsidian.ObsidianStyle
-import com.metrolist.shared.ui.obsidian.SongTransitionKind
-import com.metrolist.shared.ui.obsidian.immersive.ObsidianImmersive
-import com.metrolist.shared.ui.obsidian.immersive.immersiveHidesStatusBar
-import com.metrolist.shared.ui.obsidian.immersive.movingCoverShown
-import com.metrolist.shared.ui.obsidian.immersive.rememberObsidianImmersive
-import com.metrolist.shared.ui.obsidian.immersive.rememberVideoCoverChange
-import com.metrolist.shared.ui.obsidian.layout.isObsidianPhone
-import com.metrolist.shared.ui.obsidian.layout.obsidianArtworkShape
-import com.metrolist.shared.ui.obsidian.motionEnabled
-import com.metrolist.shared.ui.obsidian.rememberObsidianStyle
+import com.metrolist.shared.ui.metroloop.ResolvedStyle
+import com.metrolist.shared.ui.metroloop.SongTransitionKind
+import com.metrolist.shared.ui.metroloop.immersive.MetroLoopImmersive
+import com.metrolist.shared.ui.metroloop.immersive.immersiveHidesStatusBar
+import com.metrolist.shared.ui.metroloop.immersive.movingCoverShown
+import com.metrolist.shared.ui.metroloop.immersive.rememberMetroLoopImmersive
+import com.metrolist.shared.ui.metroloop.immersive.rememberVideoCoverChange
+import com.metrolist.shared.ui.metroloop.layout.isMetroLoopPhone
+import com.metrolist.shared.ui.metroloop.layout.metroLoopArtworkShape
+import com.metrolist.shared.ui.metroloop.motionEnabled
+import com.metrolist.shared.ui.metroloop.rememberResolvedStyle
 import com.metrolist.shared.ui.player.CanvasLayers
 import com.metrolist.shared.ui.player.PlayerPlatform
 import com.metrolist.shared.ui.theme.rememberReducedMotion
@@ -48,19 +48,19 @@ import com.metrolist.shared.viewmodels.PlayerViewModel
  * Nothing here decides anything new. Every rule is the one PlayerScreen had inline.
  */
 
-/** What MetroLoop applies to this player: the resolved style, whether the Obsidian layout fits, and Immersive. */
+/** What MetroLoop applies to this player: the resolved style, whether the MetroLoop layout fits, and Immersive. */
 @Immutable
 internal data class MetroLoopStyle(
-    val style: ObsidianStyle,
-    /** The Obsidian layout may be used on this device (a phone, not a TV, layout resolved on). */
+    val style: ResolvedStyle,
+    /** The MetroLoop layout may be used on this device (a phone, not a TV, layout resolved on). */
     val phone: Boolean,
     /** Immersive Player Mode takes over the artwork area: portrait phone with the option on. */
     val immersiveCapable: Boolean,
-    /** The Obsidian title motion follows the same resolver gate; reduced motion or a zero scale disables it. */
+    /** The MetroLoop title motion follows the same resolver gate; reduced motion or a zero scale disables it. */
     val motionEnabled: Boolean,
 ) {
-    /** The artwork card's own corner shape in the Obsidian layout, or null so Metrolist keeps its shape. */
-    val artworkShape get() = obsidianArtworkShape(phone)
+    /** The artwork card's own corner shape in the MetroLoop layout, or null so Metrolist keeps its shape. */
+    val artworkShape get() = metroLoopArtworkShape(phone)
 
     /**
      * Immersive hides the status bar alone (never the navigation bar) while the art is expanded and the lyrics are
@@ -83,10 +83,10 @@ internal fun rememberMetroLoopStyle(
     windowSize: IntSize,
     isLandscape: Boolean,
 ): MetroLoopStyle {
-    val style = rememberObsidianStyle()
+    val style = rememberResolvedStyle()
     val phone =
-        isObsidianPhone(
-            style.obsidianLayout,
+        isMetroLoopPhone(
+            style.metroLoopLayout,
             isTv,
             with(LocalDensity.current) { minOf(windowSize.width, windowSize.height).toDp().value },
         )
@@ -105,7 +105,7 @@ internal fun rememberMetroLoopStyle(
 @Stable
 internal class MetroLoopPlayer(
     val style: MetroLoopStyle,
-    val immersive: ObsidianImmersive,
+    val immersive: MetroLoopImmersive,
     /** True once the Immersive layer has any progress; a state read, so read it where the layer is drawn. */
     val immersiveLayerVisible: State<Boolean>,
     /** An animated cover or canvas is on screen, on the playing song, or on either side of a change still cross-fading. */
@@ -176,7 +176,7 @@ internal fun rememberMetroLoopPlayer(
         )
     // Immersive Player Mode: the art is full bleed whenever it applies; only the lyrics fade it out.
     val immersive =
-        rememberObsidianImmersive(
+        rememberMetroLoopImmersive(
             immersive = style.immersiveCapable,
             lyricsOpen = uiState.isLyricsVisible,
             motionEnabled = style.style.transition != SongTransitionKind.NONE,

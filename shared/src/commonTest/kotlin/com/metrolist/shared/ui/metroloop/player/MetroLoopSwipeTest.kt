@@ -5,11 +5,11 @@
  * MetroLoop (Metrolist fork), GPL-3.0.
  */
 
-package com.metrolist.shared.ui.obsidian.player
+package com.metrolist.shared.ui.metroloop.player
 
-import com.metrolist.shared.ui.obsidian.transition.ArtworkChangeSource
-import com.metrolist.shared.ui.obsidian.transition.ArtworkChangeTracker
-import com.metrolist.shared.ui.obsidian.transition.ManualSkipSignal
+import com.metrolist.shared.ui.metroloop.transition.ArtworkChangeSource
+import com.metrolist.shared.ui.metroloop.transition.ArtworkChangeTracker
+import com.metrolist.shared.ui.metroloop.transition.ManualSkipSignal
 import kotlin.test.Test
 import kotlin.test.assertEquals
 

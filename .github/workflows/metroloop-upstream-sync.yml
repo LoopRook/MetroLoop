@@ -128,7 +128,7 @@ jobs:
           set -euo pipefail
           ./gradlew \
             :shared:desktopTest \
-            --tests 'com.metrolist.shared.ui.obsidian.*' \
+            --tests 'com.metrolist.shared.ui.metroloop.*' \
             --tests 'com.metrolist.shared.playback.automix.*' \
             :shared:ktlintCheck \
             :androidApp:ktlintCheck \

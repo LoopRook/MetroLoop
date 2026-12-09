@@ -3,7 +3,7 @@
  * Licensed under GPL-3.0 | See git history for contributors
  */
 
-package com.metrolist.shared.ui.obsidian.slider
+package com.metrolist.shared.ui.metroloop.slider
 
 import kotlin.math.abs
 import kotlin.test.Test
@@ -18,7 +18,7 @@ class GlowPassTest {
 
     @Test
     fun idleTableUsesThe3_2_1Point2StrokesAtTheRecordedAlphas() {
-        val (outer, middle, core) = obsidianGlowPasses(trackHeightPx = 3.5f, blurRadiusPx = 12f, glowAlpha = 0.4f, dragging = false)
+        val (outer, middle, core) = metroLoopGlowPasses(trackHeightPx = 3.5f, blurRadiusPx = 12f, glowAlpha = 0.4f, dragging = false)
         assertNear(10.5f, outer.strokePx)
         assertNear(0.08f, outer.alpha)
         assertEquals(30, outer.blurRadiusPx)
@@ -33,7 +33,7 @@ class GlowPassTest {
 
     @Test
     fun draggingTableStrengthensEveryPassAndPinsTheCoreAlphaToOne() {
-        val (outer, middle, core) = obsidianGlowPasses(trackHeightPx = 8f, blurRadiusPx = 24f, glowAlpha = 0.8f, dragging = true)
+        val (outer, middle, core) = metroLoopGlowPasses(trackHeightPx = 8f, blurRadiusPx = 24f, glowAlpha = 0.8f, dragging = true)
         assertNear(24f, outer.strokePx)
         assertNear(0.16f, outer.alpha)
         assertEquals(60, outer.blurRadiusPx)
@@ -48,20 +48,20 @@ class GlowPassTest {
 
     @Test
     fun passesGoOuterFirstSoTheCoreDrawsOnTop() {
-        val passes = obsidianGlowPasses(3.5f, 12f, 0.4f, dragging = false)
+        val passes = metroLoopGlowPasses(3.5f, 12f, 0.4f, dragging = false)
         assertEquals(3, passes.size)
         assertTrue(passes[0].strokePx > passes[1].strokePx && passes[1].strokePx > passes[2].strokePx)
     }
 
     @Test
     fun blurRadiusNeverDropsBelowOnePixel() {
-        val passes = obsidianGlowPasses(3.5f, 0f, 0.4f, dragging = false)
+        val passes = metroLoopGlowPasses(3.5f, 0f, 0.4f, dragging = false)
         assertTrue(passes.all { it.blurRadiusPx == 1 })
     }
 
     @Test
     fun alphasStayInsideZeroToOne() {
-        val passes = obsidianGlowPasses(3.5f, 12f, 5f, dragging = false)
+        val passes = metroLoopGlowPasses(3.5f, 12f, 5f, dragging = false)
         assertTrue(passes.all { it.alpha in 0f..1f })
     }
 }

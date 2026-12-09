@@ -1,12 +1,12 @@
 // MetroLoop (Metrolist fork), GPL-3.0.
 // Effect design after Obsidian Music v3.5.1 by Varun (github.com/Varun7009): song-change transition.
-package com.metrolist.shared.ui.obsidian.transition
+package com.metrolist.shared.ui.metroloop.transition
 
 import com.metrolist.shared.settings.SongTransitionStyle
-import com.metrolist.shared.ui.obsidian.ObsidianCaps
-import com.metrolist.shared.ui.obsidian.ObsidianPrefs
-import com.metrolist.shared.ui.obsidian.SongTransitionKind
-import com.metrolist.shared.ui.obsidian.resolveObsidianStyle
+import com.metrolist.shared.ui.metroloop.SongTransitionKind
+import com.metrolist.shared.ui.metroloop.StyleCaps
+import com.metrolist.shared.ui.metroloop.StylePrefs
+import com.metrolist.shared.ui.metroloop.resolveStyle
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -48,7 +48,7 @@ class ArtworkSwipePolicyTest {
     }
 
     @Test
-    fun playsOnSwipeOnlyForTheTwoObsidianTransitions() {
+    fun playsOnSwipeOnlyForTheTwoMetroLoopTransitions() {
         assertEquals(
             setOf(SongTransitionKind.CLASSIC, SongTransitionKind.SKETCH_WAVE),
             SongTransitionKind.entries.filter { it.playsOnSwipe() }.toSet(),
@@ -62,10 +62,10 @@ class ArtworkSwipePolicyTest {
     ) = swipeArtworkMode(
         swipeEnabled = swipeEnabled,
         transition =
-            resolveObsidianStyle(
-                ObsidianPrefs(transition = transition),
+            resolveStyle(
+                StylePrefs(transition = transition),
                 motionEnabled = motion,
-                caps = ObsidianCaps(),
+                caps = StyleCaps(),
             ).transition,
         transitionHostsArtwork = true,
     )

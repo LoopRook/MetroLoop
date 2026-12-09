@@ -7,7 +7,7 @@
  * from recorded parameters; no Obsidian source copied.
  */
 
-package com.metrolist.shared.ui.obsidian.transition
+package com.metrolist.shared.ui.metroloop.transition
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.LinearEasing
@@ -36,8 +36,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.zIndex
-import com.metrolist.shared.ui.obsidian.SongTransitionKind
-import com.metrolist.shared.ui.obsidian.rememberObsidianStyle
+import com.metrolist.shared.ui.metroloop.SongTransitionKind
+import com.metrolist.shared.ui.metroloop.rememberResolvedStyle
 import com.metrolist.shared.ui.player.PlayerArtworkCrossfade
 import com.metrolist.shared.viewmodels.PlayerViewModel
 import kotlinx.coroutines.CoroutineScope
@@ -73,7 +73,7 @@ import kotlin.time.TimeSource
  * keeps its blurred continuation and top band still, spec 5.2).
  */
 @Composable
-internal fun ObsidianArtworkTransition(
+internal fun MetroLoopArtworkTransition(
     tracker: ArtworkChangeTracker,
     enabled: Boolean,
     uiState: PlayerViewModel.PlayerUiState,
@@ -88,7 +88,7 @@ internal fun ObsidianArtworkTransition(
     effectOnCover: Boolean = false,
     active: Boolean = true,
 ) {
-    val style = rememberObsidianStyle().transition
+    val style = rememberResolvedStyle().transition
     when (if (active) style else SongTransitionKind.METROLIST) {
         SongTransitionKind.METROLIST, SongTransitionKind.NONE -> {
             metrolist()
@@ -117,7 +117,7 @@ internal fun ObsidianArtworkTransition(
 }
 
 /**
- * The modifier a [ObsidianArtworkTransition] cover applies to the layer the Sketch Wave moves, when the transition was
+ * The modifier a [MetroLoopArtworkTransition] cover applies to the layer the Sketch Wave moves, when the transition was
  * asked for `effectOnCover`. Plain [Modifier] otherwise, and while no session runs, so an idle cover has no extra layer.
  */
 internal val LocalSketchCoverLayer = staticCompositionLocalOf<Modifier> { Modifier }
@@ -238,7 +238,7 @@ private fun ClassicArtwork(
         modifier = modifier,
         contentKey = { it.generation },
         transitionSpec = { classicArtworkTransform(direction) },
-        label = "obsidianClassicArtwork",
+        label = "metroLoopClassicArtwork",
     ) { target ->
         cover(target.url, Modifier.fillMaxSize())
     }

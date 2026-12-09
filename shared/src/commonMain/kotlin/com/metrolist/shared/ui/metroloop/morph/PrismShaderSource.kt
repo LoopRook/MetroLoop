@@ -3,7 +3,7 @@
 // Apache-2.0 label), recovered by decompiling the APK (shader03): the equations, constants and
 // statement order follow the original; identifiers were renamed and the code was split into helpers
 // and adapted for MetroLoop. See docs/metroloop/NOTICE.md for the licence status.
-package com.metrolist.shared.ui.obsidian.morph
+package com.metrolist.shared.ui.metroloop.morph
 
 /**
  * AGSL source for the expand/collapse prism overlay. It is drawn as a full-size [androidx.compose.ui.graphics.ShaderBrush].

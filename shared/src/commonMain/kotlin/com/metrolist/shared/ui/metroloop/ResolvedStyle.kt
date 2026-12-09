@@ -4,7 +4,7 @@
  * Re-implemented from recorded parameters; no Obsidian source copied.
  */
 
-package com.metrolist.shared.ui.obsidian
+package com.metrolist.shared.ui.metroloop
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -12,8 +12,8 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.MotionDurationScale
-import com.metrolist.shared.settings.ObsidianPlayerLayout
-import com.metrolist.shared.settings.ObsidianToggle
+import com.metrolist.shared.settings.MetroLoopPlayerLayout
+import com.metrolist.shared.settings.MetroLoopToggle
 import com.metrolist.shared.settings.ProgressBarStyle
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.settings.SongTransitionStyle
@@ -25,20 +25,20 @@ import com.metrolist.shared.ui.utils.supportsNativeBlur
  * were first read (MetroLoopStyle.kt). A stray AUTO that nothing migrated counts as the Metrolist value.
  */
 @Immutable
-data class ObsidianPrefs(
-    val layout: ObsidianPlayerLayout = ObsidianPlayerLayout.METROLIST,
+data class StylePrefs(
+    val layout: MetroLoopPlayerLayout = MetroLoopPlayerLayout.METROLIST,
     val transition: SongTransitionStyle = SongTransitionStyle.METROLIST,
     val progress: ProgressBarStyle = ProgressBarStyle.METROLIST,
-    val morph: ObsidianToggle = ObsidianToggle.OFF,
-    val squish: ObsidianToggle = ObsidianToggle.OFF,
-    val blurIn: ObsidianToggle = ObsidianToggle.OFF,
-    val liveBackground: ObsidianToggle = ObsidianToggle.OFF,
-    val immersiveArtwork: ObsidianToggle = ObsidianToggle.OFF,
+    val morph: MetroLoopToggle = MetroLoopToggle.OFF,
+    val squish: MetroLoopToggle = MetroLoopToggle.OFF,
+    val blurIn: MetroLoopToggle = MetroLoopToggle.OFF,
+    val liveBackground: MetroLoopToggle = MetroLoopToggle.OFF,
+    val immersiveArtwork: MetroLoopToggle = MetroLoopToggle.OFF,
 )
 
 /** Device capabilities that change what can be shown. */
 @Immutable
-data class ObsidianCaps(
+data class StyleCaps(
     val nativeBlur: Boolean = true,
 )
 
@@ -46,8 +46,8 @@ data class ObsidianCaps(
 enum class SongTransitionKind { METROLIST, CLASSIC, SKETCH_WAVE, NONE }
 
 @Immutable
-data class ObsidianStyle(
-    val obsidianLayout: Boolean,
+data class ResolvedStyle(
+    val metroLoopLayout: Boolean,
     val transition: SongTransitionKind,
     val progress: ProgressBarStyle,
     val morph: Boolean,
@@ -60,8 +60,8 @@ data class ObsidianStyle(
 ) {
     companion object {
         val Metrolist =
-            ObsidianStyle(
-                obsidianLayout = false,
+            ResolvedStyle(
+                metroLoopLayout = false,
                 transition = SongTransitionKind.METROLIST,
                 progress = ProgressBarStyle.METROLIST,
                 morph = false,
@@ -74,17 +74,17 @@ data class ObsidianStyle(
     }
 }
 
-private fun ObsidianToggle.isOn(): Boolean = this == ObsidianToggle.ON
+private fun MetroLoopToggle.isOn(): Boolean = this == MetroLoopToggle.ON
 
 /**
  * Reads the explicit values. With motion disabled every transition becomes an instant swap (NONE) and morph, squish and
  * blur-in are off; the layout, the progress bar style and the layout/state flags are unchanged.
  */
-fun resolveObsidianStyle(
-    prefs: ObsidianPrefs,
+fun resolveStyle(
+    prefs: StylePrefs,
     motionEnabled: Boolean,
-    caps: ObsidianCaps,
-): ObsidianStyle {
+    caps: StyleCaps,
+): ResolvedStyle {
     val transition =
         when (prefs.transition) {
             SongTransitionStyle.AUTO, SongTransitionStyle.METROLIST -> SongTransitionKind.METROLIST
@@ -93,8 +93,8 @@ fun resolveObsidianStyle(
         }
     val progress = if (prefs.progress == ProgressBarStyle.AUTO) ProgressBarStyle.METROLIST else prefs.progress
     val textBlurIn = motionEnabled && prefs.blurIn.isOn()
-    return ObsidianStyle(
-        obsidianLayout = prefs.layout == ObsidianPlayerLayout.OBSIDIAN,
+    return ResolvedStyle(
+        metroLoopLayout = prefs.layout == MetroLoopPlayerLayout.METROLOOP,
         transition = if (motionEnabled) transition else SongTransitionKind.NONE,
         progress = progress,
         morph = motionEnabled && prefs.morph.isOn(),
@@ -107,17 +107,17 @@ fun resolveObsidianStyle(
     )
 }
 
-val LocalObsidianStyle = compositionLocalOf { ObsidianStyle.Metrolist }
+val LocalResolvedStyle = compositionLocalOf { ResolvedStyle.Metrolist }
 
 @Composable
-fun rememberObsidianStyle(): ObsidianStyle {
+fun rememberResolvedStyle(): ResolvedStyle {
     val settings = Settings.shared
     val scaleFactor = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
     val reduced = rememberReducedMotion()
     val nativeBlur = remember { supportsNativeBlur() }
-    return resolveObsidianStyle(
+    return resolveStyle(
         prefs =
-            ObsidianPrefs(
+            StylePrefs(
                 layout = settings.metroLoopPlayerLayout,
                 transition = settings.metroLoopSongTransition,
                 progress = settings.metroLoopProgressBar,
@@ -128,6 +128,6 @@ fun rememberObsidianStyle(): ObsidianStyle {
                 immersiveArtwork = settings.metroLoopImmersiveArtwork,
             ),
         motionEnabled = scaleFactor > 0f && !reduced,
-        caps = ObsidianCaps(nativeBlur = nativeBlur),
+        caps = StyleCaps(nativeBlur = nativeBlur),
     )
 }

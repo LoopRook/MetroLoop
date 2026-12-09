@@ -95,7 +95,7 @@ import com.metrolist.shared.settings.metroLoopMixesBetweenSongs // MetroLoop: Au
 import com.metrolist.shared.state.GlobalYouTube
 import com.metrolist.shared.state.GlobalYouTubeRepository
 import com.metrolist.shared.state.SongMetadataState
-import com.metrolist.shared.ui.obsidian.layout.PlayedAudioFormat // MetroLoop: T15
+import com.metrolist.shared.ui.metroloop.layout.PlayedAudioFormat // MetroLoop: T15
 import com.metrolist.shared.utils.normalizePlaybackTempo
 import com.metrolist.shared.youtube.benchmark.PlaybackBenchmarkPlayer
 import com.metrolist.shared.youtube.logging.MetrolistInnerTubeLogger

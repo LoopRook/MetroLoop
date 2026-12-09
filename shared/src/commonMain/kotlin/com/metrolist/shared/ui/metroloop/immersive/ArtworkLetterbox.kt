@@ -7,7 +7,7 @@
  * Re-implemented from recorded parameters; no Obsidian source copied.
  */
 
-package com.metrolist.shared.ui.obsidian.immersive
+package com.metrolist.shared.ui.metroloop.immersive
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect

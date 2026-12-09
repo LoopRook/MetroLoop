@@ -3,11 +3,11 @@
  * Effect design after Obsidian Music v3.5.1 by Varun (github.com/Varun7009): resolver tests.
  */
 
-package com.metrolist.shared.ui.obsidian
+package com.metrolist.shared.ui.metroloop
 
+import com.metrolist.shared.settings.MetroLoopPlayerLayout
 import com.metrolist.shared.settings.MetroLoopPresets
-import com.metrolist.shared.settings.ObsidianPlayerLayout
-import com.metrolist.shared.settings.ObsidianToggle
+import com.metrolist.shared.settings.MetroLoopToggle
 import com.metrolist.shared.settings.ProgressBarStyle
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.settings.SongTransitionStyle
@@ -18,25 +18,25 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-class ObsidianStyleResolverTest {
-    private val caps = ObsidianCaps()
+class MetroLoopStyleResolverTest {
+    private val caps = StyleCaps()
 
     private val metroLoopPrefs =
-        ObsidianPrefs(
-            layout = ObsidianPlayerLayout.OBSIDIAN,
+        StylePrefs(
+            layout = MetroLoopPlayerLayout.METROLOOP,
             transition = SongTransitionStyle.SKETCH_WAVE,
-            progress = ProgressBarStyle.OBSIDIAN_LINEAR,
-            morph = ObsidianToggle.ON,
-            squish = ObsidianToggle.ON,
-            blurIn = ObsidianToggle.ON,
-            liveBackground = ObsidianToggle.ON,
-            immersiveArtwork = ObsidianToggle.ON,
+            progress = ProgressBarStyle.LINEAR_GLOW,
+            morph = MetroLoopToggle.ON,
+            squish = MetroLoopToggle.ON,
+            blurIn = MetroLoopToggle.ON,
+            liveBackground = MetroLoopToggle.ON,
+            immersiveArtwork = MetroLoopToggle.ON,
         )
 
     @Test
     fun theMetrolistValuesKeepEverythingMetrolist() {
-        val style = resolveObsidianStyle(ObsidianPrefs(), motionEnabled = true, caps = caps)
-        assertFalse(style.obsidianLayout)
+        val style = resolveStyle(StylePrefs(), motionEnabled = true, caps = caps)
+        assertFalse(style.metroLoopLayout)
         assertEquals(SongTransitionKind.METROLIST, style.transition)
         assertEquals(ProgressBarStyle.METROLIST, style.progress)
         assertFalse(style.morph)
@@ -49,10 +49,10 @@ class ObsidianStyleResolverTest {
     @Test
     fun theMetroLoopValuesGiveTheListThatTheOldMasterOnResolved() {
         // The owner's resolved values before T16 (master on, every option on Auto): the update must not change them.
-        val style = resolveObsidianStyle(metroLoopPrefs, motionEnabled = true, caps = caps)
-        assertTrue(style.obsidianLayout)
+        val style = resolveStyle(metroLoopPrefs, motionEnabled = true, caps = caps)
+        assertTrue(style.metroLoopLayout)
         assertEquals(SongTransitionKind.SKETCH_WAVE, style.transition)
-        assertEquals(ProgressBarStyle.OBSIDIAN_LINEAR, style.progress)
+        assertEquals(ProgressBarStyle.LINEAR_GLOW, style.progress)
         assertTrue(style.morph)
         assertTrue(style.pressSquish)
         assertTrue(style.textBlurIn)
@@ -67,43 +67,43 @@ class ObsidianStyleResolverTest {
         val options = Settings(map).metroLoopStyleOptions()
         assertEquals(MetroLoopPresets.MetroLoop, options)
         val migrated =
-            resolveObsidianStyle(
-                ObsidianPrefs(
+            resolveStyle(
+                StylePrefs(
                     layout = options.layout,
                     transition = options.transition,
                     progress = options.progress,
-                    morph = if (options.morph) ObsidianToggle.ON else ObsidianToggle.OFF,
-                    squish = if (options.pressSquish) ObsidianToggle.ON else ObsidianToggle.OFF,
-                    blurIn = if (options.textBlurIn) ObsidianToggle.ON else ObsidianToggle.OFF,
-                    liveBackground = if (options.liveBackground) ObsidianToggle.ON else ObsidianToggle.OFF,
-                    immersiveArtwork = if (options.immersiveArtwork) ObsidianToggle.ON else ObsidianToggle.OFF,
+                    morph = if (options.morph) MetroLoopToggle.ON else MetroLoopToggle.OFF,
+                    squish = if (options.pressSquish) MetroLoopToggle.ON else MetroLoopToggle.OFF,
+                    blurIn = if (options.textBlurIn) MetroLoopToggle.ON else MetroLoopToggle.OFF,
+                    liveBackground = if (options.liveBackground) MetroLoopToggle.ON else MetroLoopToggle.OFF,
+                    immersiveArtwork = if (options.immersiveArtwork) MetroLoopToggle.ON else MetroLoopToggle.OFF,
                 ),
                 motionEnabled = true,
                 caps = caps,
             )
-        assertEquals(resolveObsidianStyle(metroLoopPrefs, motionEnabled = true, caps = caps), migrated)
+        assertEquals(resolveStyle(metroLoopPrefs, motionEnabled = true, caps = caps), migrated)
     }
 
     @Test
     fun eachOptionIsReadOnItsOwn() {
         val style =
-            resolveObsidianStyle(
-                ObsidianPrefs(
-                    layout = ObsidianPlayerLayout.OBSIDIAN,
+            resolveStyle(
+                StylePrefs(
+                    layout = MetroLoopPlayerLayout.METROLOOP,
                     transition = SongTransitionStyle.CLASSIC,
-                    progress = ProgressBarStyle.OBSIDIAN_SQUIGGLY,
-                    morph = ObsidianToggle.ON,
-                    squish = ObsidianToggle.OFF,
-                    blurIn = ObsidianToggle.ON,
-                    liveBackground = ObsidianToggle.ON,
-                    immersiveArtwork = ObsidianToggle.OFF,
+                    progress = ProgressBarStyle.SQUIGGLY,
+                    morph = MetroLoopToggle.ON,
+                    squish = MetroLoopToggle.OFF,
+                    blurIn = MetroLoopToggle.ON,
+                    liveBackground = MetroLoopToggle.ON,
+                    immersiveArtwork = MetroLoopToggle.OFF,
                 ),
                 motionEnabled = true,
                 caps = caps,
             )
-        assertTrue(style.obsidianLayout)
+        assertTrue(style.metroLoopLayout)
         assertEquals(SongTransitionKind.CLASSIC, style.transition)
-        assertEquals(ProgressBarStyle.OBSIDIAN_SQUIGGLY, style.progress)
+        assertEquals(ProgressBarStyle.SQUIGGLY, style.progress)
         assertTrue(style.morph)
         assertFalse(style.pressSquish)
         assertTrue(style.textBlurIn)
@@ -114,28 +114,28 @@ class ObsidianStyleResolverTest {
     @Test
     fun aStrayAutoReadsAsTheMetrolistValue() {
         val style =
-            resolveObsidianStyle(
-                ObsidianPrefs(
-                    layout = ObsidianPlayerLayout.AUTO,
+            resolveStyle(
+                StylePrefs(
+                    layout = MetroLoopPlayerLayout.AUTO,
                     transition = SongTransitionStyle.AUTO,
                     progress = ProgressBarStyle.AUTO,
-                    morph = ObsidianToggle.AUTO,
-                    squish = ObsidianToggle.AUTO,
-                    blurIn = ObsidianToggle.AUTO,
-                    liveBackground = ObsidianToggle.AUTO,
-                    immersiveArtwork = ObsidianToggle.AUTO,
+                    morph = MetroLoopToggle.AUTO,
+                    squish = MetroLoopToggle.AUTO,
+                    blurIn = MetroLoopToggle.AUTO,
+                    liveBackground = MetroLoopToggle.AUTO,
+                    immersiveArtwork = MetroLoopToggle.AUTO,
                 ),
                 motionEnabled = true,
                 caps = caps,
             )
-        assertEquals(ObsidianStyle.Metrolist, style)
+        assertEquals(ResolvedStyle.Metrolist, style)
     }
 
     @Test
     fun motionOffStopsTransitionsAndEffectsButKeepsLayout() {
-        val style = resolveObsidianStyle(metroLoopPrefs, motionEnabled = false, caps = caps)
-        assertTrue(style.obsidianLayout)
-        assertEquals(ProgressBarStyle.OBSIDIAN_LINEAR, style.progress)
+        val style = resolveStyle(metroLoopPrefs, motionEnabled = false, caps = caps)
+        assertTrue(style.metroLoopLayout)
+        assertEquals(ProgressBarStyle.LINEAR_GLOW, style.progress)
         assertEquals(SongTransitionKind.NONE, style.transition)
         assertFalse(style.morph)
         assertFalse(style.pressSquish)
@@ -149,36 +149,36 @@ class ObsidianStyleResolverTest {
     @Test
     fun motionOffForcesEveryTransitionToNone() {
         for (transition in SongTransitionStyle.entries) {
-            val style = resolveObsidianStyle(ObsidianPrefs(transition = transition), motionEnabled = false, caps = caps)
+            val style = resolveStyle(StylePrefs(transition = transition), motionEnabled = false, caps = caps)
             assertEquals(SongTransitionKind.NONE, style.transition, "$transition")
         }
     }
 
     @Test
     fun theMetrolistValuesResolveExactlyToTheMetrolistBaseline() {
-        val style = resolveObsidianStyle(ObsidianPrefs(), motionEnabled = true, caps = ObsidianCaps(nativeBlur = true))
-        assertEquals(ObsidianStyle.Metrolist, style)
+        val style = resolveStyle(StylePrefs(), motionEnabled = true, caps = StyleCaps(nativeBlur = true))
+        assertEquals(ResolvedStyle.Metrolist, style)
     }
 
     @Test
     fun nativeBlurNeedsBlurInAndCapability() {
-        val on = resolveObsidianStyle(metroLoopPrefs, motionEnabled = true, caps = ObsidianCaps(nativeBlur = true))
+        val on = resolveStyle(metroLoopPrefs, motionEnabled = true, caps = StyleCaps(nativeBlur = true))
         assertTrue(on.nativeBlur)
-        val noCap = resolveObsidianStyle(metroLoopPrefs, motionEnabled = true, caps = ObsidianCaps(nativeBlur = false))
+        val noCap = resolveStyle(metroLoopPrefs, motionEnabled = true, caps = StyleCaps(nativeBlur = false))
         assertFalse(noCap.nativeBlur)
     }
 
     @Test
     fun persistedDefaultsAreExplicitMetrolistValues() {
         val settings = Settings(MapSettings())
-        assertFalse(settings.metroLoopObsidianMaster)
-        assertEquals(ObsidianPlayerLayout.METROLIST, settings.metroLoopPlayerLayout)
+        assertFalse(settings.metroLoopLegacyMaster)
+        assertEquals(MetroLoopPlayerLayout.METROLIST, settings.metroLoopPlayerLayout)
         assertEquals(SongTransitionStyle.METROLIST, settings.metroLoopSongTransition)
         assertEquals(ProgressBarStyle.METROLIST, settings.metroLoopProgressBar)
-        assertEquals(ObsidianToggle.OFF, settings.metroLoopPlayerMorph)
-        assertEquals(ObsidianToggle.OFF, settings.metroLoopPressSquish)
-        assertEquals(ObsidianToggle.OFF, settings.metroLoopTextBlurIn)
-        assertEquals(ObsidianToggle.OFF, settings.metroLoopLiveBackground)
-        assertEquals(ObsidianToggle.OFF, settings.metroLoopImmersiveArtwork)
+        assertEquals(MetroLoopToggle.OFF, settings.metroLoopPlayerMorph)
+        assertEquals(MetroLoopToggle.OFF, settings.metroLoopPressSquish)
+        assertEquals(MetroLoopToggle.OFF, settings.metroLoopTextBlurIn)
+        assertEquals(MetroLoopToggle.OFF, settings.metroLoopLiveBackground)
+        assertEquals(MetroLoopToggle.OFF, settings.metroLoopImmersiveArtwork)
     }
 }

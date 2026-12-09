@@ -69,7 +69,7 @@ import com.metrolist.shared.settings.targetHeight
 import com.metrolist.shared.state.GlobalYouTubeRepository
 import com.metrolist.shared.state.SongLikeState
 import com.metrolist.shared.state.SongMetadataState
-import com.metrolist.shared.ui.obsidian.transition.ManualSkipSignal // MetroLoop: song-change transition
+import com.metrolist.shared.ui.metroloop.transition.ManualSkipSignal // MetroLoop: song-change transition
 import com.metrolist.shared.ui.theme.DefaultThemeColor
 import com.metrolist.shared.utils.Logger
 import com.metrolist.shared.utils.ShareUrls

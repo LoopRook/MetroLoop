@@ -3,13 +3,13 @@
  * Licensed under GPL-3.0 | See git history for contributors
  */
 
-package com.metrolist.shared.ui.obsidian
+package com.metrolist.shared.ui.metroloop
 
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-class ObsidianMotionGateTest {
+class MetroLoopMotionGateTest {
     @Test
     fun motionRunsOnlyWithPositiveScaleAndNoReducedMotion() {
         assertTrue(motionEnabled(durationScale = 1f, reducedMotion = false))

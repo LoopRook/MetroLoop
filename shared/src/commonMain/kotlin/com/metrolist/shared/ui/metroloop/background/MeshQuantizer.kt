@@ -7,7 +7,7 @@
  * PlayerColorExtractor applies (those drop warm oranges and near-black/near-white).
  */
 
-package com.metrolist.shared.ui.obsidian.background
+package com.metrolist.shared.ui.metroloop.background
 
 /** Colours kept after quantising, as in Obsidian's `maximumColorCount(32)`. */
 internal const val MESH_MAX_SWATCHES = 32

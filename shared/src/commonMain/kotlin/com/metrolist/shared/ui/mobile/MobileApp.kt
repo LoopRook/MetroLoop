@@ -231,6 +231,9 @@ import com.metrolist.shared.ui.localizedYouTubeRequestError
 import com.metrolist.shared.ui.menu.ContentUndoHintsSnackbar
 import com.metrolist.shared.ui.menu.HiddenHomeItemsSnackbar
 import com.metrolist.shared.ui.menu.settingsPage
+import com.metrolist.shared.ui.metroloop.morph.MetroLoopSheetMotion // MetroLoop: player morph
+import com.metrolist.shared.ui.metroloop.morph.metroLoopPrismOverlay // MetroLoop: player morph
+import com.metrolist.shared.ui.metroloop.rememberResolvedStyle // MetroLoop: player morph
 import com.metrolist.shared.ui.navigation.AdaptiveFormFactor
 import com.metrolist.shared.ui.navigation.AdaptiveNavigationItem
 import com.metrolist.shared.ui.navigation.AdaptiveNavigationScaffold
@@ -245,9 +248,6 @@ import com.metrolist.shared.ui.navigation.currentAdaptiveLayout
 import com.metrolist.shared.ui.navigation.isNavigationBar
 import com.metrolist.shared.ui.navigation.navigationPopupSource
 import com.metrolist.shared.ui.navigation.rememberNavigationMotion
-import com.metrolist.shared.ui.obsidian.morph.ObsidianSheetMotion // MetroLoop: Obsidian morph
-import com.metrolist.shared.ui.obsidian.morph.obsidianPrismOverlay // MetroLoop: Obsidian morph
-import com.metrolist.shared.ui.obsidian.rememberObsidianStyle // MetroLoop: Obsidian morph
 import com.metrolist.shared.ui.playback.LocalPlaybackController
 import com.metrolist.shared.ui.playback.PlaybackController
 import com.metrolist.shared.ui.playback.PlaybackControllerPlayerSession
@@ -2059,15 +2059,15 @@ fun MobileApp(
                     val collapsedLeft = with(density) { (collapsedBounds.left - playerRootOffset.x).toDp() }.coerceIn(0.dp, playerWidth)
                     val collapsedRight =
                         (playerWidth - with(density) { (collapsedBounds.right - playerRootOffset.x).toDp() }).coerceIn(0.dp, playerWidth)
-                    val obsidianStyle = rememberObsidianStyle() // MetroLoop: Obsidian morph
+                    val resolvedStyle = rememberResolvedStyle() // MetroLoop: player morph
                     val sheetState =
                         rememberBottomSheetState(
                             dismissedBound = 0.dp,
                             collapsedBound = collapsedBound.coerceIn(0.dp, maxHeight),
                             expandedBound = maxHeight,
                             initialAnchor = COLLAPSED_ANCHOR,
-                            spatialSpec = if (obsidianStyle.morph) ObsidianSheetMotion.spatialSpec else null, // MetroLoop
-                            releasePolicy = if (obsidianStyle.morph) ObsidianSheetMotion.releasePolicy else null, // MetroLoop
+                            spatialSpec = if (resolvedStyle.morph) MetroLoopSheetMotion.spatialSpec else null, // MetroLoop
+                            releasePolicy = if (resolvedStyle.morph) MetroLoopSheetMotion.releasePolicy else null, // MetroLoop
                         )
                     LaunchedEffect(sheetState) {
                         snapshotFlow { sheetState.targetAnchor }.drop(1).collect { anchor ->
@@ -2144,7 +2144,7 @@ fun MobileApp(
                             morphCollapsedContainer = true,
                             // MetroLoop: prism wavefront from the mini player's centre (no-op on iOS and desktop for now).
                             sheetOverlay =
-                                Modifier.obsidianPrismOverlay(
+                                Modifier.metroLoopPrismOverlay(
                                     progress = { sheetState.progress },
                                     origin = {
                                         Offset(
@@ -2154,7 +2154,7 @@ fun MobileApp(
                                     },
                                     primary = MaterialTheme.colorScheme.primary,
                                     accent = MaterialTheme.colorScheme.tertiary,
-                                    enabled = obsidianStyle.morph,
+                                    enabled = resolvedStyle.morph,
                                 ),
                             collapsedContent = {
                                 val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()

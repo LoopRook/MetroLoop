@@ -1,5 +1,5 @@
 // MetroLoop (Metrolist fork), GPL-3.0. Live Background gate and clock step; pure logic, no timing.
-package com.metrolist.shared.ui.obsidian.background
+package com.metrolist.shared.ui.metroloop.background
 
 import kotlin.test.Test
 import kotlin.test.assertEquals

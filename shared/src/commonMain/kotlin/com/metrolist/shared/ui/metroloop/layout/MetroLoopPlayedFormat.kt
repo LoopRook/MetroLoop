@@ -5,7 +5,7 @@
  * MetroLoop (Metrolist fork), GPL-3.0. The codec badge describes what the player is decoding.
  */
 
-package com.metrolist.shared.ui.obsidian.layout
+package com.metrolist.shared.ui.metroloop.layout
 
 import com.metrolist.shared.youtube.playback.PlaybackResource
 
@@ -58,9 +58,9 @@ fun playedAudioCodecs(
 fun PlaybackResource.withPlayedAudioFormat(played: PlayedAudioFormat?): PlaybackResource {
     if (played == null || played.videoId != videoId) return this
     val playedCodecs = playedAudioCodecs(played.sampleMimeType, played.codecs) ?: return this
-    val playedName = obsidianCodecLabel(playedCodecs, null, null)?.codec ?: return this
-    // A muxed stream's bitrate covers video too, and obsidianCodecLabel gives it no bitrate, so it is not kept.
-    val declared = obsidianCodecLabel(codecs, mimeType, bitrate)
+    val playedName = metroLoopCodecLabel(playedCodecs, null, null)?.codec ?: return this
+    // A muxed stream's bitrate covers video too, and metroLoopCodecLabel gives it no bitrate, so it is not kept.
+    val declared = metroLoopCodecLabel(codecs, mimeType, bitrate)
     val keptBitrate = bitrate?.takeIf { declared?.codec == playedName && declared.bitrateKbps != null }
     return copy(
         codecs = playedCodecs,

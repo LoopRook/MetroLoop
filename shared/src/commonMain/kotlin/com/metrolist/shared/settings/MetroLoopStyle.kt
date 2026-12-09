@@ -18,7 +18,7 @@ import com.metrolist.shared.constants.MetroLoopTextBlurInKey
 
 /** Every style option with one explicit value; there is no Auto. */
 data class MetroLoopStyleOptions(
-    val layout: ObsidianPlayerLayout,
+    val layout: MetroLoopPlayerLayout,
     val immersiveArtwork: Boolean,
     val liveBackground: Boolean,
     val transition: SongTransitionStyle,
@@ -41,7 +41,7 @@ data class MetroLoopStyleOptions(
         )
 }
 
-private fun Boolean.toToggle() = if (this) ObsidianToggle.ON else ObsidianToggle.OFF
+private fun Boolean.toToggle() = if (this) MetroLoopToggle.ON else MetroLoopToggle.OFF
 
 enum class PlayerStylePreset { METROLIST, METROLOOP, CUSTOM }
 
@@ -49,7 +49,7 @@ object MetroLoopPresets {
     /** Everything Metrolist's own: no MetroLoop layout, motion or progress bar. */
     val Metrolist =
         MetroLoopStyleOptions(
-            layout = ObsidianPlayerLayout.METROLIST,
+            layout = MetroLoopPlayerLayout.METROLIST,
             immersiveArtwork = false,
             liveBackground = false,
             transition = SongTransitionStyle.METROLIST,
@@ -62,14 +62,14 @@ object MetroLoopPresets {
     /** What the old master switch turned on (every option on Auto, master on). */
     val MetroLoop =
         MetroLoopStyleOptions(
-            layout = ObsidianPlayerLayout.OBSIDIAN,
+            layout = MetroLoopPlayerLayout.METROLOOP,
             immersiveArtwork = true,
             liveBackground = true,
             transition = SongTransitionStyle.SKETCH_WAVE,
             morph = true,
             pressSquish = true,
             textBlurIn = true,
-            progress = ProgressBarStyle.OBSIDIAN_LINEAR,
+            progress = ProgressBarStyle.LINEAR_GLOW,
         )
 
     /** The values a choosable preset writes. CUSTOM has none: it is only ever detected. */
@@ -89,7 +89,7 @@ object MetroLoopPresets {
 }
 
 // Readers treat a stray Auto (a stored value nothing migrated) as the Metrolist value.
-private fun ObsidianPlayerLayout.explicit() = if (this == ObsidianPlayerLayout.AUTO) ObsidianPlayerLayout.METROLIST else this
+private fun MetroLoopPlayerLayout.explicit() = if (this == MetroLoopPlayerLayout.AUTO) MetroLoopPlayerLayout.METROLIST else this
 
 private fun SongTransitionStyle.explicit() = if (this == SongTransitionStyle.AUTO) SongTransitionStyle.METROLIST else this
 
@@ -98,12 +98,12 @@ private fun ProgressBarStyle.explicit() = if (this == ProgressBarStyle.AUTO) Pro
 fun Settings.metroLoopStyleOptions(): MetroLoopStyleOptions =
     MetroLoopStyleOptions(
         layout = metroLoopPlayerLayout.explicit(),
-        immersiveArtwork = metroLoopImmersiveArtwork == ObsidianToggle.ON,
-        liveBackground = metroLoopLiveBackground == ObsidianToggle.ON,
+        immersiveArtwork = metroLoopImmersiveArtwork == MetroLoopToggle.ON,
+        liveBackground = metroLoopLiveBackground == MetroLoopToggle.ON,
         transition = metroLoopSongTransition.explicit(),
-        morph = metroLoopPlayerMorph == ObsidianToggle.ON,
-        pressSquish = metroLoopPressSquish == ObsidianToggle.ON,
-        textBlurIn = metroLoopTextBlurIn == ObsidianToggle.ON,
+        morph = metroLoopPlayerMorph == MetroLoopToggle.ON,
+        pressSquish = metroLoopPressSquish == MetroLoopToggle.ON,
+        textBlurIn = metroLoopTextBlurIn == MetroLoopToggle.ON,
         progress = metroLoopProgressBar.explicit(),
     )
 
@@ -232,7 +232,7 @@ enum class MetroLoopOverriddenRow {
 
 /**
  * The device the settings are shown on, as far as the player's MetroLoop layout cares. The MetroLoop layout and Immersive are
- * portrait phone only (`obsidianPhone && !isLandscape` in PlayerScreen.kt), so elsewhere the Metrolist rows still take effect.
+ * portrait phone only (`metroLoopPhone && !isLandscape` in PlayerScreen.kt), so elsewhere the Metrolist rows still take effect.
  * [phone] is the player's own gate: smallest width under 600 dp and not a TV.
  */
 data class MetroLoopDevice(
@@ -259,7 +259,7 @@ fun isOverriddenByMetroLoop(
     device: MetroLoopDevice = MetroLoopDevice.PhonePortrait,
 ): Boolean {
     if (!sectionAvailable) return false
-    val layout = options.layout == ObsidianPlayerLayout.OBSIDIAN && device.phone && device.portrait
+    val layout = options.layout == MetroLoopPlayerLayout.METROLOOP && device.phone && device.portrait
     val immersive = layout && options.immersiveArtwork
     val ownProgressBar = options.progress != ProgressBarStyle.METROLIST
     return when (row) {

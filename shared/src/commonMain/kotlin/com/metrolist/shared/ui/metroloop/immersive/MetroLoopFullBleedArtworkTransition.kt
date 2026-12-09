@@ -7,7 +7,7 @@
  * card (same session, same driver). Re-implemented from recorded parameters; no Obsidian source copied.
  */
 
-package com.metrolist.shared.ui.obsidian.immersive
+package com.metrolist.shared.ui.metroloop.immersive
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
@@ -23,9 +23,9 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.unit.IntSize
-import com.metrolist.shared.ui.obsidian.transition.ArtworkChangeTracker
-import com.metrolist.shared.ui.obsidian.transition.LocalSketchCoverLayer
-import com.metrolist.shared.ui.obsidian.transition.ObsidianArtworkTransition
+import com.metrolist.shared.ui.metroloop.transition.ArtworkChangeTracker
+import com.metrolist.shared.ui.metroloop.transition.LocalSketchCoverLayer
+import com.metrolist.shared.ui.metroloop.transition.MetroLoopArtworkTransition
 import com.metrolist.shared.ui.player.FullscreenArtworkBleed
 import com.metrolist.shared.ui.player.FullscreenArtworkContrast
 import com.metrolist.shared.ui.player.PlayerArtworkCrossfade
@@ -92,7 +92,7 @@ internal fun FullBleedArtworkTransitionHost(
     var visibleUrl by remember { mutableStateOf<String?>(thumbnailUrl) }
     // The player keys its title colours by the current song, so a new song keeps what is on screen until its own art shows.
     LaunchedEffect(thumbnailUrl) { gate.held?.let { currentOnContrast(thumbnailUrl, it) } }
-    ObsidianArtworkTransition(
+    MetroLoopArtworkTransition(
         tracker = source.tracker,
         enabled = source.enabled,
         uiState = source.uiState,

@@ -7,26 +7,26 @@
  * parameters; no Obsidian source copied.
  */
 
-package com.metrolist.shared.ui.obsidian.layout
+package com.metrolist.shared.ui.metroloop.layout
 
 /** Portrait phones only: tablets and unfolded foldables (smallest width 600 dp and up) keep Metrolist's layouts. */
-const val OBSIDIAN_PHONE_MAX_SMALLEST_WIDTH_DP = 600
+const val METROLOOP_PHONE_MAX_SMALLEST_WIDTH_DP = 600
 
-/** Whether the Obsidian layout may be used on this device at all: a phone, not a TV, with the layout resolved on. */
-fun isObsidianPhone(
-    obsidianLayout: Boolean,
+/** Whether the MetroLoop layout may be used on this device at all: a phone, not a TV, with the layout resolved on. */
+fun isMetroLoopPhone(
+    metroLoopLayout: Boolean,
     isTv: Boolean,
     smallestWidthDp: Float,
-): Boolean = obsidianLayout && !isTv && smallestWidthDp < OBSIDIAN_PHONE_MAX_SMALLEST_WIDTH_DP
+): Boolean = metroLoopLayout && !isTv && smallestWidthDp < METROLOOP_PHONE_MAX_SMALLEST_WIDTH_DP
 
-/** The Obsidian layout is portrait phone only for now; landscape keeps Metrolist's layouts. */
-fun useObsidianPortraitLayout(
-    obsidianPhone: Boolean,
+/** The MetroLoop layout is portrait phone only for now; landscape keeps Metrolist's layouts. */
+fun useMetroLoopPortraitLayout(
+    metroLoopPhone: Boolean,
     useLandscapeLayout: Boolean,
-): Boolean = obsidianPhone && !useLandscapeLayout
+): Boolean = metroLoopPhone && !useLandscapeLayout
 
 /** What one button of the bottom action row does. */
-enum class ObsidianRowAction {
+enum class MetroLoopRowAction {
     LYRICS,
     SLEEP_TIMER,
     MUTE,
@@ -35,14 +35,14 @@ enum class ObsidianRowAction {
     MENU,
 }
 
-/** Metrolist actions the Obsidian row has no room for; they move into the player menu. */
-enum class ObsidianMenuAction {
+/** Metrolist actions the MetroLoop row has no room for; they move into the player menu. */
+enum class MetroLoopMenuAction {
     VIDEO_SWITCH,
 }
 
-data class ObsidianActionPlan(
-    val row: List<ObsidianRowAction>,
-    val menu: List<ObsidianMenuAction>,
+data class MetroLoopActionPlan(
+    val row: List<MetroLoopRowAction>,
+    val menu: List<MetroLoopMenuAction>,
 )
 
 /**
@@ -52,39 +52,39 @@ data class ObsidianActionPlan(
  * cast or the player menu. Shuffle and repeat sit beside the transport controls, where their state stays visible;
  * the audio/video switch lives in the player menu.
  */
-fun planObsidianActions(
+fun planMetroLoopActions(
     isListenTogetherGuest: Boolean,
     castAvailable: Boolean,
     videoSwitchAvailable: Boolean,
-): ObsidianActionPlan {
+): MetroLoopActionPlan {
     val row =
         listOf(
-            ObsidianRowAction.LYRICS,
-            if (isListenTogetherGuest) ObsidianRowAction.MUTE else ObsidianRowAction.SLEEP_TIMER,
-            ObsidianRowAction.QUEUE,
-            if (castAvailable && !isListenTogetherGuest) ObsidianRowAction.CAST else ObsidianRowAction.MENU,
+            MetroLoopRowAction.LYRICS,
+            if (isListenTogetherGuest) MetroLoopRowAction.MUTE else MetroLoopRowAction.SLEEP_TIMER,
+            MetroLoopRowAction.QUEUE,
+            if (castAvailable && !isListenTogetherGuest) MetroLoopRowAction.CAST else MetroLoopRowAction.MENU,
         )
-    val menu = if (videoSwitchAvailable) listOf(ObsidianMenuAction.VIDEO_SWITCH) else emptyList()
-    return ObsidianActionPlan(row = row, menu = menu)
+    val menu = if (videoSwitchAvailable) listOf(MetroLoopMenuAction.VIDEO_SWITCH) else emptyList()
+    return MetroLoopActionPlan(row = row, menu = menu)
 }
 
 /** Buttons at the end of the title row. The player menu is always among them. */
-enum class ObsidianTitleAction {
+enum class MetroLoopTitleAction {
     LYRICS_EXPAND,
     LYRICS_MENU,
     LIKE,
     PLAYER_MENU,
 }
 
-/** Where the like button of the Obsidian layout lives. Exactly one host at a time, so there are never two hearts. */
-enum class ObsidianLikeHost {
+/** Where the like button of the MetroLoop layout lives. Exactly one host at a time, so there are never two hearts. */
+enum class MetroLoopLikeHost {
     /** The round button at the end of the top bar. */
     TOP_BAR,
 
     /** The title/artist row, next to the player menu. */
     TITLE_ROW,
 
-    /** Not the Obsidian layout: Metrolist's own like button stays. */
+    /** Not the MetroLoop layout: Metrolist's own like button stays. */
     NONE,
 }
 
@@ -92,35 +92,35 @@ enum class ObsidianLikeHost {
  * The top bar is drawn in the cover branch of the lyrics toggle and is hidden by Immersive's full-bleed art. Whenever it
  * is not on screen the title row carries the heart, so a song can always be liked from the player.
  */
-fun obsidianLikeHost(
+fun metroLoopLikeHost(
     portrait: Boolean,
     immersiveCapable: Boolean,
     lyricsVisible: Boolean,
-): ObsidianLikeHost =
+): MetroLoopLikeHost =
     when {
-        !portrait -> ObsidianLikeHost.NONE
-        immersiveCapable || lyricsVisible -> ObsidianLikeHost.TITLE_ROW
-        else -> ObsidianLikeHost.TOP_BAR
+        !portrait -> MetroLoopLikeHost.NONE
+        immersiveCapable || lyricsVisible -> MetroLoopLikeHost.TITLE_ROW
+        else -> MetroLoopLikeHost.TOP_BAR
     }
 
 /**
  * While lyrics show, the lyrics-only buttons Metrolist has in that spot stay reachable next to the menu. [likeInTitleRow]
  * adds the heart beside the player menu when the top bar is not there to hold it.
  */
-fun planObsidianTitleActions(
+fun planMetroLoopTitleActions(
     isLyricsVisible: Boolean,
     likeInTitleRow: Boolean = false,
-): List<ObsidianTitleAction> =
+): List<MetroLoopTitleAction> =
     buildList {
         if (isLyricsVisible) {
-            add(ObsidianTitleAction.LYRICS_EXPAND)
-            add(ObsidianTitleAction.LYRICS_MENU)
+            add(MetroLoopTitleAction.LYRICS_EXPAND)
+            add(MetroLoopTitleAction.LYRICS_MENU)
         }
-        if (likeInTitleRow) add(ObsidianTitleAction.LIKE)
-        add(ObsidianTitleAction.PLAYER_MENU)
+        if (likeInTitleRow) add(MetroLoopTitleAction.LIKE)
+        add(MetroLoopTitleAction.PLAYER_MENU)
     }
 
-data class ObsidianCodecLabel(
+data class MetroLoopCodecLabel(
     val codec: String,
     val bitrateKbps: Int?,
 )
@@ -132,11 +132,11 @@ data class ObsidianCodecLabel(
  * so there the audio codec is shown without a bitrate. Nothing is shown when no audio codec is reported.
  * There is no fixed "Lossless" label: only what the stream says is shown.
  */
-fun obsidianCodecLabel(
+fun metroLoopCodecLabel(
     codecs: String?,
     mimeType: String?,
     bitrateBps: Int?,
-): ObsidianCodecLabel? {
+): MetroLoopCodecLabel? {
     val raw =
         codecs?.takeIf { it.isNotBlank() }
             ?: mimeType?.let(::codecsFromMimeType)
@@ -155,7 +155,7 @@ fun obsidianCodecLabel(
             // An unrecognised codec is only trusted when nothing marks the stream as carrying video.
             ?: entries.first().takeIf { audioOnly }?.uppercase()
             ?: return null
-    return ObsidianCodecLabel(codec = name, bitrateKbps = bitrateBps?.takeIf { audioOnly && it >= 1_000 }?.div(1_000))
+    return MetroLoopCodecLabel(codec = name, bitrateKbps = bitrateBps?.takeIf { audioOnly && it >= 1_000 }?.div(1_000))
 }
 
 private val VideoCodecPrefixes = listOf("avc", "av01", "vp8", "vp9", "vp09", "hvc", "hev", "dvh", "theora", "mp4v")

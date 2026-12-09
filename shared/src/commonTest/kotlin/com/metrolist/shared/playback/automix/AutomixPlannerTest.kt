@@ -98,7 +98,7 @@ class AutomixPlannerTest {
     // ---- No usable analysis: Obsidian's 6.5 / 8 / 9 s ---------------------------------------------------------------
 
     @Test
-    fun noAnalysisGivesTheObsidianFadeTable() {
+    fun noAnalysisGivesTheRecordedFadeTable() {
         val cases = listOf(100_000L to 6_500L, 120_000L to 6_500L, 180_000L to 8_000L, 240_000L to 8_000L, 300_000L to 9_000L)
         for ((duration, fade) in cases) {
             val p = plan(track("a", duration), track("b", 200_000), null, null)
@@ -122,7 +122,7 @@ class AutomixPlannerTest {
     }
 
     @Test
-    fun lowBeatConfidenceGivesTheObsidianLikeFallback() {
+    fun lowBeatConfidenceGivesTheRecordedLikeFallback() {
         val dur = 180_000L
         val cur = analysis("a", dur, beatConfidence = 0.08f)
         val next = analysis("b", dur)
@@ -728,7 +728,7 @@ class AutomixPlannerTest {
     }
 
     @Test
-    fun theLiveRuleComesAfterTheManualAndTheNoAnalysisBranchesLikeObsidian() {
+    fun theLiveRuleComesAfterTheManualAndTheNoAnalysisBranches() {
         val live = track("a", a4min, title = "Live at Wembley")
         val podcast = track("b", a4min, album = "Daily Podcast")
         // Analysis off: the user's own fade wins.
@@ -892,7 +892,7 @@ class AutomixPlannerTest {
     }
 
     @Test
-    fun theConstantsMatchTheRecordedObsidianValues() {
+    fun theConstantsMatchTheRecordedValues() {
         assertEquals(4_000L, PlannerConstants.MIN_FADE_MS)
         assertEquals(12_000L, PlannerConstants.MAX_FADE_MS)
         assertEquals(8_000L, PlannerConstants.MAX_FADE_NO_TRAITS_MS)

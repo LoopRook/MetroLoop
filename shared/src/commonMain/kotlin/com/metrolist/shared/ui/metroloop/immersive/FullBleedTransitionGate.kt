@@ -7,11 +7,11 @@
  * Re-implemented from recorded parameters; no Obsidian source copied.
  */
 
-package com.metrolist.shared.ui.obsidian.immersive
+package com.metrolist.shared.ui.metroloop.immersive
 
-import com.metrolist.shared.ui.obsidian.SongTransitionKind
-import com.metrolist.shared.ui.obsidian.transition.SwipeArtworkMode
-import com.metrolist.shared.ui.obsidian.transition.playsOnSwipe
+import com.metrolist.shared.ui.metroloop.SongTransitionKind
+import com.metrolist.shared.ui.metroloop.transition.SwipeArtworkMode
+import com.metrolist.shared.ui.metroloop.transition.playsOnSwipe
 
 /**
  * True while the portrait full-bleed artwork layer (Metrolist's FULLSCREEN thumbnail style, and the Immersive
@@ -162,7 +162,7 @@ internal fun videoCoverHoldDelayMs(
     }
 
 /**
- * Whether the T8 card's own `ObsidianArtworkTransition` runs a session. With Immersive the card is never seen: the
+ * Whether the T8 card's own `MetroLoopArtworkTransition` runs a session. With Immersive the card is never seen: the
  * full-bleed layer is the only artwork host and runs the one transition, so the card never does.
  */
 internal fun immersiveCardTransitionActive(immersiveCapable: Boolean): Boolean = !immersiveCapable

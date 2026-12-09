@@ -5,25 +5,25 @@
  * MetroLoop (Metrolist fork), GPL-3.0.
  */
 
-package com.metrolist.shared.ui.obsidian.layout
+package com.metrolist.shared.ui.metroloop.layout
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-class ObsidianLikeHostTest {
+class MetroLoopLikeHostTest {
     @Test
     fun topBarHostsTheHeartWhenItIsOnScreen() {
         assertEquals(
-            ObsidianLikeHost.TOP_BAR,
-            obsidianLikeHost(portrait = true, immersiveCapable = false, lyricsVisible = false),
+            MetroLoopLikeHost.TOP_BAR,
+            metroLoopLikeHost(portrait = true, immersiveCapable = false, lyricsVisible = false),
         )
     }
 
     @Test
     fun immersiveHidesTheTopBarSoTheTitleRowHostsTheHeart() {
         assertEquals(
-            ObsidianLikeHost.TITLE_ROW,
-            obsidianLikeHost(portrait = true, immersiveCapable = true, lyricsVisible = false),
+            MetroLoopLikeHost.TITLE_ROW,
+            metroLoopLikeHost(portrait = true, immersiveCapable = true, lyricsVisible = false),
         )
     }
 
@@ -31,12 +31,12 @@ class ObsidianLikeHostTest {
     fun openLyricsReplaceTheTopBarSoTheTitleRowHostsTheHeart() {
         // The top bar sits in the cover branch of the lyrics toggle: with lyrics open it is not composed at all.
         assertEquals(
-            ObsidianLikeHost.TITLE_ROW,
-            obsidianLikeHost(portrait = true, immersiveCapable = false, lyricsVisible = true),
+            MetroLoopLikeHost.TITLE_ROW,
+            metroLoopLikeHost(portrait = true, immersiveCapable = false, lyricsVisible = true),
         )
         assertEquals(
-            ObsidianLikeHost.TITLE_ROW,
-            obsidianLikeHost(portrait = true, immersiveCapable = true, lyricsVisible = true),
+            MetroLoopLikeHost.TITLE_ROW,
+            metroLoopLikeHost(portrait = true, immersiveCapable = true, lyricsVisible = true),
         )
     }
 
@@ -45,8 +45,8 @@ class ObsidianLikeHostTest {
         for (immersive in listOf(false, true)) {
             for (lyrics in listOf(false, true)) {
                 assertEquals(
-                    ObsidianLikeHost.NONE,
-                    obsidianLikeHost(portrait = false, immersiveCapable = immersive, lyricsVisible = lyrics),
+                    MetroLoopLikeHost.NONE,
+                    metroLoopLikeHost(portrait = false, immersiveCapable = immersive, lyricsVisible = lyrics),
                 )
             }
         }
@@ -55,18 +55,18 @@ class ObsidianLikeHostTest {
     @Test
     fun titleRowShowsTheHeartBesideThePlayerMenuOnlyWhenItHostsIt() {
         assertEquals(
-            listOf(ObsidianTitleAction.LIKE, ObsidianTitleAction.PLAYER_MENU),
-            planObsidianTitleActions(isLyricsVisible = false, likeInTitleRow = true),
+            listOf(MetroLoopTitleAction.LIKE, MetroLoopTitleAction.PLAYER_MENU),
+            planMetroLoopTitleActions(isLyricsVisible = false, likeInTitleRow = true),
         )
         assertEquals(
             listOf(
-                ObsidianTitleAction.LYRICS_EXPAND,
-                ObsidianTitleAction.LYRICS_MENU,
-                ObsidianTitleAction.LIKE,
-                ObsidianTitleAction.PLAYER_MENU,
+                MetroLoopTitleAction.LYRICS_EXPAND,
+                MetroLoopTitleAction.LYRICS_MENU,
+                MetroLoopTitleAction.LIKE,
+                MetroLoopTitleAction.PLAYER_MENU,
             ),
-            planObsidianTitleActions(isLyricsVisible = true, likeInTitleRow = true),
+            planMetroLoopTitleActions(isLyricsVisible = true, likeInTitleRow = true),
         )
-        assertEquals(listOf(ObsidianTitleAction.PLAYER_MENU), planObsidianTitleActions(isLyricsVisible = false, likeInTitleRow = false))
+        assertEquals(listOf(MetroLoopTitleAction.PLAYER_MENU), planMetroLoopTitleActions(isLyricsVisible = false, likeInTitleRow = false))
     }
 }

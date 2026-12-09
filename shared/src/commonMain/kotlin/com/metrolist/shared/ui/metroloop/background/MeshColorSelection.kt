@@ -6,7 +6,7 @@
  * MeshQuantizer.kt, so the choice below is identical on every platform.
  */
 
-package com.metrolist.shared.ui.obsidian.background
+package com.metrolist.shared.ui.metroloop.background
 
 import androidx.compose.ui.graphics.Color
 import kotlin.math.abs

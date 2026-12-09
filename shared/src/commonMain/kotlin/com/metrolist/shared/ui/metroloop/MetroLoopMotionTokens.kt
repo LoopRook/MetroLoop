@@ -7,7 +7,7 @@
  * parameters; no Obsidian source copied.
  */
 
-package com.metrolist.shared.ui.obsidian
+package com.metrolist.shared.ui.metroloop
 
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -22,7 +22,7 @@ import androidx.compose.ui.unit.dp
  * `theme/Motion.kt` and the player screen, plus the recovered title transition.
  * Durations are in milliseconds.
  */
-object ObsidianMotionTokens {
+object MetroLoopMotionTokens {
     // theme/AnimationTokens.kt
     val JellySpring: SpringSpec<Float> = spring(0.55f, 300f)
     val SoftSpring: SpringSpec<Float> = spring(0.75f, 400f)
@@ -41,7 +41,7 @@ object ObsidianMotionTokens {
     const val TAP_SQUISH_SCALE_DOWN = 0.92f
     val CardCornerRadius = 26.dp
 
-    // theme/Motion.kt (ObsidianMotion)
+    // theme/Motion.kt (MetroLoopMotion)
     val SpringSnap: SpringSpec<Float> = spring(1f, 10000f)
     val SpringBouncy: SpringSpec<Float> = spring(0.5f, 400f)
     val SpringSmooth: SpringSpec<Float> = spring(0.75f, 1500f)

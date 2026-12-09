@@ -7,11 +7,11 @@
  * recorded parameters; no Obsidian source copied.
  */
 
-package com.metrolist.shared.ui.obsidian.transition
+package com.metrolist.shared.ui.metroloop.transition
 
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
-import com.metrolist.shared.ui.obsidian.ObsidianMotionTokens
+import com.metrolist.shared.ui.metroloop.MetroLoopMotionTokens
 import kotlin.math.roundToInt
 
 const val SKETCH_WAVE_DURATION_MS = 2900
@@ -92,7 +92,7 @@ sealed interface ManualSkipStep {
  */
 val ManualSkipProfile: List<ManualSkipStep> =
     listOf(
-        ManualSkipStep.Tween(0, SKETCH_SWEEP_END_MS, ObsidianMotionTokens.SCREEN_EXIT_MS),
+        ManualSkipStep.Tween(0, SKETCH_SWEEP_END_MS, MetroLoopMotionTokens.SCREEN_EXIT_MS),
         ManualSkipStep.Tween(SKETCH_SWEEP_END_MS, SKETCH_RETRACT_END_MS, MANUAL_SKIP_RETRACT_MS),
         ManualSkipStep.WaitForArt(MANUAL_SKIP_ART_WAIT_MAX_MS),
         ManualSkipStep.Tween(SKETCH_RETRACT_END_MS, SKETCH_WAVE_DURATION_MS, manualSkipRemainderMs()),

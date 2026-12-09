@@ -4,10 +4,10 @@
  *
  * MetroLoop (Metrolist fork), GPL-3.0. Effect design after Obsidian Music v3.5.1
  * by Varun (github.com/Varun7009); platform plumbing for the mesh shader in
- * ObsidianMeshShaderSource.kt.
+ * MetroLoopMeshShaderSource.kt.
  */
 
-package com.metrolist.shared.ui.obsidian.background
+package com.metrolist.shared.ui.metroloop.background
 
 import android.graphics.RuntimeShader
 import android.os.Build
@@ -18,21 +18,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.drawscope.DrawScope
 
-private const val TAG = "ObsidianMesh"
+private const val TAG = "MetroLoopMesh"
 
 @Composable
-internal actual fun rememberObsidianMeshShader(): ObsidianMeshShader? {
+internal actual fun rememberMetroLoopMeshShader(): MetroLoopMeshShader? {
     if (Build.VERSION.SDK_INT < MESH_SHADER_MIN_SDK) return null
     return remember { sharedMeshShader() }
 }
 
 private var meshShaderResolved = false
-private var meshShader: ObsidianMeshShader? = null
+private var meshShader: MetroLoopMeshShader? = null
 
 // One compiled shader for the process (UI thread only): it has no inputs, so every player open reuses it instead of
 // compiling again, and a compile failure is logged once.
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-private fun sharedMeshShader(): ObsidianMeshShader? {
+private fun sharedMeshShader(): MetroLoopMeshShader? {
     if (!meshShaderResolved) {
         meshShader = createMeshShader()
         meshShaderResolved = true
@@ -41,8 +41,8 @@ private fun sharedMeshShader(): ObsidianMeshShader? {
 }
 
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-private fun createMeshShader(): ObsidianMeshShader? =
-    runCatching { RuntimeShader(OBSIDIAN_MESH_SHADER_SOURCE) }
+private fun createMeshShader(): MetroLoopMeshShader? =
+    runCatching { RuntimeShader(METROLOOP_MESH_SHADER_SOURCE) }
         .onFailure { Log.w(TAG, "Mesh shader failed to compile, using the Compose fallback: ${it.message}") }
         .getOrNull()
         ?.let(::AndroidMeshShader)
@@ -50,7 +50,7 @@ private fun createMeshShader(): ObsidianMeshShader? =
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 private class AndroidMeshShader(
     private val shader: RuntimeShader,
-) : ObsidianMeshShader {
+) : MetroLoopMeshShader {
     private val brush = ShaderBrush(shader)
     private var lastWidth = -1f
     private var lastHeight = -1f

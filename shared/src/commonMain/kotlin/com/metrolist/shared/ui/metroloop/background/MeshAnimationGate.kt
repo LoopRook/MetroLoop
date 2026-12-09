@@ -7,7 +7,7 @@
  * parameters; no Obsidian source copied.
  */
 
-package com.metrolist.shared.ui.obsidian.background
+package com.metrolist.shared.ui.metroloop.background
 
 /** The sheet counts as moving while its expansion is above this and at most [MESH_MORPH_MAX]. */
 internal const val MESH_MORPH_MIN = 0.01f

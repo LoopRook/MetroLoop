@@ -1,5 +1,5 @@
 // MetroLoop (Metrolist fork), GPL-3.0. Live Background quantiser; pure logic.
-package com.metrolist.shared.ui.obsidian.background
+package com.metrolist.shared.ui.metroloop.background
 
 import kotlin.test.Test
 import kotlin.test.assertEquals

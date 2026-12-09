@@ -4,7 +4,7 @@
  * parameters; no Obsidian source copied. The colour choice itself is in MeshColorSelection.kt.
  */
 
-package com.metrolist.shared.ui.obsidian.background
+package com.metrolist.shared.ui.metroloop.background
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color

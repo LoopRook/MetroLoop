@@ -1,12 +1,12 @@
 // MetroLoop (Metrolist fork), GPL-3.0.
 // Numbers after Obsidian Music v3.5.1 by Varun (github.com/Varun7009): Immersive Player Mode geometry.
-package com.metrolist.shared.ui.obsidian.immersive
+package com.metrolist.shared.ui.metroloop.immersive
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-class ObsidianImmersiveGeometryTest {
+class MetroLoopImmersiveGeometryTest {
     private fun near(
         expected: Float,
         actual: Float,

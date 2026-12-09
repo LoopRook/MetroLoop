@@ -1,11 +1,11 @@
 // MetroLoop (Metrolist fork), GPL-3.0. Live Background palette container and blend; pure logic.
-package com.metrolist.shared.ui.obsidian.background
+package com.metrolist.shared.ui.metroloop.background
 
 import androidx.compose.ui.graphics.Color
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-class ObsidianMeshPaletteTest {
+class MetroLoopMeshPaletteTest {
     @Test
     fun slotAccessFollowsTheFieldOrder() {
         val palette = MeshPalette(Color.Red, Color.Green, Color.Blue, Color.White)

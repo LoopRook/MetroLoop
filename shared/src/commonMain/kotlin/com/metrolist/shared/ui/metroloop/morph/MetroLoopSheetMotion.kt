@@ -4,7 +4,7 @@
  * Re-implemented from recorded parameters; no Obsidian source copied.
  */
 
-package com.metrolist.shared.ui.obsidian.morph
+package com.metrolist.shared.ui.metroloop.morph
 
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.VisibilityThreshold
@@ -13,7 +13,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.unit.Dp
 
 /** Spring for the mini to full player sheet: damping ratio 0.86, stiffness 295. */
-object ObsidianSheetMotion {
+object MetroLoopSheetMotion {
     const val DAMPING_RATIO = 0.86f
     const val STIFFNESS = 295f
 

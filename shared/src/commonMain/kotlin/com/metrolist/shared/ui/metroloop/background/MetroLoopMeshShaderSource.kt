@@ -8,7 +8,7 @@
 // written for MetroLoop. Obsidian is published under Apache-2.0. One deliberate difference: the four drifting
 // points are computed once per frame on the CPU (meshShaderPoints) and passed as uniforms, which takes eight
 // sin/cos per pixel out of the shader and does not change the picture.
-package com.metrolist.shared.ui.obsidian.background
+package com.metrolist.shared.ui.metroloop.background
 
 /**
  * AGSL source for the Live Background mesh. It is drawn as a full-size [androidx.compose.ui.graphics.ShaderBrush];
@@ -18,7 +18,7 @@ package com.metrolist.shared.ui.obsidian.background
  * (x3 y3 x4 y4) in clip space, `uColor1..4` (colour uniforms, so the framework converts them to the working
  * colour space). Output is opaque.
  */
-internal val OBSIDIAN_MESH_SHADER_SOURCE: String =
+internal val METROLOOP_MESH_SHADER_SOURCE: String =
     """
     uniform float2 uResolution;
     uniform float uTime;

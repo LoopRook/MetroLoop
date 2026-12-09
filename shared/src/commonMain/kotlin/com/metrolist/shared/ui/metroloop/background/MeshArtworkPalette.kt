@@ -4,7 +4,7 @@
  * parameters; no Obsidian source copied.
  */
 
-package com.metrolist.shared.ui.obsidian.background
+package com.metrolist.shared.ui.metroloop.background
 
 import androidx.compose.ui.graphics.ImageBitmap
 import coil3.PlatformContext

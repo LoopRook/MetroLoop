@@ -6,7 +6,7 @@
  * started-expanded anchor are covered, not only SheetReleasePolicy.settle.
  */
 
-package com.metrolist.shared.ui.obsidian.morph
+package com.metrolist.shared.ui.metroloop.morph
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.VectorConverter
@@ -18,7 +18,7 @@ import com.metrolist.shared.ui.components.BottomSheetState
 import com.metrolist.shared.ui.components.COLLAPSED_ANCHOR
 import com.metrolist.shared.ui.components.DISMISSED_ANCHOR
 import com.metrolist.shared.ui.components.EXPANDED_ANCHOR
-import com.metrolist.shared.ui.components.obsidianReleaseSettle
+import com.metrolist.shared.ui.components.metroLoopReleaseSettle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlin.test.Test
@@ -57,7 +57,7 @@ class SheetReleaseWiringTest {
             onAnchorChanged = { },
             initialCollapsedBound = collapsed,
             initialAnchor = initialAnchor,
-            spatialSpec = ObsidianSheetMotion.spatialSpec,
+            spatialSpec = MetroLoopSheetMotion.spatialSpec,
             releasePolicy = policy,
         )
     }
@@ -111,7 +111,7 @@ class SheetReleaseWiringTest {
 
     @Test
     fun swipeAwayBelowTheCollapsedAnchorStillReachesDismiss() {
-        // A moderate downward fling: the Obsidian rule would call it a plain collapse, the stock rule dismisses.
+        // A moderate downward fling: the MetroLoop rule would call it a plain collapse, the stock rule dismisses.
         var dismissed = 0
         val fling = sheet(policy, COLLAPSED_ANCHOR, 40.dp)
         fling.performFling(-300f, onDismiss = { dismissed++ })
@@ -128,16 +128,16 @@ class SheetReleaseWiringTest {
 
     @Test
     fun releaseSettleIsNullWithoutPolicyOrInTheDismissZone() {
-        assertNull(obsidianReleaseSettle(null, 0f, dpAt(0.5f), collapsed, 0.5f, COLLAPSED_ANCHOR))
-        assertNull(obsidianReleaseSettle(policy, -300f, 40.dp, collapsed, -0.15f, COLLAPSED_ANCHOR))
+        assertNull(metroLoopReleaseSettle(null, 0f, dpAt(0.5f), collapsed, 0.5f, COLLAPSED_ANCHOR))
+        assertNull(metroLoopReleaseSettle(policy, -300f, 40.dp, collapsed, -0.15f, COLLAPSED_ANCHOR))
         assertEquals(
             SheetSettle.OPEN,
-            obsidianReleaseSettle(policy, 0f, dpAt(0.23f), collapsed, 0.23f, COLLAPSED_ANCHOR),
+            metroLoopReleaseSettle(policy, 0f, dpAt(0.23f), collapsed, 0.23f, COLLAPSED_ANCHOR),
         )
-        // Exactly at the collapsed anchor still belongs to the Obsidian rule.
+        // Exactly at the collapsed anchor still belongs to the MetroLoop rule.
         assertEquals(
             SheetSettle.CLOSE,
-            obsidianReleaseSettle(policy, 0f, collapsed, collapsed, 0f, COLLAPSED_ANCHOR),
+            metroLoopReleaseSettle(policy, 0f, collapsed, collapsed, 0f, COLLAPSED_ANCHOR),
         )
     }
 }

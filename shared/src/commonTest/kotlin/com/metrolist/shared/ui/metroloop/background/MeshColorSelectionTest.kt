@@ -1,5 +1,5 @@
 // MetroLoop (Metrolist fork), GPL-3.0. Live Background colour choice (spec 4.2); pure logic over swatch lists.
-package com.metrolist.shared.ui.obsidian.background
+package com.metrolist.shared.ui.metroloop.background
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb

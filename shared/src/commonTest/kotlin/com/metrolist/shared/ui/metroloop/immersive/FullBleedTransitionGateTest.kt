@@ -1,21 +1,21 @@
 // MetroLoop (Metrolist fork), GPL-3.0.
 // Effect design after Obsidian Music v3.5.1 by Varun (github.com/Varun7009): song-change transition.
-package com.metrolist.shared.ui.obsidian.immersive
+package com.metrolist.shared.ui.metroloop.immersive
 
 import com.metrolist.shared.settings.SongTransitionStyle
-import com.metrolist.shared.ui.obsidian.ObsidianCaps
-import com.metrolist.shared.ui.obsidian.ObsidianPrefs
-import com.metrolist.shared.ui.obsidian.SongTransitionKind
-import com.metrolist.shared.ui.obsidian.resolveObsidianStyle
-import com.metrolist.shared.ui.obsidian.transition.ArtworkChangeSource
-import com.metrolist.shared.ui.obsidian.transition.ArtworkDriver
-import com.metrolist.shared.ui.obsidian.transition.SwipeArtworkMode
-import com.metrolist.shared.ui.obsidian.transition.artworkTransitionEnabled
-import com.metrolist.shared.ui.obsidian.transition.artworkTransitionSlotAvailable
-import com.metrolist.shared.ui.obsidian.transition.incomingPaneWasShown
-import com.metrolist.shared.ui.obsidian.transition.restartOutgoingSlot
-import com.metrolist.shared.ui.obsidian.transition.selectArtworkDriver
-import com.metrolist.shared.ui.obsidian.transition.swipeArtworkMode
+import com.metrolist.shared.ui.metroloop.SongTransitionKind
+import com.metrolist.shared.ui.metroloop.StyleCaps
+import com.metrolist.shared.ui.metroloop.StylePrefs
+import com.metrolist.shared.ui.metroloop.resolveStyle
+import com.metrolist.shared.ui.metroloop.transition.ArtworkChangeSource
+import com.metrolist.shared.ui.metroloop.transition.ArtworkDriver
+import com.metrolist.shared.ui.metroloop.transition.SwipeArtworkMode
+import com.metrolist.shared.ui.metroloop.transition.artworkTransitionEnabled
+import com.metrolist.shared.ui.metroloop.transition.artworkTransitionSlotAvailable
+import com.metrolist.shared.ui.metroloop.transition.incomingPaneWasShown
+import com.metrolist.shared.ui.metroloop.transition.restartOutgoingSlot
+import com.metrolist.shared.ui.metroloop.transition.selectArtworkDriver
+import com.metrolist.shared.ui.metroloop.transition.swipeArtworkMode
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -117,10 +117,10 @@ class FullBleedTransitionGateTest {
 
     private fun swipeModeFor(setup: Setup): SwipeArtworkMode {
         val style =
-            resolveObsidianStyle(
-                ObsidianPrefs(transition = setup.transition),
+            resolveStyle(
+                StylePrefs(transition = setup.transition),
                 motionEnabled = setup.motion,
-                caps = ObsidianCaps(),
+                caps = StyleCaps(),
             )
         // An animated cover is only drawn when the setting is on and the song has one.
         val animatedCoverPresent = setup.animatedCoversOn && setup.songHasAnimatedCover

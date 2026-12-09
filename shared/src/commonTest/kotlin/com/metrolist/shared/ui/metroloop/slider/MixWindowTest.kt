@@ -3,7 +3,7 @@
  * Licensed under GPL-3.0 | See git history for contributors
  */
 
-package com.metrolist.shared.ui.obsidian.slider
+package com.metrolist.shared.ui.metroloop.slider
 
 import com.metrolist.shared.playback.automix.PlannedMixWindow
 import com.metrolist.shared.playback.automix.plainCrossfadeMixWindow
@@ -28,37 +28,37 @@ class MixWindowTest {
 
     @Test
     fun absoluteMillisecondsBecomeFractionsOfTheDuration() {
-        val fractions = assertNotNull(obsidianMixWindowFractions(window(startMs = 150_000, endMs = 200_000), "a", 200_000))
+        val fractions = assertNotNull(metroLoopMixWindowFractions(window(startMs = 150_000, endMs = 200_000), "a", 200_000))
         assertNear(0.75f, fractions.start)
         assertNear(1f, fractions.endInclusive)
     }
 
     @Test
     fun endAtOrBeforeStartGivesNull() {
-        assertNull(obsidianMixWindowFractions(window(startMs = 100_000, endMs = 100_000), "a", 200_000))
-        assertNull(obsidianMixWindowFractions(window(startMs = 120_000, endMs = 100_000), "a", 200_000))
+        assertNull(metroLoopMixWindowFractions(window(startMs = 100_000, endMs = 100_000), "a", 200_000))
+        assertNull(metroLoopMixWindowFractions(window(startMs = 120_000, endMs = 100_000), "a", 200_000))
     }
 
     @Test
     fun fractionsClampToTheTrack() {
-        val fractions = assertNotNull(obsidianMixWindowFractions(window(startMs = -5_000, endMs = 260_000), "a", 200_000))
+        val fractions = assertNotNull(metroLoopMixWindowFractions(window(startMs = -5_000, endMs = 260_000), "a", 200_000))
         assertNear(0f, fractions.start)
         assertNear(1f, fractions.endInclusive)
         // A window that lies wholly past the end clamps to an empty span.
-        assertNull(obsidianMixWindowFractions(window(startMs = 210_000, endMs = 260_000), "a", 200_000))
+        assertNull(metroLoopMixWindowFractions(window(startMs = 210_000, endMs = 260_000), "a", 200_000))
     }
 
     @Test
     fun aWindowOfAnotherTrackIsDropped() {
-        assertNull(obsidianMixWindowFractions(window(trackId = "previous", startMs = 150_000, endMs = 200_000), "next", 200_000))
-        assertNull(obsidianMixWindowFractions(window(startMs = 150_000, endMs = 200_000), null, 200_000))
+        assertNull(metroLoopMixWindowFractions(window(trackId = "previous", startMs = 150_000, endMs = 200_000), "next", 200_000))
+        assertNull(metroLoopMixWindowFractions(window(startMs = 150_000, endMs = 200_000), null, 200_000))
     }
 
     @Test
     fun noWindowOrNoDurationGivesNull() {
-        assertNull(obsidianMixWindowFractions(null, "a", 200_000))
-        assertNull(obsidianMixWindowFractions(window(startMs = 0, endMs = 10), "a", 0))
-        assertNull(obsidianMixWindowFractions(window(startMs = 0, endMs = 10), "a", -1))
+        assertNull(metroLoopMixWindowFractions(null, "a", 200_000))
+        assertNull(metroLoopMixWindowFractions(window(startMs = 0, endMs = 10), "a", 0))
+        assertNull(metroLoopMixWindowFractions(window(startMs = 0, endMs = 10), "a", -1))
     }
 
     @Test
@@ -68,7 +68,7 @@ class MixWindowTest {
         assertEquals(192_000L, result.startMs)
         assertEquals(200_000L, result.endMs)
         assertEquals(false, result.isRealMix)
-        val fractions = assertNotNull(obsidianMixWindowFractions(result, "a", 200_000))
+        val fractions = assertNotNull(metroLoopMixWindowFractions(result, "a", 200_000))
         assertNear(0.96f, fractions.start)
     }
 

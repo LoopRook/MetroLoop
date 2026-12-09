@@ -9,7 +9,7 @@
 
 @file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
 
-package com.metrolist.shared.ui.obsidian.layout
+package com.metrolist.shared.ui.metroloop.layout
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -91,21 +91,21 @@ import com.metrolist.shared.ui.components.repeatContentDescription
 import com.metrolist.shared.ui.haptics.HapticEvent
 import com.metrolist.shared.ui.haptics.rememberMetrolistHaptics
 import com.metrolist.shared.ui.icons.MetrolistIcons
+import com.metrolist.shared.ui.metroloop.motion.pressSquish
 import com.metrolist.shared.ui.navigation.navigationPopupSource
-import com.metrolist.shared.ui.obsidian.motion.pressSquish
 import com.metrolist.shared.ui.player.sleepTimerContentDescription
 import org.jetbrains.compose.resources.stringResource
 
 /** Touch target of the round top-bar, title-row and action-row buttons. */
-private val ObsidianRoundButtonSize = 52.dp
-private val ObsidianSideControlSize = 56.dp
-private val ObsidianArtworkCornerRadius = 32.dp
+private val MetroLoopRoundButtonSize = 52.dp
+private val MetroLoopSideControlSize = 56.dp
+private val MetroLoopArtworkCornerRadius = 32.dp
 
 /** The artwork card's large corner radius, or null so the caller keeps Metrolist's own shape. */
-fun obsidianArtworkShape(enabled: Boolean): Shape? = if (enabled) RoundedCornerShape(ObsidianArtworkCornerRadius) else null
+fun metroLoopArtworkShape(enabled: Boolean): Shape? = if (enabled) RoundedCornerShape(MetroLoopArtworkCornerRadius) else null
 
 /** Fades the bottom of the artwork into the player background. A no-op when [enabled] is false. */
-fun Modifier.obsidianArtworkBottomFade(enabled: Boolean = true): Modifier =
+fun Modifier.metroLoopArtworkBottomFade(enabled: Boolean = true): Modifier =
     if (!enabled) {
         this
     } else {
@@ -120,10 +120,10 @@ fun Modifier.obsidianArtworkBottomFade(enabled: Boolean = true): Modifier =
     }
 
 @Composable
-fun obsidianTitleTextStyle(): TextStyle = MaterialTheme.typography.headlineMedium
+fun metroLoopTitleTextStyle(): TextStyle = MaterialTheme.typography.headlineMedium
 
 @Composable
-private fun ObsidianRoundButton(
+private fun MetroLoopRoundButton(
     onClick: () -> Unit,
     icon: ImageVector,
     contentDescription: String,
@@ -131,7 +131,7 @@ private fun ObsidianRoundButton(
     modifier: Modifier = Modifier,
     // null for a plain action button; a toggle passes its state, which TalkBack then announces.
     active: Boolean? = null,
-    size: Dp = ObsidianRoundButtonSize,
+    size: Dp = MetroLoopRoundButtonSize,
     iconSize: Dp = 24.dp,
 ) {
     FilledTonalIconButton(
@@ -156,7 +156,7 @@ private fun ObsidianRoundButton(
 
 /** Round collapse button, "Now playing", and a round like button. */
 @Composable
-fun ObsidianTopBar(
+fun PlayerTopBar(
     isLiked: Boolean,
     onCollapse: () -> Unit,
     onToggleLike: () -> Unit,
@@ -166,8 +166,8 @@ fun ObsidianTopBar(
 ) {
     val haptics = rememberMetrolistHaptics()
     // The bar grows with the title instead of clipping it at large font scales.
-    Box(modifier = modifier.fillMaxWidth().heightIn(min = ObsidianRoundButtonSize)) {
-        ObsidianRoundButton(
+    Box(modifier = modifier.fillMaxWidth().heightIn(min = MetroLoopRoundButtonSize)) {
+        MetroLoopRoundButton(
             onClick = {
                 haptics.perform(HapticEvent.PRESS)
                 onCollapse()
@@ -187,9 +187,9 @@ fun ObsidianTopBar(
             modifier =
                 Modifier
                     .align(Alignment.Center)
-                    .padding(horizontal = ObsidianRoundButtonSize + 8.dp),
+                    .padding(horizontal = MetroLoopRoundButtonSize + 8.dp),
         )
-        ObsidianLikeButton(
+        MetroLoopLikeButton(
             isLiked = isLiked,
             onToggleLike = onToggleLike,
             squish = squish,
@@ -200,14 +200,14 @@ fun ObsidianTopBar(
 
 /** The heart toggle, one component for both hosts (the top bar, and the title row when the top bar is hidden). */
 @Composable
-private fun ObsidianLikeButton(
+private fun MetroLoopLikeButton(
     isLiked: Boolean,
     onToggleLike: () -> Unit,
     squish: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val haptics = rememberMetrolistHaptics()
-    ObsidianRoundButton(
+    MetroLoopRoundButton(
         onClick = {
             haptics.toggle(!isLiked)
             onToggleLike()
@@ -229,7 +229,7 @@ private fun Int.toRepeatMode(): RepeatMode =
 
 /** A bare toggle beside the transport controls: tinted with the accent while on, so its state is visible at a glance. */
 @Composable
-private fun ObsidianModeButton(
+private fun MetroLoopModeButton(
     onClick: () -> Unit,
     icon: ImageVector,
     contentDescription: String,
@@ -239,7 +239,7 @@ private fun ObsidianModeButton(
 ) {
     IconButton(
         onClick = onClick,
-        modifier = Modifier.size(ObsidianRoundButtonSize).pressSquish(squish).semantics { selected = active },
+        modifier = Modifier.size(MetroLoopRoundButtonSize).pressSquish(squish).semantics { selected = active },
     ) {
         Icon(
             icon,
@@ -252,7 +252,7 @@ private fun ObsidianModeButton(
 
 /** Shuffle, previous, a white circular play/pause, next, and repeat. Shuffle and repeat show their state. */
 @Composable
-fun ObsidianPlayerControls(
+fun MetroLoopPlayerControls(
     isPlaying: Boolean,
     isLoading: Boolean,
     showLoadingIndicator: Boolean,
@@ -280,7 +280,7 @@ fun ObsidianPlayerControls(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceEvenly,
     ) {
-        ObsidianModeButton(
+        MetroLoopModeButton(
             onClick = {
                 haptics.toggle(!isShuffleOn)
                 onToggleShuffle()
@@ -296,7 +296,7 @@ fun ObsidianPlayerControls(
                 haptics.perform(HapticEvent.PRESS)
                 onSkipPrevious()
             },
-            modifier = Modifier.size(ObsidianSideControlSize).pressSquish(squish),
+            modifier = Modifier.size(MetroLoopSideControlSize).pressSquish(squish),
         ) {
             Icon(
                 MetrolistIcons.Rounded.SkipPrevious,
@@ -336,7 +336,7 @@ fun ObsidianPlayerControls(
                 haptics.perform(HapticEvent.PRESS)
                 onSkipNext()
             },
-            modifier = Modifier.size(ObsidianSideControlSize).pressSquish(squish),
+            modifier = Modifier.size(MetroLoopSideControlSize).pressSquish(squish),
         ) {
             Icon(
                 MetrolistIcons.Rounded.SkipNext,
@@ -345,7 +345,7 @@ fun ObsidianPlayerControls(
                 modifier = Modifier.size(40.dp),
             )
         }
-        ObsidianModeButton(
+        MetroLoopModeButton(
             onClick = {
                 haptics.toggle(repeatMode == 0)
                 onToggleRepeat()
@@ -361,8 +361,8 @@ fun ObsidianPlayerControls(
 
 /** The four round tonal buttons under the controls. [plan] decides which four. */
 @Composable
-fun ObsidianActionRow(
-    plan: ObsidianActionPlan,
+fun MetroLoopActionRow(
+    plan: MetroLoopActionPlan,
     isLyricsVisible: Boolean,
     onLyricsClick: () -> Unit,
     sleepTimerState: SleepTimerState,
@@ -389,8 +389,8 @@ fun ObsidianActionRow(
     ) {
         plan.row.forEach { action ->
             when (action) {
-                ObsidianRowAction.LYRICS -> {
-                    ObsidianRoundButton(
+                MetroLoopRowAction.LYRICS -> {
+                    MetroLoopRoundButton(
                         onClick = {
                             haptics.toggle(!isLyricsVisible)
                             onLyricsClick()
@@ -402,8 +402,8 @@ fun ObsidianActionRow(
                     )
                 }
 
-                ObsidianRowAction.SLEEP_TIMER -> {
-                    ObsidianRoundButton(
+                MetroLoopRowAction.SLEEP_TIMER -> {
+                    MetroLoopRoundButton(
                         onClick = {
                             haptics.perform(HapticEvent.PRESS)
                             onSleepTimerClick()
@@ -415,8 +415,8 @@ fun ObsidianActionRow(
                     )
                 }
 
-                ObsidianRowAction.MUTE -> {
-                    ObsidianRoundButton(
+                MetroLoopRowAction.MUTE -> {
+                    MetroLoopRoundButton(
                         onClick = {
                             haptics.perform(HapticEvent.PRESS)
                             if (isMuted) {
@@ -436,8 +436,8 @@ fun ObsidianActionRow(
                     )
                 }
 
-                ObsidianRowAction.QUEUE -> {
-                    ObsidianRoundButton(
+                MetroLoopRowAction.QUEUE -> {
+                    MetroLoopRoundButton(
                         onClick = {
                             haptics.perform(HapticEvent.PRESS)
                             onQueueClick()
@@ -448,8 +448,8 @@ fun ObsidianActionRow(
                     )
                 }
 
-                ObsidianRowAction.CAST -> {
-                    ObsidianRoundButton(
+                MetroLoopRowAction.CAST -> {
+                    MetroLoopRoundButton(
                         onClick = {
                             haptics.perform(HapticEvent.PRESS)
                             onCastClick()
@@ -462,8 +462,8 @@ fun ObsidianActionRow(
                     )
                 }
 
-                ObsidianRowAction.MENU -> {
-                    ObsidianRoundButton(
+                MetroLoopRowAction.MENU -> {
+                    MetroLoopRoundButton(
                         onClick = {
                             haptics.perform(HapticEvent.PRESS)
                             onMenuClick()
@@ -481,8 +481,8 @@ fun ObsidianActionRow(
 
 /** The round buttons at the end of the title row: the player menu, plus the lyrics buttons while lyrics show. */
 @Composable
-fun ObsidianTitleActions(
-    actions: List<ObsidianTitleAction>,
+fun MetroLoopTitleActions(
+    actions: List<MetroLoopTitleAction>,
     isLyricsExpanded: Boolean,
     onToggleLyricsExpanded: () -> Unit,
     onShowLyricsMenu: () -> Unit,
@@ -500,8 +500,8 @@ fun ObsidianTitleActions(
     ) {
         actions.forEach { action ->
             when (action) {
-                ObsidianTitleAction.LYRICS_EXPAND -> {
-                    ObsidianRoundButton(
+                MetroLoopTitleAction.LYRICS_EXPAND -> {
+                    MetroLoopRoundButton(
                         onClick = {
                             haptics.perform(HapticEvent.PRESS)
                             onToggleLyricsExpanded()
@@ -512,8 +512,8 @@ fun ObsidianTitleActions(
                     )
                 }
 
-                ObsidianTitleAction.LYRICS_MENU -> {
-                    ObsidianRoundButton(
+                MetroLoopTitleAction.LYRICS_MENU -> {
+                    MetroLoopRoundButton(
                         onClick = {
                             haptics.perform(HapticEvent.PRESS)
                             onShowLyricsMenu()
@@ -525,12 +525,12 @@ fun ObsidianTitleActions(
                     )
                 }
 
-                ObsidianTitleAction.LIKE -> {
-                    ObsidianLikeButton(isLiked = isLiked, onToggleLike = onToggleLike, squish = squish)
+                MetroLoopTitleAction.LIKE -> {
+                    MetroLoopLikeButton(isLiked = isLiked, onToggleLike = onToggleLike, squish = squish)
                 }
 
-                ObsidianTitleAction.PLAYER_MENU -> {
-                    ObsidianRoundButton(
+                MetroLoopTitleAction.PLAYER_MENU -> {
+                    MetroLoopRoundButton(
                         onClick = {
                             haptics.perform(HapticEvent.PRESS)
                             onShowPlayerMenu()
@@ -546,17 +546,17 @@ fun ObsidianTitleActions(
     }
 }
 
-/** Player-menu entries for the Metrolist actions the Obsidian row has no room for (see [planObsidianActions]). */
+/** Player-menu entries for the Metrolist actions the MetroLoop row has no room for (see [planMetroLoopActions]). */
 @Composable
-fun obsidianMenuActions(
-    plan: ObsidianActionPlan,
+fun metroLoopMenuActions(
+    plan: MetroLoopActionPlan,
     isVideoModeActive: Boolean,
     isVideoModeResolving: Boolean,
     onToggleVideoMode: () -> Unit,
 ): List<PlayerMenuAction> =
     plan.menu.map { action ->
         when (action) {
-            ObsidianMenuAction.VIDEO_SWITCH -> {
+            MetroLoopMenuAction.VIDEO_SWITCH -> {
                 PlayerMenuAction(
                     icon = if (isVideoModeActive) MetrolistIcons.Outlined.Headphones else MetrolistIcons.Outlined.SmartDisplay,
                     title = stringResource(if (isVideoModeActive) Res.string.switch_to_audio else Res.string.switch_to_video),
@@ -569,8 +569,8 @@ fun obsidianMenuActions(
 
 /** The real codec and bitrate under the seek bar. Nothing is shown when the stream does not report them. */
 @Composable
-fun ObsidianCodecBadge(
-    label: ObsidianCodecLabel?,
+fun MetroLoopCodecBadge(
+    label: MetroLoopCodecLabel?,
     contentColor: Color,
     modifier: Modifier = Modifier,
 ) {

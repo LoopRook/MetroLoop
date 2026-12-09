@@ -5,7 +5,7 @@
  * MetroLoop (Metrolist fork), GPL-3.0.
  */
 
-package com.metrolist.shared.ui.obsidian.player
+package com.metrolist.shared.ui.metroloop.player
 
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedVisibility
@@ -47,43 +47,43 @@ import com.metrolist.shared.playback.SleepTimerState
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.ui.components.CrossfadeArtwork
 import com.metrolist.shared.ui.components.PlayerMenuAction
-import com.metrolist.shared.ui.obsidian.background.ObsidianMeshBackground
-import com.metrolist.shared.ui.obsidian.immersive.FullBleedTransitionSource
-import com.metrolist.shared.ui.obsidian.immersive.IMMERSIVE_ART_OVERLAP_DP
-import com.metrolist.shared.ui.obsidian.immersive.ObsidianImmersiveArtworkLayer
-import com.metrolist.shared.ui.obsidian.immersive.artworkSlideEnabled
-import com.metrolist.shared.ui.obsidian.immersive.artworkTransitionHostsArtwork
-import com.metrolist.shared.ui.obsidian.immersive.expandedArtHeightPx
-import com.metrolist.shared.ui.obsidian.immersive.fullBleedLayerPresent
-import com.metrolist.shared.ui.obsidian.immersive.fullBleedTransitionRuns
-import com.metrolist.shared.ui.obsidian.immersive.fullBleedTransitionSlotAvailable
-import com.metrolist.shared.ui.obsidian.immersive.immersiveCardHidden
-import com.metrolist.shared.ui.obsidian.immersive.immersiveCardTransitionActive
-import com.metrolist.shared.ui.obsidian.immersive.immersivePosterAlpha
-import com.metrolist.shared.ui.obsidian.immersive.swipeCompactSlot
-import com.metrolist.shared.ui.obsidian.layout.ObsidianActionPlan
-import com.metrolist.shared.ui.obsidian.layout.ObsidianActionRow
-import com.metrolist.shared.ui.obsidian.layout.ObsidianCodecBadge
-import com.metrolist.shared.ui.obsidian.layout.ObsidianLikeHost
-import com.metrolist.shared.ui.obsidian.layout.ObsidianPlayerControls
-import com.metrolist.shared.ui.obsidian.layout.ObsidianTitleActions
-import com.metrolist.shared.ui.obsidian.layout.ObsidianTopBar
-import com.metrolist.shared.ui.obsidian.layout.obsidianArtworkBottomFade
-import com.metrolist.shared.ui.obsidian.layout.obsidianCodecLabel
-import com.metrolist.shared.ui.obsidian.layout.obsidianLikeHost
-import com.metrolist.shared.ui.obsidian.layout.obsidianMenuActions
-import com.metrolist.shared.ui.obsidian.layout.obsidianTitleTextStyle
-import com.metrolist.shared.ui.obsidian.layout.planObsidianActions
-import com.metrolist.shared.ui.obsidian.layout.planObsidianTitleActions
-import com.metrolist.shared.ui.obsidian.layout.useObsidianPortraitLayout
-import com.metrolist.shared.ui.obsidian.motion.obsidianBlurIn
-import com.metrolist.shared.ui.obsidian.title.obsidianTitleTransform
-import com.metrolist.shared.ui.obsidian.transition.ArtworkChangeTracker
-import com.metrolist.shared.ui.obsidian.transition.ObsidianArtworkTransition
-import com.metrolist.shared.ui.obsidian.transition.artworkTransitionEnabled
-import com.metrolist.shared.ui.obsidian.transition.artworkTransitionSlotAvailable
-import com.metrolist.shared.ui.obsidian.transition.swipeArtworkMode
-import com.metrolist.shared.ui.obsidian.transition.swipeVisualDirection
+import com.metrolist.shared.ui.metroloop.background.MetroLoopMeshBackground
+import com.metrolist.shared.ui.metroloop.immersive.FullBleedTransitionSource
+import com.metrolist.shared.ui.metroloop.immersive.IMMERSIVE_ART_OVERLAP_DP
+import com.metrolist.shared.ui.metroloop.immersive.MetroLoopImmersiveArtworkLayer
+import com.metrolist.shared.ui.metroloop.immersive.artworkSlideEnabled
+import com.metrolist.shared.ui.metroloop.immersive.artworkTransitionHostsArtwork
+import com.metrolist.shared.ui.metroloop.immersive.expandedArtHeightPx
+import com.metrolist.shared.ui.metroloop.immersive.fullBleedLayerPresent
+import com.metrolist.shared.ui.metroloop.immersive.fullBleedTransitionRuns
+import com.metrolist.shared.ui.metroloop.immersive.fullBleedTransitionSlotAvailable
+import com.metrolist.shared.ui.metroloop.immersive.immersiveCardHidden
+import com.metrolist.shared.ui.metroloop.immersive.immersiveCardTransitionActive
+import com.metrolist.shared.ui.metroloop.immersive.immersivePosterAlpha
+import com.metrolist.shared.ui.metroloop.immersive.swipeCompactSlot
+import com.metrolist.shared.ui.metroloop.layout.MetroLoopActionPlan
+import com.metrolist.shared.ui.metroloop.layout.MetroLoopActionRow
+import com.metrolist.shared.ui.metroloop.layout.MetroLoopCodecBadge
+import com.metrolist.shared.ui.metroloop.layout.MetroLoopLikeHost
+import com.metrolist.shared.ui.metroloop.layout.MetroLoopPlayerControls
+import com.metrolist.shared.ui.metroloop.layout.MetroLoopTitleActions
+import com.metrolist.shared.ui.metroloop.layout.PlayerTopBar
+import com.metrolist.shared.ui.metroloop.layout.metroLoopArtworkBottomFade
+import com.metrolist.shared.ui.metroloop.layout.metroLoopCodecLabel
+import com.metrolist.shared.ui.metroloop.layout.metroLoopLikeHost
+import com.metrolist.shared.ui.metroloop.layout.metroLoopMenuActions
+import com.metrolist.shared.ui.metroloop.layout.metroLoopTitleTextStyle
+import com.metrolist.shared.ui.metroloop.layout.planMetroLoopActions
+import com.metrolist.shared.ui.metroloop.layout.planMetroLoopTitleActions
+import com.metrolist.shared.ui.metroloop.layout.useMetroLoopPortraitLayout
+import com.metrolist.shared.ui.metroloop.motion.metroLoopBlurIn
+import com.metrolist.shared.ui.metroloop.title.metroLoopTitleTransform
+import com.metrolist.shared.ui.metroloop.transition.ArtworkChangeTracker
+import com.metrolist.shared.ui.metroloop.transition.MetroLoopArtworkTransition
+import com.metrolist.shared.ui.metroloop.transition.artworkTransitionEnabled
+import com.metrolist.shared.ui.metroloop.transition.artworkTransitionSlotAvailable
+import com.metrolist.shared.ui.metroloop.transition.swipeArtworkMode
+import com.metrolist.shared.ui.metroloop.transition.swipeVisualDirection
 import com.metrolist.shared.ui.player.CANVAS_CROSSFADE_DURATION_MS
 import com.metrolist.shared.ui.player.LocalPlayerContentActive
 import com.metrolist.shared.ui.player.PlayerArtworkCrossfade
@@ -123,16 +123,16 @@ internal fun swipeNavigator(tracker: ArtworkChangeTracker): (settleDirection: In
     { settleDirection -> tracker.markSwipe(swipeVisualDirection(settleDirection)) }
 
 /**
- * The layout-bound state of MetroLoop's player: the Obsidian layout plan and the song-change transition inputs.
+ * The layout-bound state of MetroLoop's player: the MetroLoop layout plan and the song-change transition inputs.
  * Stable: every property is a value or a stable holder, the modifier getters are pure functions of them, and the
  * instance is remembered by its inputs.
  */
 @Stable
 internal class MetroLoopScene(
     val player: MetroLoopPlayer,
-    /** The Obsidian layout is portrait phone only; landscape and tablet keep Metrolist's layouts. */
+    /** The MetroLoop layout is portrait phone only; landscape and tablet keep Metrolist's layouts. */
     val portrait: Boolean,
-    val plan: ObsidianActionPlan,
+    val plan: MetroLoopActionPlan,
     /** Remembers whether a track change came from an artwork swipe. */
     val tracker: ArtworkChangeTracker,
     /** Classic and Sketch Wave may play: content is active and the lyrics are closed. */
@@ -145,16 +145,16 @@ internal class MetroLoopScene(
 ) {
     private val style get() = player.style.style
 
-    /** Immersive and the Obsidian layout set the cover card's modifiers: bottom fade, and never seen with Immersive. */
+    /** Immersive and the MetroLoop layout set the cover card's modifiers: bottom fade, and never seen with Immersive. */
     val cardModifier: Modifier
-        get() = Modifier.obsidianArtworkBottomFade(portrait).immersiveCardHidden(player.immersiveCapable)
+        get() = Modifier.metroLoopArtworkBottomFade(portrait).immersiveCardHidden(player.immersiveCapable)
 
-    /** The Obsidian title style (used in the Obsidian layout only) and its weight; null keeps Metrolist's weight. */
-    val titleStyle: TextStyle @Composable get() = obsidianTitleTextStyle()
+    /** The MetroLoop title style (used in the MetroLoop layout only) and its weight; null keeps Metrolist's weight. */
+    val titleStyle: TextStyle @Composable get() = metroLoopTitleTextStyle()
     val titleWeight: FontWeight? get() = if (portrait) FontWeight.Normal else null
 
     /** Blur-in for the title and artist line; visual only, the marquee is untouched. */
-    fun titleBlurIn(songId: String?): Modifier = Modifier.obsidianBlurIn(key = songId, enabled = portrait && style.textBlurIn)
+    fun titleBlurIn(songId: String?): Modifier = Modifier.metroLoopBlurIn(key = songId, enabled = portrait && style.textBlurIn)
 
     /** Live Background: the mesh that replaces the background style chain while [MetroLoopPlayer.liveBackgroundVisible]. */
     @Composable
@@ -166,7 +166,7 @@ internal class MetroLoopScene(
         occluded: Boolean,
         sheetProgress: () -> Float,
     ) {
-        ObsidianMeshBackground(
+        MetroLoopMeshBackground(
             artworkUrl = artworkUrl,
             nextArtworkUrl = crossfade.nextArtworkUrl,
             crossfadeProgress = crossfade.progressProvider,
@@ -207,7 +207,7 @@ internal class MetroLoopScene(
             tween(CANVAS_CROSSFADE_DURATION_MS),
             label = "ImmersiveAnimationShown",
         )
-        ObsidianImmersiveArtworkLayer(
+        MetroLoopImmersiveArtworkLayer(
             immersive = player.immersive,
             source =
                 FullBleedTransitionSource(
@@ -325,7 +325,7 @@ internal class MetroLoopScene(
         positionFlow: StateFlow<Long>,
     ) {
         val albumArtDescription = stringResource(Res.string.album_art)
-        ObsidianArtworkTransition(
+        MetroLoopArtworkTransition(
             tracker = tracker,
             enabled = transitionOn, // shared with the swipe gate
             // The expanded layer runs the one transition while the art is out.
@@ -371,7 +371,7 @@ internal class MetroLoopScene(
 
     /**
      * The title row's menu button; share moves into the menu. Like lives in the top bar, and comes here beside the menu
-     * whenever the top bar is not on screen (Immersive's full-bleed art, or open lyrics): see [obsidianLikeHost].
+     * whenever the top bar is not on screen (Immersive's full-bleed art, or open lyrics): see [metroLoopLikeHost].
      */
     @Composable
     fun titleActions(
@@ -382,9 +382,9 @@ internal class MetroLoopScene(
         onShowLyricsMenu: () -> Unit,
         onShowPlayerMenu: () -> Unit,
     ) {
-        val likeHost = obsidianLikeHost(portrait, player.immersiveCapable, isLyricsVisible)
-        ObsidianTitleActions(
-            actions = planObsidianTitleActions(isLyricsVisible, likeInTitleRow = likeHost == ObsidianLikeHost.TITLE_ROW),
+        val likeHost = metroLoopLikeHost(portrait, player.immersiveCapable, isLyricsVisible)
+        MetroLoopTitleActions(
+            actions = planMetroLoopTitleActions(isLyricsVisible, likeInTitleRow = likeHost == MetroLoopLikeHost.TITLE_ROW),
             isLyricsExpanded = isLyricsExpanded,
             onToggleLyricsExpanded = onToggleLyricsExpanded,
             onShowLyricsMenu = onShowLyricsMenu,
@@ -402,16 +402,16 @@ internal class MetroLoopScene(
         contentColor: Color,
     ) {
         if (!portrait) return
-        ObsidianCodecBadge(
+        MetroLoopCodecBadge(
             label =
                 playbackResource?.let {
-                    obsidianCodecLabel(it.codecs, it.mimeType, it.bitrate)
+                    metroLoopCodecLabel(it.codecs, it.mimeType, it.bitrate)
                 },
             contentColor = contentColor,
         )
     }
 
-    /** Obsidian controls: previous, a white circular play/pause, next. A Listen Together guest keeps Metrolist's. */
+    /** MetroLoop controls: previous, a white circular play/pause, next. A Listen Together guest keeps Metrolist's. */
     @Composable
     fun controls(
         isListenTogetherGuest: Boolean,
@@ -427,7 +427,7 @@ internal class MetroLoopScene(
     ) {
         if (isListenTogetherGuest || !portrait) return
         Spacer(modifier = Modifier.height(8.dp))
-        ObsidianPlayerControls(
+        MetroLoopPlayerControls(
             isPlaying = isPlaying,
             isLoading = isLoading,
             showLoadingIndicator = showLoadingIndicator,
@@ -445,7 +445,7 @@ internal class MetroLoopScene(
         )
     }
 
-    /** Obsidian action row in the queue peek; the whole sheet still drags open. */
+    /** MetroLoop action row in the queue peek; the whole sheet still drags open. */
     @Composable
     fun actionRow(
         isLyricsVisible: Boolean,
@@ -458,7 +458,7 @@ internal class MetroLoopScene(
         onMenuClick: () -> Unit,
         navigationBarBottomPadding: Dp,
     ) {
-        ObsidianActionRow(
+        MetroLoopActionRow(
             plan = plan,
             isLyricsVisible = isLyricsVisible,
             onLyricsClick = onLyricsClick,
@@ -484,7 +484,7 @@ internal class MetroLoopScene(
         isVideoModeResolving: Boolean,
         onToggleVideoMode: () -> Unit,
     ): List<PlayerMenuAction> =
-        if (portrait) obsidianMenuActions(plan, isVideoModeActive, isVideoModeResolving, onToggleVideoMode) else stock
+        if (portrait) metroLoopMenuActions(plan, isVideoModeActive, isVideoModeResolving, onToggleVideoMode) else stock
 }
 
 /**
@@ -506,10 +506,10 @@ internal fun MetroLoopPlayer.scene(
     usesCanvasThumbnail: Boolean,
     canvasTall: Boolean,
 ): MetroLoopScene {
-    val portrait = useObsidianPortraitLayout(style.phone, useLandscapeLayout)
+    val portrait = useMetroLoopPortraitLayout(style.phone, useLandscapeLayout)
     val castAvailable =
         !isTv && !isListenTogetherGuest && platform.supportsCasting && Settings.shared.isPlayerCastButtonVisible
-    val plan = planObsidianActions(isListenTogetherGuest, castAvailable, showVideoButton)
+    val plan = planMetroLoopActions(isListenTogetherGuest, castAvailable, showVideoButton)
     // The full-bleed layer hosts the song-change transition like the compact card.
     val tracker = remember { ArtworkChangeTracker() }
     val transitionOn = artworkTransitionEnabled(contentActive, uiState.isLyricsVisible)
@@ -537,8 +537,8 @@ internal fun MetroLoopPlayer.scene(
 }
 
 /**
- * The Obsidian top bar; cast and the audio/video switch move into the player menu. Hidden by Immersive's full-bleed art,
- * and only composed in the cover branch, so then the title row carries the heart ([obsidianLikeHost]).
+ * The MetroLoop top bar; cast and the audio/video switch move into the player menu. Hidden by Immersive's full-bleed art,
+ * and only composed in the cover branch, so then the title row carries the heart ([metroLoopLikeHost]).
  */
 @Composable
 internal fun ColumnScope.MetroLoopTopBar(
@@ -558,7 +558,7 @@ internal fun ColumnScope.MetroLoopTopBar(
         enter = enter,
         exit = exit,
     ) {
-        ObsidianTopBar(
+        PlayerTopBar(
             isLiked = isLiked,
             onCollapse = onCollapse,
             onToggleLike = onToggleLike,
@@ -570,12 +570,12 @@ internal fun ColumnScope.MetroLoopTopBar(
 }
 
 /**
- * The Obsidian title slide and fade in the Obsidian layout, null otherwise so Metrolist's fade stays. Reduced motion or
+ * The MetroLoop title slide and fade in the MetroLoop layout, null otherwise so Metrolist's fade stays. Reduced motion or
  * a zero duration scale disables the slide.
  */
 internal fun <S> AnimatedContentTransitionScope<S>.metroLoopTitleTransition(scene: MetroLoopScene): ContentTransform? =
     if (scene.portrait && scene.player.style.motionEnabled) {
-        obsidianTitleTransform(enabled = true).using(SizeTransform(clip = false))
+        metroLoopTitleTransform(enabled = true).using(SizeTransform(clip = false))
     } else {
         null
     }

@@ -7,7 +7,7 @@
  * player). Re-implemented from recorded parameters; no Obsidian source copied.
  */
 
-package com.metrolist.shared.ui.obsidian.background
+package com.metrolist.shared.ui.metroloop.background
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
@@ -34,7 +34,7 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.translate
 import coil3.compose.LocalPlatformContext
-import com.metrolist.shared.ui.obsidian.motionEnabled
+import com.metrolist.shared.ui.metroloop.motionEnabled
 import com.metrolist.shared.ui.theme.rememberReducedMotion
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -63,7 +63,7 @@ private val MeshColorEasing = CubicBezierEasing(0.35f, 0f, 0.25f, 1f)
  * With reduced motion or a zero animation scale the clock never runs and colour changes snap.
  */
 @Composable
-internal fun ObsidianMeshBackground(
+internal fun MetroLoopMeshBackground(
     artworkUrl: String?,
     nextArtworkUrl: String?,
     crossfadeProgress: () -> Float,
@@ -73,7 +73,7 @@ internal fun ObsidianMeshBackground(
     sheetProgress: () -> Float,
     modifier: Modifier = Modifier,
 ) {
-    val shader = rememberObsidianMeshShader()
+    val shader = rememberMetroLoopMeshShader()
     val scaleFactor = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
     val motionOn = motionEnabled(scaleFactor, rememberReducedMotion())
     val state = remember { MeshState(MeshPaletteCache[artworkUrl] ?: MonoMeshPalette) }

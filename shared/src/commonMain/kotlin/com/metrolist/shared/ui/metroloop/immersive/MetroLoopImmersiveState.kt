@@ -7,7 +7,7 @@
  * Re-implemented from recorded parameters; no Obsidian source copied.
  */
 
-package com.metrolist.shared.ui.obsidian.immersive
+package com.metrolist.shared.ui.metroloop.immersive
 
 /**
  * Whether the full-bleed art is shown. It is shown whenever Immersive applies (a portrait phone with the option on) and

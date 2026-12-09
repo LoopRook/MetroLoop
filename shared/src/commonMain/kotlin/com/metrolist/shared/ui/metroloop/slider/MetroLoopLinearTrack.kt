@@ -7,7 +7,7 @@
  * Re-implemented from recorded parameters; no Obsidian source copied.
  */
 
-package com.metrolist.shared.ui.obsidian.slider
+package com.metrolist.shared.ui.metroloop.slider
 
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.animateFloatAsState
@@ -34,147 +34,147 @@ import kotlin.math.roundToInt
 
 // Recorded linear bar spec (piece 1b spec section 3.1): 48 dp tall canvas, 6 dp end inset, track
 // height 3.5 dp idle / 8 dp dragging, thumb radius 0 / 9 dp, glow blur 12 / 24 px, glow alpha 0.4 / 0.8.
-internal val ObsidianLinearBarHeight = 48.dp
-internal const val OBSIDIAN_LINEAR_INSET_DP = 6f
-internal const val OBSIDIAN_LINEAR_TRACK_IDLE_DP = 3.5f
-internal const val OBSIDIAN_LINEAR_TRACK_DRAG_DP = 8f
-internal const val OBSIDIAN_LINEAR_THUMB_DRAG_DP = 9f
-internal const val OBSIDIAN_LINEAR_BLUR_IDLE_PX = 12f
-internal const val OBSIDIAN_LINEAR_BLUR_DRAG_PX = 24f
-internal const val OBSIDIAN_LINEAR_GLOW_ALPHA_IDLE = 0.4f
-internal const val OBSIDIAN_LINEAR_GLOW_ALPHA_DRAG = 0.8f
-internal const val OBSIDIAN_LINEAR_TRACK_ALPHA = 0.15f
-internal const val OBSIDIAN_LINEAR_MARKER_ALPHA = 0.5f
+internal val MetroLoopLinearBarHeight = 48.dp
+internal const val METROLOOP_LINEAR_INSET_DP = 6f
+internal const val METROLOOP_LINEAR_TRACK_IDLE_DP = 3.5f
+internal const val METROLOOP_LINEAR_TRACK_DRAG_DP = 8f
+internal const val METROLOOP_LINEAR_THUMB_DRAG_DP = 9f
+internal const val METROLOOP_LINEAR_BLUR_IDLE_PX = 12f
+internal const val METROLOOP_LINEAR_BLUR_DRAG_PX = 24f
+internal const val METROLOOP_LINEAR_GLOW_ALPHA_IDLE = 0.4f
+internal const val METROLOOP_LINEAR_GLOW_ALPHA_DRAG = 0.8f
+internal const val METROLOOP_LINEAR_TRACK_ALPHA = 0.15f
+internal const val METROLOOP_LINEAR_MARKER_ALPHA = 0.5f
 
 // Springs: track height and thumb use (damping 0.5, stiffness 200); blur and glow alpha use (1.0, 200).
-internal const val OBSIDIAN_LINEAR_BOUNCY_DAMPING = 0.5f
-internal const val OBSIDIAN_LINEAR_SMOOTH_DAMPING = 1f
-internal const val OBSIDIAN_LINEAR_SPRING_STIFFNESS = 200f
+internal const val METROLOOP_LINEAR_BOUNCY_DAMPING = 0.5f
+internal const val METROLOOP_LINEAR_SMOOTH_DAMPING = 1f
+internal const val METROLOOP_LINEAR_SPRING_STIFFNESS = 200f
 
 // Thumb parts: shadow is black 0.4 blurred 8 px, centred 0.3 r lower with radius 1.2 r; the dot is black 0.15, radius 0.25 r.
-internal const val OBSIDIAN_LINEAR_SHADOW_ALPHA = 0.4f
-internal const val OBSIDIAN_LINEAR_SHADOW_BLUR_PX = 8f
-internal const val OBSIDIAN_LINEAR_SHADOW_OFFSET = 0.3f
-internal const val OBSIDIAN_LINEAR_SHADOW_RADIUS = 1.2f
-internal const val OBSIDIAN_LINEAR_DOT_ALPHA = 0.15f
-internal const val OBSIDIAN_LINEAR_DOT_RADIUS = 0.25f
+internal const val METROLOOP_LINEAR_SHADOW_ALPHA = 0.4f
+internal const val METROLOOP_LINEAR_SHADOW_BLUR_PX = 8f
+internal const val METROLOOP_LINEAR_SHADOW_OFFSET = 0.3f
+internal const val METROLOOP_LINEAR_SHADOW_RADIUS = 1.2f
+internal const val METROLOOP_LINEAR_DOT_ALPHA = 0.15f
+internal const val METROLOOP_LINEAR_DOT_RADIUS = 0.25f
 
 /** The four animated values of the bar and where each one settles. */
-internal data class ObsidianLinearTargets(
+internal data class MetroLoopLinearTargets(
     val trackHeightDp: Float,
     val thumbRadiusDp: Float,
     val blurRadiusPx: Float,
     val glowAlpha: Float,
 )
 
-internal fun obsidianLinearTargets(dragging: Boolean): ObsidianLinearTargets =
+internal fun metroLoopLinearTargets(dragging: Boolean): MetroLoopLinearTargets =
     if (dragging) {
-        ObsidianLinearTargets(
-            trackHeightDp = OBSIDIAN_LINEAR_TRACK_DRAG_DP,
-            thumbRadiusDp = OBSIDIAN_LINEAR_THUMB_DRAG_DP,
-            blurRadiusPx = OBSIDIAN_LINEAR_BLUR_DRAG_PX,
-            glowAlpha = OBSIDIAN_LINEAR_GLOW_ALPHA_DRAG,
+        MetroLoopLinearTargets(
+            trackHeightDp = METROLOOP_LINEAR_TRACK_DRAG_DP,
+            thumbRadiusDp = METROLOOP_LINEAR_THUMB_DRAG_DP,
+            blurRadiusPx = METROLOOP_LINEAR_BLUR_DRAG_PX,
+            glowAlpha = METROLOOP_LINEAR_GLOW_ALPHA_DRAG,
         )
     } else {
-        ObsidianLinearTargets(
-            trackHeightDp = OBSIDIAN_LINEAR_TRACK_IDLE_DP,
+        MetroLoopLinearTargets(
+            trackHeightDp = METROLOOP_LINEAR_TRACK_IDLE_DP,
             thumbRadiusDp = 0f,
-            blurRadiusPx = OBSIDIAN_LINEAR_BLUR_IDLE_PX,
-            glowAlpha = OBSIDIAN_LINEAR_GLOW_ALPHA_IDLE,
+            blurRadiusPx = METROLOOP_LINEAR_BLUR_IDLE_PX,
+            glowAlpha = METROLOOP_LINEAR_GLOW_ALPHA_IDLE,
         )
     }
 
 /** Width left for the line after the end insets on both sides. */
-internal fun obsidianLinearUsableWidth(
+internal fun metroLoopLinearUsableWidth(
     widthPx: Float,
     insetPx: Float,
 ): Float = max(widthPx - 2f * insetPx, 0f)
 
 /** Distance from the left edge (before RTL mirroring) of [fraction] of the track. NaN and out-of-range values clamp. */
-internal fun obsidianLinearX(
+internal fun metroLoopLinearX(
     fraction: Float,
     widthPx: Float,
     insetPx: Float,
-): Float = insetPx + (if (fraction.isFinite()) fraction.coerceIn(0f, 1f) else 0f) * obsidianLinearUsableWidth(widthPx, insetPx)
+): Float = insetPx + (if (fraction.isFinite()) fraction.coerceIn(0f, 1f) else 0f) * metroLoopLinearUsableWidth(widthPx, insetPx)
 
 /** Mirrors [x] inside [widthPx] for right-to-left layouts. */
-internal fun obsidianLinearMirror(
+internal fun metroLoopLinearMirror(
     x: Float,
     widthPx: Float,
     rtl: Boolean,
 ): Float = if (rtl) widthPx - x else x
 
 /** The three glow strokes, drawn outer first. */
-internal data class ObsidianGlowPass(
+internal data class MetroLoopGlowPass(
     val strokePx: Float,
     val alpha: Float,
     val blurRadiusPx: Int,
 )
 
 // Stroke multipliers of trackHeight, colour alpha multipliers of the glow alpha, blur multipliers of the blur radius.
-internal const val OBSIDIAN_GLOW_OUTER_STROKE = 3f
-internal const val OBSIDIAN_GLOW_MIDDLE_STROKE = 2f
-internal const val OBSIDIAN_GLOW_CORE_STROKE = 1.2f
-internal const val OBSIDIAN_GLOW_OUTER_ALPHA = 0.2f
-internal const val OBSIDIAN_GLOW_MIDDLE_ALPHA = 0.5f
-internal const val OBSIDIAN_GLOW_CORE_ALPHA_IDLE = 0.9f
-internal const val OBSIDIAN_GLOW_CORE_ALPHA_DRAG = 1f
-internal const val OBSIDIAN_GLOW_OUTER_BLUR = 2.5f
-internal const val OBSIDIAN_GLOW_MIDDLE_BLUR = 1f
-internal const val OBSIDIAN_GLOW_CORE_BLUR = 0.3f
+internal const val METROLOOP_GLOW_OUTER_STROKE = 3f
+internal const val METROLOOP_GLOW_MIDDLE_STROKE = 2f
+internal const val METROLOOP_GLOW_CORE_STROKE = 1.2f
+internal const val METROLOOP_GLOW_OUTER_ALPHA = 0.2f
+internal const val METROLOOP_GLOW_MIDDLE_ALPHA = 0.5f
+internal const val METROLOOP_GLOW_CORE_ALPHA_IDLE = 0.9f
+internal const val METROLOOP_GLOW_CORE_ALPHA_DRAG = 1f
+internal const val METROLOOP_GLOW_OUTER_BLUR = 2.5f
+internal const val METROLOOP_GLOW_MIDDLE_BLUR = 1f
+internal const val METROLOOP_GLOW_CORE_BLUR = 0.3f
 
 /**
  * The glow pass table for the current animated values. The core pass takes its alpha from the drag state
  * (0.9 x glowAlpha idle, 1.0 dragging); the other two scale with [glowAlpha]. Blur radii are in pixels and
  * rounded to whole pixels, with a floor of 1 so a blur filter always has a valid radius.
  */
-internal fun obsidianGlowPasses(
+internal fun metroLoopGlowPasses(
     trackHeightPx: Float,
     blurRadiusPx: Float,
     glowAlpha: Float,
     dragging: Boolean,
-): List<ObsidianGlowPass> =
+): List<MetroLoopGlowPass> =
     listOf(
-        ObsidianGlowPass(
-            strokePx = OBSIDIAN_GLOW_OUTER_STROKE * trackHeightPx,
-            alpha = (OBSIDIAN_GLOW_OUTER_ALPHA * glowAlpha).coerceIn(0f, 1f),
-            blurRadiusPx = (OBSIDIAN_GLOW_OUTER_BLUR * blurRadiusPx).roundToInt().coerceAtLeast(1),
+        MetroLoopGlowPass(
+            strokePx = METROLOOP_GLOW_OUTER_STROKE * trackHeightPx,
+            alpha = (METROLOOP_GLOW_OUTER_ALPHA * glowAlpha).coerceIn(0f, 1f),
+            blurRadiusPx = (METROLOOP_GLOW_OUTER_BLUR * blurRadiusPx).roundToInt().coerceAtLeast(1),
         ),
-        ObsidianGlowPass(
-            strokePx = OBSIDIAN_GLOW_MIDDLE_STROKE * trackHeightPx,
-            alpha = (OBSIDIAN_GLOW_MIDDLE_ALPHA * glowAlpha).coerceIn(0f, 1f),
-            blurRadiusPx = (OBSIDIAN_GLOW_MIDDLE_BLUR * blurRadiusPx).roundToInt().coerceAtLeast(1),
+        MetroLoopGlowPass(
+            strokePx = METROLOOP_GLOW_MIDDLE_STROKE * trackHeightPx,
+            alpha = (METROLOOP_GLOW_MIDDLE_ALPHA * glowAlpha).coerceIn(0f, 1f),
+            blurRadiusPx = (METROLOOP_GLOW_MIDDLE_BLUR * blurRadiusPx).roundToInt().coerceAtLeast(1),
         ),
-        ObsidianGlowPass(
-            strokePx = OBSIDIAN_GLOW_CORE_STROKE * trackHeightPx,
-            alpha = (if (dragging) OBSIDIAN_GLOW_CORE_ALPHA_DRAG else OBSIDIAN_GLOW_CORE_ALPHA_IDLE * glowAlpha).coerceIn(0f, 1f),
-            blurRadiusPx = (OBSIDIAN_GLOW_CORE_BLUR * blurRadiusPx).roundToInt().coerceAtLeast(1),
+        MetroLoopGlowPass(
+            strokePx = METROLOOP_GLOW_CORE_STROKE * trackHeightPx,
+            alpha = (if (dragging) METROLOOP_GLOW_CORE_ALPHA_DRAG else METROLOOP_GLOW_CORE_ALPHA_IDLE * glowAlpha).coerceIn(0f, 1f),
+            blurRadiusPx = (METROLOOP_GLOW_CORE_BLUR * blurRadiusPx).roundToInt().coerceAtLeast(1),
         ),
     )
 
 /** Where the mix marker sits, before RTL mirroring. */
-internal data class ObsidianMixMarker(
+internal data class MetroLoopMixMarker(
     val startX: Float,
     val endX: Float,
 )
 
 /** Marker span on the track, or null when there is no window or it has no width. */
-internal fun obsidianMixMarker(
+internal fun metroLoopMixMarker(
     window: ClosedFloatingPointRange<Float>?,
     widthPx: Float,
     insetPx: Float,
-): ObsidianMixMarker? {
+): MetroLoopMixMarker? {
     window ?: return null
-    val x0 = obsidianLinearX(window.start, widthPx, insetPx)
-    val x1 = obsidianLinearX(window.endInclusive, widthPx, insetPx)
-    return if (x1 > x0) ObsidianMixMarker(x0, x1) else null
+    val x0 = metroLoopLinearX(window.start, widthPx, insetPx)
+    val x1 = metroLoopLinearX(window.endInclusive, widthPx, insetPx)
+    return if (x1 > x0) MetroLoopMixMarker(x0, x1) else null
 }
 
 /**
  * Turns the absolute-ms window into the slider's 0..1 fractions. Null when there is no window, it belongs to
  * another track, the duration is unknown or the clamped span is empty.
  */
-internal fun obsidianMixWindowFractions(
+internal fun metroLoopMixWindowFractions(
     window: PlannedMixWindow?,
     currentSongId: String?,
     durationMs: Long,
@@ -188,10 +188,10 @@ internal fun obsidianMixWindowFractions(
 private fun <T> linearSpec(
     animate: Boolean,
     damping: Float,
-): AnimationSpec<T> = if (animate) spring(dampingRatio = damping, stiffness = OBSIDIAN_LINEAR_SPRING_STIFFNESS) else snap()
+): AnimationSpec<T> = if (animate) spring(dampingRatio = damping, stiffness = METROLOOP_LINEAR_SPRING_STIFFNESS) else snap()
 
 @Composable
-internal fun ObsidianLinearTrack(
+internal fun MetroLoopLinearTrack(
     progress: () -> Float,
     color: Color,
     thumbColor: Color,
@@ -201,55 +201,55 @@ internal fun ObsidianLinearTrack(
     mixWindow: ClosedFloatingPointRange<Float>? = null,
     markerColor: Color = color,
 ) {
-    val targets = obsidianLinearTargets(isDragging)
+    val targets = metroLoopLinearTargets(isDragging)
     // The animated values stay as State and are read in the draw lambda, so a spring frame redraws without recomposing.
     val trackHeightDp =
         animateFloatAsState(
             targetValue = targets.trackHeightDp,
-            animationSpec = linearSpec(animate, OBSIDIAN_LINEAR_BOUNCY_DAMPING),
-            label = "ObsidianLinearTrackHeight",
+            animationSpec = linearSpec(animate, METROLOOP_LINEAR_BOUNCY_DAMPING),
+            label = "MetroLoopLinearTrackHeight",
         )
     val thumbRadiusDp =
         animateFloatAsState(
             targetValue = targets.thumbRadiusDp,
-            animationSpec = linearSpec(animate, OBSIDIAN_LINEAR_BOUNCY_DAMPING),
-            label = "ObsidianLinearThumbRadius",
+            animationSpec = linearSpec(animate, METROLOOP_LINEAR_BOUNCY_DAMPING),
+            label = "MetroLoopLinearThumbRadius",
         )
     val blurRadiusPx =
         animateFloatAsState(
             targetValue = targets.blurRadiusPx,
-            animationSpec = linearSpec(animate, OBSIDIAN_LINEAR_SMOOTH_DAMPING),
-            label = "ObsidianLinearBlur",
+            animationSpec = linearSpec(animate, METROLOOP_LINEAR_SMOOTH_DAMPING),
+            label = "MetroLoopLinearBlur",
         )
     val glowAlpha =
         animateFloatAsState(
             targetValue = targets.glowAlpha,
-            animationSpec = linearSpec(animate, OBSIDIAN_LINEAR_SMOOTH_DAMPING),
-            label = "ObsidianLinearGlowAlpha",
+            animationSpec = linearSpec(animate, METROLOOP_LINEAR_SMOOTH_DAMPING),
+            label = "MetroLoopLinearGlowAlpha",
         )
     val glow = remember { createGlowPainter() }
-    val trackColor = color.copy(alpha = color.alpha * OBSIDIAN_LINEAR_TRACK_ALPHA)
-    val markerFill = markerColor.copy(alpha = markerColor.alpha * OBSIDIAN_LINEAR_MARKER_ALPHA)
+    val trackColor = color.copy(alpha = color.alpha * METROLOOP_LINEAR_TRACK_ALPHA)
+    val markerFill = markerColor.copy(alpha = markerColor.alpha * METROLOOP_LINEAR_MARKER_ALPHA)
 
-    Canvas(Modifier.fillMaxWidth().height(ObsidianLinearBarHeight)) {
+    Canvas(Modifier.fillMaxWidth().height(MetroLoopLinearBarHeight)) {
         val width = size.width
         val midY = center.y
-        val insetPx = OBSIDIAN_LINEAR_INSET_DP.dp.toPx()
+        val insetPx = METROLOOP_LINEAR_INSET_DP.dp.toPx()
         val rtl = layoutDirection == LayoutDirection.Rtl
         val heightPx = max(trackHeightDp.value, 0f).dp.toPx()
-        val startX = obsidianLinearMirror(insetPx, width, rtl)
-        val trackEndX = obsidianLinearMirror(width - insetPx, width, rtl)
+        val startX = metroLoopLinearMirror(insetPx, width, rtl)
+        val trackEndX = metroLoopLinearMirror(width - insetPx, width, rtl)
         val rawProgress = progress()
         val playedFraction = if (rawProgress.isFinite()) rawProgress.coerceIn(0f, 1f) else 0f
-        val playedX = obsidianLinearMirror(obsidianLinearX(playedFraction, width, insetPx), width, rtl)
+        val playedX = metroLoopLinearMirror(metroLoopLinearX(playedFraction, width, insetPx), width, rtl)
 
         // 1. Unplayed track.
         drawLine(trackColor, Offset(startX, midY), Offset(trackEndX, midY), heightPx, StrokeCap.Round)
 
         // 2. Mix marker: above the track, below the glow and the played line.
-        obsidianMixMarker(mixWindow, width, insetPx)?.let { marker ->
-            val x0 = obsidianLinearMirror(marker.startX, width, rtl)
-            val x1 = obsidianLinearMirror(marker.endX, width, rtl)
+        metroLoopMixMarker(mixWindow, width, insetPx)?.let { marker ->
+            val x0 = metroLoopLinearMirror(marker.startX, width, rtl)
+            val x1 = metroLoopLinearMirror(marker.endX, width, rtl)
             drawRoundRect(
                 color = markerFill,
                 topLeft = Offset(min(x0, x1), midY - heightPx / 2f),
@@ -260,7 +260,7 @@ internal fun ObsidianLinearTrack(
 
         // 3. Glow, then the played line. Both only once something is played.
         if (playedFraction > 0f) {
-            val passes = obsidianGlowPasses(heightPx, blurRadiusPx.value, glowAlpha.value, isDragging)
+            val passes = metroLoopGlowPasses(heightPx, blurRadiusPx.value, glowAlpha.value, isDragging)
             for (pass in passes) {
                 with(glow) {
                     drawGlowPass(
@@ -281,14 +281,18 @@ internal fun ObsidianLinearTrack(
         if (thumbRadius > 0.01f) {
             with(glow) {
                 drawThumbShadow(
-                    center = Offset(playedX, midY + OBSIDIAN_LINEAR_SHADOW_OFFSET * thumbRadius),
-                    radiusPx = OBSIDIAN_LINEAR_SHADOW_RADIUS * thumbRadius,
-                    alpha = OBSIDIAN_LINEAR_SHADOW_ALPHA,
-                    blurRadiusPx = OBSIDIAN_LINEAR_SHADOW_BLUR_PX.roundToInt(),
+                    center = Offset(playedX, midY + METROLOOP_LINEAR_SHADOW_OFFSET * thumbRadius),
+                    radiusPx = METROLOOP_LINEAR_SHADOW_RADIUS * thumbRadius,
+                    alpha = METROLOOP_LINEAR_SHADOW_ALPHA,
+                    blurRadiusPx = METROLOOP_LINEAR_SHADOW_BLUR_PX.roundToInt(),
                 )
             }
             drawCircle(thumbColor, thumbRadius, Offset(playedX, midY))
-            drawCircle(Color.Black.copy(alpha = OBSIDIAN_LINEAR_DOT_ALPHA), OBSIDIAN_LINEAR_DOT_RADIUS * thumbRadius, Offset(playedX, midY))
+            drawCircle(
+                Color.Black.copy(alpha = METROLOOP_LINEAR_DOT_ALPHA),
+                METROLOOP_LINEAR_DOT_RADIUS * thumbRadius,
+                Offset(playedX, midY),
+            )
         }
     }
 }
