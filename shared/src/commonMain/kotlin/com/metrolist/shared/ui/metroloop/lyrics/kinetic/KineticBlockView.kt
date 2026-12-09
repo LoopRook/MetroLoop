@@ -11,19 +11,24 @@
 
 package com.metrolist.shared.ui.metroloop.lyrics.kinetic
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -54,15 +59,14 @@ internal class KineticItemEnv(
 )
 
 /**
- * The falloff, pop-in and cascade of one item, as a layer: alpha, scale and blur ease to the [KineticFalloff] values for [state]
- * (they change once per line, not per frame), the pop-in runs when the item becomes active, and the cascade shift is read in the
- * layer, so nothing here recomposes during a scroll.
+ * The falloff and cascade of one lyric block, as a layer: alpha, scale and blur ease to the [KineticFalloff] values for [state]
+ * (they change once per line, not per frame) and scale about the block's centre; the cascade shift is read in the layer, so nothing
+ * here recomposes during a scroll.
  */
 @Composable
-private fun Modifier.kineticItemLayer(
+private fun Modifier.kineticBlockLayer(
     state: KineticBlockState,
     isBackground: Boolean,
-    rtl: Boolean,
     env: KineticItemEnv,
     cascadeShift: () -> Float,
 ): Modifier {
@@ -74,6 +78,7 @@ private fun Modifier.kineticItemLayer(
         } else {
             tween(
                 if (state.active) LyricsMotionTokens.KINETIC_ACTIVE_ALPHA_MS else LyricsMotionTokens.KINETIC_ALPHA_MS,
+                easing = LyricsMotionTokens.KineticScrollEasing,
             )
         },
         label = "kineticAlpha",
@@ -85,39 +90,42 @@ private fun Modifier.kineticItemLayer(
     )
     val blurDp by animateFloatAsState(
         KineticFalloff.blurDp(state.distance, synced = true, blurEnabled = env.blurOn, browsing = env.browsing, active = state.active),
-        if (reduced) snap() else tween(LyricsMotionTokens.KINETIC_BLUR_MS),
+        if (reduced) snap() else tween(LyricsMotionTokens.KINETIC_BLUR_MS, easing = LyricsMotionTokens.KineticScrollEasing),
         label = "kineticBlur",
     )
-    // Pop-in when the item becomes active, but not when the stage opens on it.
-    val pop = remember { Animatable(1f) }
-    val opened = remember { booleanArrayOf(false) }
-    LaunchedEffect(state.active, reduced) {
-        val first = !opened[0]
-        opened[0] = true
-        if (!state.active || reduced || first) {
-            pop.snapTo(1f)
-        } else {
-            pop.snapTo(0f)
-            pop.animateTo(1f, tween(LyricsMotionTokens.KINETIC_SETTLE_MS, easing = LinearEasing))
-        }
-    }
     val blurCache = remember { FluidBlurCache() }
     return graphicsLayer {
-        val p = pop.value
-        val s = scale * kineticPopScale(p)
         this.alpha = alpha
-        scaleX = s
-        scaleY = s
-        translationY = cascadeShift() + kineticPopRise(p) * KineticViewSpec.POP_RISE_DP.dp.toPx()
-        transformOrigin = TransformOrigin(if (rtl) 1f else 0f, 0.5f)
+        scaleX = scale
+        scaleY = scale
+        translationY = cascadeShift()
+        transformOrigin = TransformOrigin.Center
         renderEffect = blurCache.effectFor(blurDp.dp.toPx())
     }
 }
 
+/** Tap and long press, with the button role only when one of them does something. */
+private fun Modifier.kineticClicks(
+    interaction: MutableInteractionSource,
+    description: String,
+    onTap: (() -> Unit)?,
+    onLongPress: (() -> Unit)?,
+): Modifier {
+    if (onTap == null && onLongPress == null) return semantics { contentDescription = description }
+    return semantics { contentDescription = description }
+        .combinedClickable(
+            interactionSource = interaction,
+            indication = null,
+            role = Role.Button,
+            onClick = { onTap?.invoke() },
+            onLongClick = onLongPress,
+        )
+}
+
 /**
- * One lyric block. It is measured once per width and drawn by hand every frame. Only the focus block and a backing vocal being sung
- * read the playback position while drawing; the others are drawn as fully sung (above the focus) or not yet sung (below it), so
- * they are not redrawn every frame.
+ * One lyric block. It is measured once per width and drawn by hand every frame. Only the live blocks (the active block and the focus
+ * block) read the playback position while drawing; the others are drawn settled (done above the focus, waiting below it), so they are
+ * not redrawn every frame.
  */
 @Composable
 internal fun KineticBlockItem(
@@ -130,41 +138,23 @@ internal fun KineticBlockItem(
     onLongPress: (() -> Unit)?,
 ) {
     val cache = remember(block, env.kit, env.metrics) { KineticBlockLayoutCache() }
-    // 0: live (reads the position while drawing), 1: not sung yet, 2: sung.
-    val drawMode =
-        when {
-            isFocus || state.active -> 0
-            state.upcoming -> 1
-            else -> 2
-        }
+    val live = isFocus || state.active
+    val active = state.active
+    val done = !(state.upcoming || live)
     val positionMs = env.positionMs
-    val lit = state.active
     val palette = env.palette
-    val cursorMax = env.metrics.cursorMaxWidthDp
     val interaction = remember { MutableInteractionSource() }
-    val description = block.rawText
     Layout(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .kineticItemLayer(state, block.isBackground, block.isRtl, env, cascadeShift)
-                .semantics { contentDescription = description }
-                .combinedClickable(
-                    interactionSource = interaction,
-                    indication = null,
-                    role = Role.Button,
-                    enabled = env.seekEnabled || onLongPress != null,
-                    onClick = { if (env.seekEnabled) onTap() },
-                    onLongClick = onLongPress,
-                ).drawBehind {
+                .kineticBlockLayer(state, block.isBackground, env, cascadeShift)
+                .kineticClicks(interaction, block.rawText, onTap.takeIf { env.seekEnabled }, onLongPress)
+                .drawBehind {
                     val measured = cache.peek() ?: return@drawBehind
-                    val position =
-                        when (drawMode) {
-                            0 -> positionMs()
-                            1 -> block.startMs - FAR_MS
-                            else -> block.endMs + FAR_MS
-                        }
-                    drawKineticBlock(measured, block, position, lit, palette, cursorMax)
+                    // Settled blocks do not depend on the position; pass their start so nothing here reads the clock.
+                    val position = if (live) positionMs() else block.startMs
+                    drawKineticBlock(measured, block, position, live, active, done, palette)
                 },
         content = {},
     ) { _, constraints ->
@@ -174,12 +164,11 @@ internal fun KineticBlockItem(
     }
 }
 
-/** Far enough from a block for every word to read as sung (or not yet). */
-private const val FAR_MS = 60_000L
-
 /**
- * An instrumental break: five bars that swing on a 1600 ms beat while the break is the focus, coloured with the accent. With motion
- * reduced they stand still and fill in turn. Tap seeks to the break.
+ * An instrumental break. As recorded: the row opens (52 dp, 380 ms) while the break is active or the focus, or while browsing, and
+ * closes to nothing (320 ms) otherwise. Open, it shows five accent bars in an 88 x 34 dp box that scales from 0.78 and fades in with
+ * the row (to 0.55 unless the break is active). Each bar swings on a 1600 ms sine, a little behind the one before, and grows and
+ * brightens as its fifth of the break passes. Tap seeks to the break. Reduced motion holds the sine still (chosen).
  */
 @Composable
 internal fun KineticInstrumentalItem(
@@ -195,43 +184,64 @@ internal fun KineticInstrumentalItem(
     val palette = env.palette
     val moving = !env.reducedMotion
     val positionMs = env.positionMs
-    val heightDp = KineticViewSpec.INSTRUMENTAL_ROW_DP * env.kit.sizeScale
-    Layout(
-        modifier =
+    val active = state.active
+    val open = kineticInstrumentalOpen(active, isFocus, env.browsing)
+    val swell by animateFloatAsState(
+        if (open) 1f else 0f,
+        if (env.reducedMotion) {
+            snap()
+        } else {
+            tween(
+                if (active || isFocus) KineticViewSpec.INSTRUMENTAL_SWELL_ACTIVE_MS else KineticViewSpec.INSTRUMENTAL_SWELL_IDLE_MS,
+                easing = LyricsMotionTokens.KineticScrollEasing,
+            )
+        },
+        label = "kineticGapSwell",
+    )
+    val rowModifier =
+        Modifier
+            .fillMaxWidth()
+            .graphicsLayer { translationY = cascadeShift() }
+    if (swell <= KineticViewSpec.INSTRUMENTAL_COLLAPSED) {
+        Box(rowModifier.height(0.dp))
+        return
+    }
+    Box(
+        rowModifier
+            .height((KineticViewSpec.INSTRUMENTAL_ROW_DP * swell).dp)
+            .clipToBounds(),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
             Modifier
-                .fillMaxWidth()
-                .kineticItemLayer(state, isBackground = false, rtl = false, env = env, cascadeShift = cascadeShift)
-                .semantics { contentDescription = description }
-                .combinedClickable(
-                    interactionSource = interaction,
-                    indication = null,
-                    role = Role.Button,
-                    enabled = env.seekEnabled,
-                    onClick = onTap,
-                ).drawBehind {
-                    val elapsed =
-                        when {
-                            isFocus -> positionMs() - block.startMs
-                            state.upcoming -> 0L
-                            else -> block.durationMs
-                        }
-                    val barWidth = KineticViewSpec.INSTRUMENTAL_BAR_WIDTH_DP.dp.toPx() * env.kit.sizeScale
-                    val barGap = KineticViewSpec.INSTRUMENTAL_BAR_GAP_DP.dp.toPx() * env.kit.sizeScale
-                    val maxHeight = KineticViewSpec.INSTRUMENTAL_BAR_MAX_DP.dp.toPx() * env.kit.sizeScale
-                    val centerY = size.height / 2f
+                .clip(RoundedCornerShape(KineticViewSpec.INSTRUMENTAL_BOX_CORNER_DP.dp))
+                .kineticClicks(interaction, description, onTap.takeIf { env.seekEnabled }, null)
+                .padding(KineticViewSpec.INSTRUMENTAL_BOX_PAD_X_DP.dp, KineticViewSpec.INSTRUMENTAL_BOX_PAD_Y_DP.dp)
+                .size(KineticViewSpec.INSTRUMENTAL_BOX_W_DP.dp, KineticViewSpec.INSTRUMENTAL_BOX_H_DP.dp)
+                .graphicsLayer {
+                    val s = KineticViewSpec.INSTRUMENTAL_SCALE_FROM + (1f - KineticViewSpec.INSTRUMENTAL_SCALE_FROM) * swell
+                    scaleX = s
+                    scaleY = s
+                    alpha = if (active) swell else KineticViewSpec.INSTRUMENTAL_IDLE_ALPHA * swell
+                }.drawBehind {
+                    val clock = positionMs()
+                    val duration = block.durationMs.coerceAtLeast(1L)
+                    val progress = ((clock - block.startMs).toFloat() / duration).coerceIn(0f, 1f)
+                    val gap = KineticViewSpec.INSTRUMENTAL_BAR_GAP_DP.dp.toPx()
+                    val barWidth = kineticInstrumentalBarWidthDp(size.width / density).dp.toPx()
+                    val corner = CornerRadius(KineticViewSpec.INSTRUMENTAL_BAR_CORNER_DP.dp.toPx())
                     for (bar in 0 until KineticViewSpec.INSTRUMENTAL_BARS) {
-                        val h = maxHeight * kineticInstrumentalBar(bar, elapsed, block.durationMs, moving && isFocus)
+                        val fill = kineticInstrumentalBarFill(bar, progress)
+                        val h = size.height * kineticInstrumentalBarHeight(bar, clock, fill, moving)
                         drawRoundRect(
                             color = palette.accent,
-                            topLeft = Offset(bar * (barWidth + barGap), centerY - h / 2f),
+                            topLeft = Offset(bar * (barWidth + gap), (size.height - h) / 2f),
                             size = Size(barWidth, h),
-                            cornerRadius = CornerRadius(barWidth / 2f),
+                            cornerRadius = corner,
+                            alpha = kineticInstrumentalBarAlpha(fill),
                         )
                     }
                 },
-        content = {},
-    ) { _, constraints ->
-        val width = if (constraints.hasBoundedWidth) constraints.maxWidth else constraints.minWidth
-        layout(width, heightDp.dp.roundToPx().coerceIn(constraints.minHeight, constraints.maxHeight)) {}
+        )
     }
 }

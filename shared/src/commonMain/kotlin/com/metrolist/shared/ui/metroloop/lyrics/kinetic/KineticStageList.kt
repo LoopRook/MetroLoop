@@ -13,8 +13,10 @@
 package com.metrolist.shared.ui.metroloop.lyrics.kinetic
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.scrollBy
@@ -23,13 +25,16 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -54,12 +59,15 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.metroloop.lyrics.core.LyricsMotionTokens
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -67,6 +75,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.isActive
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.coroutines.coroutineContext
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.time.TimeSource
 
@@ -101,7 +110,10 @@ internal class KineticCascade {
         running = false
     }
 
-    /** `delta * (E(t / dur) - E((t - delay) / dur))`: items ahead of the move trail by 1..4 steps of 0.085 x the duration. */
+    /**
+     * `delta * (E(t / dur) - E((t - delay) / dur))`: each item trails by (its distance ahead of the focus the move started from + 1)
+     * steps of 0.085 x the duration, at most 4.
+     */
     fun offsetFor(index: Int): Float {
         if (!running) return 0f
         val steps = kineticCascadeSteps(index, focusIndex, forward)
@@ -150,6 +162,7 @@ private suspend fun LazyListState.jumpTo(index: Int): Boolean =
 internal suspend fun runKineticScroll(
     state: LazyListState,
     target: KineticScrollTarget,
+    fromIndex: Int,
     anchorPx: Float,
     snap: Boolean,
     cascade: KineticCascade,
@@ -167,7 +180,7 @@ internal suspend fun runKineticScroll(
         state.followBy(animate.deltaPx)
         return
     }
-    cascade.begin(animate.deltaPx, target.index, animate.durationMs)
+    cascade.begin(animate.deltaPx, fromIndex, animate.durationMs)
     try {
         val startNs = withFrameNanos { it }
         var previous = 0f
@@ -200,11 +213,12 @@ internal class KineticStageInputs(
     val sizeScale: Float,
     val windowWidthDp: Float,
     val windowHeightDp: Float,
+    val statusTopDp: Float,
+    val navBottomDp: Float,
     val playing: Boolean,
     val visible: Boolean,
     val reducedMotion: Boolean,
     val blurOn: Boolean,
-    val edgeFade: Boolean,
     val seekEnabled: Boolean,
     val instrumentalLabel: String,
     val resumeLabel: String,
@@ -218,8 +232,11 @@ private const val TEXT_MEASURER_CACHE = 256
 
 /**
  * The stage: the artwork disc at the anchor, the list of blocks over it with the focus block centred on the disc, and the resume
- * pill while browsing. A drag starts browsing (blur off, every block readable, following paused); it ends 4.5 s after the last
- * touch, or at once with the pill.
+ * pill while browsing. A drag starts browsing (blur off, every block readable, following paused); while the song plays it ends
+ * 4.5 s after the last touch, or at once with the pill.
+ *
+ * The recorded layout is for a list that covers the whole window. This stage sits in the player's lyrics area, so the anchor (the
+ * disc centre), the edge fade and the pill are worked out in window coordinates, as recorded, and then moved into the area.
  */
 @Composable
 internal fun KineticStage(
@@ -234,37 +251,48 @@ internal fun KineticStage(
     val kit = rememberKineticTypeKit(inputs.metrics, inputs.sizeScale)
     val focus by inputs.focus
 
-    val initialFocus = remember(blocks, inputs.songKey) { timeline.focusAt(inputs.initialPositionMs).focus.coerceAtLeast(0) }
-    val listState = key(inputs.songKey, blocks) { rememberLazyListState(initialFirstVisibleItemIndex = initialFocus) }
-    val cascade = remember(inputs.songKey, blocks) { KineticCascade() }
+    // Keyed on the song only: a new plan for the same song (text size, provider) keeps the list where it is.
+    val initialFocus = remember(inputs.songKey) { timeline.focusAt(inputs.initialPositionMs).focus.coerceAtLeast(0) }
+    val listState = key(inputs.songKey) { rememberLazyListState(initialFirstVisibleItemIndex = initialFocus) }
+    val cascade = remember(inputs.songKey) { KineticCascade() }
 
     val dragged by listState.interactionSource.collectIsDraggedAsState()
-    var browsing by remember(inputs.songKey, blocks) { mutableStateOf(false) }
-    LaunchedEffect(dragged, inputs.songKey, blocks) {
+    val playing by rememberUpdatedState(inputs.playing)
+    var browsing by remember(inputs.songKey) { mutableStateOf(false) }
+    LaunchedEffect(dragged, inputs.songKey) {
         if (dragged) {
             browsing = true
             return@LaunchedEffect
         }
         if (!browsing) return@LaunchedEffect
-        var mark = TimeSource.Monotonic.markNow()
+        // The idle time counts from the end of the drag; a fling does not restart it. Paused, the list stays where it was left.
+        val mark = TimeSource.Monotonic.markNow()
         while (browsing) {
             delay(100)
-            if (listState.isScrollInProgress) mark = TimeSource.Monotonic.markNow()
-            if (kineticBrowseShouldEnd(mark.elapsedNow().inWholeMilliseconds)) browsing = false
+            if (kineticBrowseShouldEnd(mark.elapsedNow().inWholeMilliseconds, playing)) browsing = false
         }
     }
 
-    BoxWithConstraints(modifier.fillMaxSize()) {
+    // Where this area starts in the window; the anchor and the fades are recorded in window coordinates.
+    var areaTopPx by remember { mutableStateOf<Float?>(null) }
+    BoxWithConstraints(
+        modifier
+            .fillMaxSize()
+            .onGloballyPositioned { areaTopPx = it.positionInWindow().y },
+    ) {
         val areaWidthDp = maxWidth.value
         val areaHeightDp = maxHeight.value
-        val anchorDp = areaHeightDp * KineticViewSpec.ANCHOR_FRACTION
+        val areaTopDp = (areaTopPx ?: 0f) / density.density
+        val anchorDp = (kineticAnchorYDp(inputs.metrics, inputs.windowHeightDp) - areaTopDp).coerceIn(0f, areaHeightDp)
         val anchorPx = with(density) { anchorDp.dp.toPx() }
-        val stageWidthDp = min(inputs.metrics.stageWidthDp(inputs.windowWidthDp), areaWidthDp - 8f).coerceAtLeast(120f)
-        val sidePadDp = ((areaWidthDp - stageWidthDp) / 2f).coerceAtLeast(0f)
+        val textWidthDp = min(inputs.metrics.stageWidthDp(inputs.windowWidthDp), areaWidthDp - 2f * KineticViewSpec.BLOCK_PAD_X_DP)
+        val blockWidthDp = (textWidthDp + 2f * KineticViewSpec.BLOCK_PAD_X_DP).coerceAtMost(areaWidthDp)
+        val sidePadDp = ((areaWidthDp - blockWidthDp) / 2f).coerceAtLeast(0f)
 
-        // Follow the playback position: one scroll per change of target, the move planned from the measured items.
-        val follow = !browsing && inputs.visible
-        val placed = remember(inputs.songKey, blocks) { booleanArrayOf(false) }
+        // Follow the playback position: one scroll per change of target, the move planned from the measured items. It waits for the
+        // area's position, so the first placement lands on the recorded anchor.
+        val follow = !browsing && inputs.visible && areaTopPx != null
+        val placed = remember(inputs.songKey) { booleanArrayOf(false) }
         val reduced by rememberUpdatedState(inputs.reducedMotion)
         LaunchedEffect(timeline, inputs.songKey, follow, anchorPx) {
             if (!follow) return@LaunchedEffect
@@ -272,12 +300,13 @@ internal fun KineticStage(
                 .distinctUntilChanged()
                 .collectLatest {
                     val target = timeline.scrollTarget(inputs.positionMs())
-                    runKineticScroll(listState, target, anchorPx, snap = reduced || !placed[0], cascade = cascade)
+                    val from = inputs.focus.value.focus
+                    runKineticScroll(listState, target, from, anchorPx, snap = reduced || !placed[0], cascade = cascade)
                     placed[0] = true
                 }
         }
 
-        // The disc grows with the focus block's measured height (clamped to the recorded range and to this area).
+        // The disc grows with the focus block's measured height (its padding included), clamped to the recorded range and the area.
         val focusHeightPx by remember(listState) {
             derivedStateOf {
                 val index = focus.focus
@@ -305,6 +334,7 @@ internal fun KineticStage(
                 maxDiameterPx = maxDiscDp.dp.toPx(),
                 rotating = inputs.playing && inputs.visible,
                 reducedMotion = inputs.reducedMotion,
+                blurOn = inputs.blurOn,
             )
         }
 
@@ -320,19 +350,38 @@ internal fun KineticStage(
                 reducedMotion = inputs.reducedMotion,
                 seekEnabled = inputs.seekEnabled,
             )
-        val fadeFraction = (FADE_DP / areaHeightDp.coerceAtLeast(1f)).coerceIn(0.02f, 0.2f)
+        // The edge fade: the recorded stops over the window, moved into this area. Always drawn: it is part of the layout, not motion.
+        val metrics = inputs.metrics
         val fadeBrush =
-            remember(fadeFraction) {
+            remember(areaTopDp, areaHeightDp, inputs.windowHeightDp, inputs.statusTopDp, inputs.navBottomDp, metrics) {
+                val windowH = inputs.windowHeightDp
+                val stops =
+                    kineticEdgeFadeStops(
+                        windowH,
+                        inputs.statusTopDp + KineticViewSpec.FADE_TOP_START_DP,
+                        metrics.topClearanceDp + KineticViewSpec.FADE_TOP_FULL_DP,
+                        metrics.bottomClearanceDp + KineticViewSpec.FADE_BOTTOM_FULL_DP,
+                        inputs.navBottomDp + KineticViewSpec.FADE_BOTTOM_END_DP,
+                    )
+                val h = areaHeightDp.coerceAtLeast(1f)
+                var previous = 0f
+                val local =
+                    FloatArray(4) { i ->
+                        ((stops[i] * windowH - areaTopDp) / h).coerceIn(previous, 1f).also { previous = it }
+                    }
                 Brush.verticalGradient(
                     0f to Color.Transparent,
-                    fadeFraction to Color.Black,
-                    1f - fadeFraction to Color.Black,
+                    local[0] to Color.Transparent,
+                    local[1] to Color.Black,
+                    local[2] to Color.Black,
+                    local[3] to Color.Transparent,
                     1f to Color.Transparent,
                 )
             }
         LazyColumn(
             state = listState,
-            verticalArrangement = Arrangement.spacedBy((KineticViewSpec.BLOCK_SPACING_DP * inputs.sizeScale).dp),
+            verticalArrangement = Arrangement.spacedBy(KineticViewSpec.BLOCK_SPACING_DP.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
             contentPadding =
                 PaddingValues(
                     start = sidePadDp.dp,
@@ -343,18 +392,11 @@ internal fun KineticStage(
             modifier =
                 Modifier
                     .fillMaxSize()
-                    .then(
-                        if (inputs.edgeFade) {
-                            Modifier
-                                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                                .drawWithContent {
-                                    drawContent()
-                                    drawRect(brush = fadeBrush, blendMode = BlendMode.DstIn)
-                                }
-                        } else {
-                            Modifier
-                        },
-                    ),
+                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                    .drawWithContent {
+                        drawContent()
+                        drawRect(brush = fadeBrush, blendMode = BlendMode.DstIn)
+                    },
         ) {
             items(count = blocks.size, key = { blocks[it].index }) { index ->
                 val block = blocks[index]
@@ -406,6 +448,7 @@ internal fun KineticStage(
                         text = provider,
                         color = Color.White.copy(alpha = 0.5f),
                         fontSize = 12.sp,
+                        textAlign = TextAlign.Center,
                         modifier =
                             Modifier
                                 .fillMaxWidth()
@@ -416,30 +459,47 @@ internal fun KineticStage(
             }
         }
 
+        // The resume pill sits nav + 84 dp above the bottom of the window, as recorded, moved into this area.
+        val areaBottomGapDp = inputs.windowHeightDp - areaTopDp - areaHeightDp
+        val pillBottomDp = max(inputs.navBottomDp + PILL_ABOVE_NAV_DP - areaBottomGapDp, PILL_MIN_BOTTOM_DP)
         AnimatedVisibility(
             visible = browsing,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp),
+            enter = fadeIn(tween(PILL_IN_MS)),
+            exit = fadeOut(tween(PILL_OUT_MS)) + slideOutVertically(tween(PILL_OUT_MS)) { it / 2 },
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = pillBottomDp.dp),
         ) {
-            Box(
-                Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(palette.accent)
-                    .clickable { browsing = false }
-                    .padding(horizontal = 18.dp, vertical = 9.dp),
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier =
+                    Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(palette.accent)
+                        .clickable { browsing = false }
+                        .padding(horizontal = 16.dp, vertical = 9.dp),
             ) {
+                Icon(
+                    imageVector = MetrolistIcons.Outlined.Equalizer,
+                    contentDescription = null,
+                    tint = palette.onAccent,
+                    modifier = Modifier.size(PILL_ICON_DP.dp),
+                )
                 Text(
                     text = inputs.resumeLabel,
                     color = palette.onAccent,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
-                    textAlign = TextAlign.Center,
                 )
             }
         }
     }
 }
 
-private const val FADE_DP = 56f
 private const val DEFAULT_BLOCK_HEIGHT_DP = 120f
+private const val PILL_ABOVE_NAV_DP = 84f
+private const val PILL_MIN_BOTTOM_DP = 8f
+private const val PILL_IN_MS = 200
+private const val PILL_OUT_MS = 180
+
+/** Chosen: the pill's icon size (the recording names the icon but its size was not read). */
+private const val PILL_ICON_DP = 18f

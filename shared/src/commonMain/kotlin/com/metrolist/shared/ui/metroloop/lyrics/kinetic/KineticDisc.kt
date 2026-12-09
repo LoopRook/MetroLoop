@@ -13,13 +13,19 @@
 package com.metrolist.shared.ui.metroloop.lyrics.kinetic
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.EaseIn
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -32,18 +38,23 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
 import coil3.compose.LocalPlatformContext
 import coil3.compose.rememberAsyncImagePainter
 import coil3.request.ImageRequest
@@ -99,9 +110,10 @@ internal fun rememberKineticPalette(
 }
 
 /**
- * The Kinetic style's own backdrop, for the player to draw full screen behind the controls in place of the Live Background mesh and
+ * The Kinetic style's own backdrop, for the player to draw full window behind the controls in place of the Live Background mesh and
  * the lyrics contrast scrim, while [com.metrolist.shared.ui.metroloop.lyrics.lyricsOwnsBackdropNow] is true and Kinetic is the style
- * (T31 wires it). Opaque near-black with a soft wash of the artwork's own hue around where the disc sits.
+ * (T31 wires it). As recorded: opaque near-black, and a wash of the artwork's tint (0.5) into the accent (0.14) and out to nothing,
+ * 0.52 x the longer side in radius, centred on the disc. It assumes it covers the whole window.
  */
 @Composable
 internal fun KineticLyricsBackdrop(
@@ -110,16 +122,31 @@ internal fun KineticLyricsBackdrop(
     modifier: Modifier = Modifier,
 ) {
     val palette = rememberKineticPalette(artworkUrl, reducedMotion)
+    val density = LocalDensity.current
+    val window = LocalWindowInfo.current.containerSize
+    val windowWidthDp = window.width / density.density
+    val windowHeightDp = window.height / density.density
+    val statusTopDp = WindowInsets.statusBars.getTop(density) / density.density
+    val navBottomDp = WindowInsets.navigationBars.getBottom(density) / density.density
+    val anchorDp =
+        remember(windowWidthDp, windowHeightDp, statusTopDp, navBottomDp) {
+            kineticAnchorYDp(resolveKineticMetrics(windowWidthDp, windowHeightDp, statusTopDp, navBottomDp), windowHeightDp)
+        }
+    val anchorPx = anchorDp * density.density
     Box(
         modifier
             .fillMaxSize()
             .drawWithCache {
-                val tint = palette.backdropTint
                 val wash =
                     Brush.radialGradient(
-                        colors = listOf(tint, tint.copy(alpha = 0.55f), Color.Transparent),
-                        center = Offset(size.width / 2f, size.height * BACKDROP_WASH_CENTER_Y),
-                        radius = maxOf(size.width, size.height) * BACKDROP_WASH_RADIUS,
+                        colors =
+                            listOf(
+                                palette.backdropTint.copy(alpha = KineticViewSpec.WASH_TINT_ALPHA),
+                                palette.accent.copy(alpha = KineticViewSpec.WASH_ACCENT_ALPHA),
+                                Color.Transparent,
+                            ),
+                        center = Offset(size.width / 2f, anchorPx),
+                        radius = maxOf(size.width, size.height) * KineticViewSpec.WASH_RADIUS,
                     )
                 onDrawBehind {
                     drawRect(KineticBackdropBase)
@@ -129,16 +156,15 @@ internal fun KineticLyricsBackdrop(
     )
 }
 
-private const val BACKDROP_WASH_CENTER_Y = 0.4f
-private const val BACKDROP_WASH_RADIUS = 0.75f
-
 /**
  * The rotating artwork disc and its halo, centred at ([centerXPx], [centerYPx]) of this box. The disc is laid out once at
- * [maxDiameterPx] and scaled to [diameterPx] in the layer, so a size change never rebuilds the mask or re-measures. It rotates at
- * 12 degrees a second while [rotating]; the angle is read in the draw phase only.
+ * [maxDiameterPx] and scaled to [diameterPx] in the layer, so a size change never rebuilds the mask or re-measures. While [rotating]
+ * it turns 12 degrees a second (a frame step never counts for more than 0.1 s); the angle is read in the draw phase only.
  *
- * The artwork is loaded at [KineticViewSpec.DISC_ARTWORK_PX] and scaled up with filtering, which softens it like a blur without a
- * per-frame blur pass.
+ * As recorded: the halo is a box 1.24 x the disc, accent (0.28) into the secondary glow (0.16) and out to nothing; the art is scaled
+ * 1.04, blurred 8 dp where native blur is on, and covered by a tint wash (tint 0.4, tint 0.28, black 0.14); the soft mask keeps it
+ * opaque to 62% of the radius, 46% at 86%, gone at the rim. On a track change the old disc shrinks and fades while the new one grows
+ * in, over 720 ms.
  */
 @Composable
 internal fun KineticArtworkDisc(
@@ -150,6 +176,7 @@ internal fun KineticArtworkDisc(
     maxDiameterPx: Float,
     rotating: Boolean,
     reducedMotion: Boolean,
+    blurOn: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val diameter by animateFloatAsState(
@@ -165,35 +192,48 @@ internal fun KineticArtworkDisc(
         while (true) {
             withFrameNanos { now ->
                 if (last != 0L) {
-                    angle.floatValue = (angle.floatValue + (now - last) / 1_000_000_000f * KineticViewSpec.DISC_DEGREES_PER_SECOND) % 360f
+                    angle.floatValue = (angle.floatValue + kineticDiscStepDegrees((now - last) / 1_000_000_000f)) % 360f
                 }
                 last = now
             }
         }
     }
 
-    val context = LocalPlatformContext.current
-    val request =
-        remember(artworkUrl, context) {
-            ImageRequest
-                .Builder(context)
-                .data(artworkUrl)
-                .size(KineticViewSpec.DISC_ARTWORK_PX, KineticViewSpec.DISC_ARTWORK_PX)
-                .precision(Precision.INEXACT)
-                .build()
+    // Track change: the outgoing art and a 0..1 morph.
+    var shown by remember { mutableStateOf(artworkUrl) }
+    var previous by remember { mutableStateOf<String?>(null) }
+    val morph = remember { Animatable(1f) }
+    LaunchedEffect(artworkUrl) {
+        if (artworkUrl == shown) return@LaunchedEffect
+        previous = shown
+        shown = artworkUrl
+        if (reducedMotion || previous == null) {
+            morph.snapTo(1f)
+        } else {
+            morph.snapTo(0f)
+            morph.animateTo(1f, tween(KineticViewSpec.MORPH_MS, easing = LyricsMotionTokens.KineticScrollEasing))
         }
-    val painter = rememberAsyncImagePainter(model = request, filterQuality = FilterQuality.High)
+        previous = null
+    }
+
+    val sizePx = maxDiameterPx.roundToInt().coerceAtLeast(1)
+    val current = rememberDiscPainter(shown, sizePx)
+    val outgoing = rememberDiscPainter(previous, sizePx)
 
     Box(
         modifier
             .fillMaxSize()
             .drawWithCache {
-                // Halo: rebuilt only when the glow colour changes (the 720 ms palette ease), never per frame otherwise.
-                val glow = palette.secondaryGlow
-                val radius = maxDiameterPx / 2f * KineticViewSpec.HALO_RADIUS_FACTOR
+                // Halo: rebuilt only when the colours change (the 720 ms palette ease), never per frame otherwise.
+                val radius = maxDiameterPx * KineticViewSpec.HALO_SIZE_FACTOR / 2f
                 val halo =
                     Brush.radialGradient(
-                        colors = listOf(glow.copy(alpha = KineticViewSpec.HALO_ALPHA), glow.copy(alpha = 0.18f), Color.Transparent),
+                        colors =
+                            listOf(
+                                palette.accent.copy(alpha = KineticViewSpec.HALO_ACCENT_ALPHA),
+                                palette.secondaryGlow.copy(alpha = KineticViewSpec.HALO_GLOW_ALPHA),
+                                Color.Transparent,
+                            ),
                         center = Offset(centerXPx, centerYPx),
                         radius = radius,
                     )
@@ -204,52 +244,125 @@ internal fun KineticArtworkDisc(
                 }
             },
     ) {
-        DiscLayer(painter, centerXPx, centerYPx, maxDiameterPx, { diameter }, { angle.floatValue })
+        if (previous != null && outgoing != null) {
+            DiscLayer(
+                outgoing,
+                palette,
+                centerXPx,
+                centerYPx,
+                maxDiameterPx,
+                blurOn,
+                { diameter },
+                { angle.floatValue },
+                scale = { 1f - EaseIn.transform(kineticMorphOutPhase(morph.value)) },
+                alpha = { kineticMorphOutAlpha(morph.value) },
+            )
+        }
+        DiscLayer(
+            current,
+            palette,
+            centerXPx,
+            centerYPx,
+            maxDiameterPx,
+            blurOn,
+            { diameter },
+            { angle.floatValue },
+            scale = { if (morph.value >= 1f) 1f else FastOutSlowInEasing.transform(kineticMorphInProgress(morph.value)) },
+            alpha = { if (morph.value >= 1f) 1f else kineticMorphInAlpha(morph.value) },
+        )
     }
 }
 
 @Composable
+private fun rememberDiscPainter(
+    url: String?,
+    sizePx: Int,
+): Painter? {
+    if (url == null) return null
+    val context = LocalPlatformContext.current
+    val request =
+        remember(url, context, sizePx) {
+            ImageRequest
+                .Builder(context)
+                .data(url)
+                .size(sizePx, sizePx)
+                .precision(Precision.INEXACT)
+                .build()
+        }
+    return rememberAsyncImagePainter(model = request, filterQuality = FilterQuality.High)
+}
+
+@Composable
 private fun DiscLayer(
-    painter: Painter,
+    painter: Painter?,
+    palette: KineticPaletteState,
     centerXPx: Float,
     centerYPx: Float,
     maxDiameterPx: Float,
+    blurOn: Boolean,
     diameter: () -> Float,
     angle: () -> Float,
+    scale: () -> Float,
+    alpha: () -> Float,
 ) {
     val density = LocalDensity.current
     val radius = maxDiameterPx / 2f
+    val blur = remember(blurOn, density) { if (blurOn) BlurEffect(blurPx(density), blurPx(density), TileMode.Decal) else null }
     Box(
         Modifier
             .offset { IntOffset((centerXPx - radius).roundToInt(), (centerYPx - radius).roundToInt()) }
             .size(with(density) { maxDiameterPx.toDp() })
             .graphicsLayer {
-                // Offscreen (the disc's own size), so the soft mask (DstIn) cuts only the disc. Scale and rotation are layer
-                // properties: turning the disc never redraws its content.
+                // Offscreen (the disc's own size), so the soft mask (DstIn) cuts only the disc.
                 compositingStrategy = CompositingStrategy.Offscreen
-                val s = if (maxDiameterPx > 0f) diameter() / maxDiameterPx else 0f
+                val s = (if (maxDiameterPx > 0f) diameter() / maxDiameterPx else 0f) * scale()
                 scaleX = s
                 scaleY = s
-                rotationZ = angle()
+                this.alpha = alpha()
             }.drawWithCache {
-                // Soft edge: opaque to 62% of the radius, 46% at 86%, gone at the rim.
+                val center = Offset(size.width / 2f, size.height / 2f)
+                val tint =
+                    Brush.radialGradient(
+                        colors =
+                            listOf(
+                                palette.backdropTint.copy(alpha = KineticViewSpec.DISC_TINT_INNER),
+                                palette.backdropTint.copy(alpha = KineticViewSpec.DISC_TINT_MIDDLE),
+                                Color.Black.copy(alpha = KineticViewSpec.DISC_SHADE_OUTER),
+                            ),
+                        center = center,
+                        radius = size.minDimension / 2f,
+                    )
                 val mask =
                     Brush.radialGradient(
                         0f to Color.Black,
                         0.62f to Color.Black,
                         0.86f to Color.Black.copy(alpha = 0.46f),
                         1f to Color.Transparent,
-                        center = Offset(size.width / 2f, size.height / 2f),
+                        center = center,
                         radius = size.minDimension / 2f,
                     )
-                onDrawBehind {
-                    if (size.minDimension <= 0f) return@onDrawBehind
-                    drawRect(KineticBackdropBase)
-                    with(painter) { draw(size, alpha = DISC_ART_ALPHA) }
+                onDrawWithContent {
+                    if (size.minDimension <= 0f) return@onDrawWithContent
+                    drawContent()
+                    drawRect(tint)
                     drawRect(mask, blendMode = BlendMode.DstIn)
                 }
             },
-    )
+    ) {
+        if (painter != null) {
+            // The art turns and is blurred in its own layer; the blur is cached with the layer, the turn is a layer property.
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        rotationZ = angle()
+                        scaleX = KineticViewSpec.DISC_ART_SCALE
+                        scaleY = KineticViewSpec.DISC_ART_SCALE
+                        renderEffect = blur
+                    }.drawBehind { with(painter) { draw(size) } },
+            )
+        }
+    }
 }
 
-private const val DISC_ART_ALPHA = 0.85f
+private fun blurPx(density: androidx.compose.ui.unit.Density): Float = with(density) { KineticViewSpec.DISC_BLUR_DP.dp.toPx() }
