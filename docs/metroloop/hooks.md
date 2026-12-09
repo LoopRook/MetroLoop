@@ -1,6 +1,6 @@
 # MetroLoop hooks and upstream sync
 
-MetroLoop's player work lives in fork-owned files under `shared/src/*/kotlin/com/metrolist/shared/ui/obsidian/`, which never conflict. The rest is a small set of hooks inside upstream files, each marked with a `// MetroLoop:` comment.
+MetroLoop's player work lives in fork-owned files under `shared/src/*/kotlin/com/metrolist/shared/ui/metroloop/`, which never conflict. The rest is a small set of hooks inside upstream files, each marked with a `// MetroLoop:` comment.
 
 Line numbers below are from `main` at `bdabcf56`. They move when upstream lands; always re-run the grep after a merge.
 
@@ -85,13 +85,13 @@ Merge note: upstream's native repeat-one (`setRepeatOne`, `repeatLoopCount`) nee
 | 460 | Clears the mirrored window when the connection is torn down. |
 | 767 | Collects the service flow into the mirrored value. |
 
-### `androidApp/src/main/kotlin/com/metrolist/android/ui/MetrolistApp.kt` (Obsidian morph)
+### `androidApp/src/main/kotlin/com/metrolist/android/ui/MetrolistApp.kt` (MetroLoop morph)
 
 | Lines | Purpose |
 |---|---|
 | 369–371 | Imports for the sheet motion, the prism overlay and the style resolver. |
-| 1127 | Reads the resolved Obsidian style for the player sheet. |
-| 1935 | Adds `.obsidianPrismOverlay(...)` to the player sheet, starting at the mini player's centre and only while `0 < progress < 1`. |
+| 1127 | Reads the resolved MetroLoop style for the player sheet. |
+| 1935 | Adds `.metroLoopPrismOverlay(...)` to the player sheet, starting at the mini player's centre and only while `0 < progress < 1`. |
 
 ### `androidApp/src/main/kotlin/com/metrolist/android/ui/player/AndroidPlayerPlatform.kt` (T12, T14b)
 
@@ -102,7 +102,7 @@ Merge note: upstream's native repeat-one (`setRepeatOne`, `repeatLoopCount`) nee
 | 153 | Reads the song id when called, so the artwork flip signal stays fresh when the URL does not change. |
 | 227 | Immersive hides the status bar only; the navigation bar stays. |
 
-### `shared/src/commonMain/kotlin/com/metrolist/shared/settings/Settings.kt` (Obsidian style)
+### `shared/src/commonMain/kotlin/com/metrolist/shared/settings/Settings.kt` (MetroLoop style)
 
 | Lines | Purpose |
 |---|---|
@@ -110,31 +110,31 @@ Merge note: upstream's native repeat-one (`setRepeatOne`, `repeatLoopCount`) nee
 | 163, 1082 | Automix phase B: the `MetroLoopMatchTempoKey` import and `var metroLoopMatchTempo by preference(MetroLoopMatchTempoKey, false)`. |
 | 1054 | One block of nine `by preference(...)` properties: master switch, layout, song transition, progress bar, morph, squish, blur-in, Live Background, Immersive. Master defaults off, the rest `AUTO`. |
 
-### `shared/src/commonMain/kotlin/com/metrolist/shared/ui/components/BottomSheet.kt` (Obsidian morph, sheetOverlay)
+### `shared/src/commonMain/kotlin/com/metrolist/shared/ui/components/BottomSheet.kt` (MetroLoop morph, sheetOverlay)
 
 | Lines | Purpose |
 |---|---|
 | 76–77 | Imports for `SheetReleasePolicy` and `SheetSettle`. |
 | 212, 372 | `sheetOverlay: Modifier` parameter, drawn over the sheet surface only; no-op unless the morph passes one. |
 | 473, 655 | `releasePolicy` field on the sheet state, used instead of the stock rule when non-null. |
-| 766 | `obsidianReleaseSettle`: the Obsidian decision, but null (stock rule) when no policy is set or the sheet is in the dismiss zone. |
+| 766 | `metroLoopReleaseSettle`: the MetroLoop decision, but null (stock rule) when no policy is set or the sheet is in the dismiss zone. |
 | 793–794, 816, 818 | `rememberBottomSheetState` takes `spatialSpec` and `releasePolicy`; both default to null (stock Material behaviour) and are state keys. |
 
 ### `shared/src/commonMain/kotlin/com/metrolist/shared/ui/components/sliders/PlaybackProgressSlider.kt` (H9)
 
 | Lines | Purpose |
 |---|---|
-| 15, 58 | Imports for pressed interaction and `ObsidianLinearTrack`. |
-| 78–80 | Opt-in parameters: `obsidianSquiggly`, `obsidianLinear`, `mixWindow` (0..1 range, linear track only). |
-| 105 | Branch that draws the chosen Obsidian track while the M3 `Slider` keeps seek, drag and semantics. |
+| 15, 58 | Imports for pressed interaction and `MetroLoopLinearTrack`. |
+| 78–80 | Opt-in parameters: `metroLoopSquiggly`, `metroLoopLinear`, `mixWindow` (0..1 range, linear track only). |
+| 105 | Branch that draws the chosen MetroLoop track while the M3 `Slider` keeps seek, drag and semantics. |
 
-### `shared/src/commonMain/kotlin/com/metrolist/shared/ui/mobile/MobileApp.kt` (Obsidian morph, T12)
+### `shared/src/commonMain/kotlin/com/metrolist/shared/ui/mobile/MobileApp.kt` (MetroLoop morph, T12)
 
 | Lines | Purpose |
 |---|---|
 | 245–247 | Imports for the sheet motion, prism overlay and style resolver. |
 | 253 | Imports `LocalPlayerPlatformOrNull`. |
-| 2059 | Reads the resolved Obsidian style for the iOS player sheet. |
+| 2059 | Reads the resolved MetroLoop style for the iOS player sheet. |
 | 2122 | Provides the player platform (with its mix window) into the composition. |
 | 2142 | Adds the prism overlay; a no-op on iOS and desktop. |
 
@@ -162,22 +162,22 @@ Merge note: upstream's native repeat-one (`setRepeatOne`, `repeatLoopCount`) nee
 
 | Lines | Purpose |
 |---|---|
-| 40, 42, 50–51 | Imports: `NoPlannedMixWindow`, `ProgressBarStyle`, the style resolver and `obsidianMixWindowFractions`. |
-| 158 | Forwards the opt-in Obsidian bar to the slider; Metrolist styles and the stock path are unchanged. |
-| 208–210 | Passes `obsidianSquiggly`, `obsidianLinear` and `mixWindow` through. |
-| 267 | `rememberObsidianMixWindow`: turns the platform window into 0..1 fractions; a window of another song gives null. |
+| 40, 42, 50–51 | Imports: `NoPlannedMixWindow`, `ProgressBarStyle`, the style resolver and `metroLoopMixWindowFractions`. |
+| 158 | Forwards the opt-in MetroLoop bar to the slider; Metrolist styles and the stock path are unchanged. |
+| 208–210 | Passes `metroLoopSquiggly`, `metroLoopLinear` and `mixWindow` through. |
+| 267 | `rememberMetroLoopMixWindow`: turns the platform window into 0..1 fractions; a window of another song gives null. |
 
 ### `shared/src/commonMain/kotlin/com/metrolist/shared/ui/player/PlayerScreen.kt` (T17: H3–H8, T13, T14a, T14b)
 
-T17 moved all of MetroLoop's player code out of this file into `ui/obsidian/player/` (`MetroLoopPlayer.kt`, `MetroLoopScene.kt`). Against the merge-base with upstream (`4c740121`) the diff went from +472/−69 to +229/−48, and every untagged line outside `ArtworkSwipeBox` is upstream's again. What is left is one import block, the swipe-box edits, and one call per place where the code used to be inline.
+T17 moved all of MetroLoop's player code out of this file into `ui/metroloop/player/` (`MetroLoopPlayer.kt`, `MetroLoopScene.kt`). Against the merge-base with upstream (`4c740121`) the diff went from +472/−69 to +229/−48, and every untagged line outside `ArtworkSwipeBox` is upstream's again. What is left is one import block, the swipe-box edits, and one call per place where the code used to be inline.
 
 The calls come in three stages, each at the spot where the old inline code sat, so composition order and state lifetimes are unchanged:
 
 | Stage | Call | Purpose |
 |---|---|---|
-| 1 | `mlStyle = rememberMetroLoopStyle(...)` (near the `shouldHideSystemBars` rule) | Resolved Obsidian style, phone check, Immersive capability. |
+| 1 | `mlStyle = rememberMetroLoopStyle(...)` (near the `shouldHideSystemBars` rule) | Resolved MetroLoop style, phone check, Immersive capability. |
 | 2 | `ml = rememberMetroLoopPlayer(...)` (right after `usesCanvasThumbnail`) | Immersive state, moving-cover predicate, Live Background decision. |
-| 3 | `mlScene = ml.scene(...)` (after `staticFullscreenArtwork`) | Obsidian layout plan, tracker, song-change transition inputs. |
+| 3 | `mlScene = ml.scene(...)` (after `staticFullscreenArtwork`) | MetroLoop layout plan, tracker, song-change transition inputs. |
 
 Hook calls in the body (find them with `git grep -nE "mlScene|mlStyle|ml\." -- shared/src/commonMain/kotlin/com/metrolist/shared/ui/player/PlayerScreen.kt`):
 
@@ -186,31 +186,31 @@ Hook calls in the body (find them with `git grep -nE "mlScene|mlStyle|ml\." -- s
 | `mlStyle.immersiveCapable` in `shouldHideSystemBars`, `usesFullscreenThumbnail`, `prefersTallCover` | Immersive sets Metrolist's `immersivePlayer` rule and FULLSCREEN style aside. One edited token per line. |
 | `ml.backgroundStyle(...)` | The `playerBackground` stand-in (BLURRED_ARTWORK) while the mesh or Immersive shows. |
 | `hideStatusBars = mlStyle.hidesStatusBarOnly(...)` | Immersive hides the status bar alone. |
-| `mlStyle.artworkShape ?: ...` | Obsidian artwork corner radius. |
+| `mlStyle.artworkShape ?: ...` | MetroLoop artwork corner radius. |
 | `ml.liveBackgroundVisible` + `mlScene.background(...)` | Live Background draws instead of the background style chain. |
 | `mlScene.immersiveArtwork(...)` | The expanded Immersive artwork layer, above the background and behind the controls. |
 | `artworkTransition = mlScene.fullBleedSource(...)` | Classic / Sketch Wave on the FULLSCREEN cover. |
 | `mlScene.deckInsets(...)` | Immersive keeps the room of the hidden status bar. |
-| `MetroLoopTopBar(...)` and `&& !mlScene.portrait` | Obsidian top bar; Metrolist's is hidden in the Obsidian layout. |
+| `MetroLoopTopBar(...)` and `&& !mlScene.portrait` | MetroLoop top bar; Metrolist's is hidden in the MetroLoop layout. |
 | `mlScene.swipe(...)` plus `slideEnabled`, `onSwipeNavigate`, `fill` | Classic / Sketch Wave replace the pane slide. See the note below. |
 | `.then(mlScene.cardModifier)`, `mlScene.artworkCard(...)`, `mlScene.cardPlaysCover` | Compact artwork card: bottom fade, song-change transition, hidden with Immersive. |
 | `metroLoopTitleTransition(mlScene)` | H5 title slide and fade. |
-| `ml.immersiveCapable` in the title `modifier`, `mlScene.titleBlurIn`, `titleStyle`, `titleWeight` | Title measurement for Immersive, blur-in, Obsidian text styles. |
-| `like = mlScene.like(isLiked, toggleDisplayedLike)` inside the `titleActions` call (T21) | The title-row heart while the top bar is not on screen (Immersive, or open lyrics). One tagged line; the call and the host rule (`obsidianLikeHost`) live in `MetroLoopScene.kt`. |
-| `mlScene.titleActions(...)`, `mlScene.codecBadge(...)`, `mlScene.controls(...)`, `mlScene.actionRow(...)`, `mlScene.menuActions(...)` | Obsidian title-row menu, codec label, transport controls, action row and menu actions. |
+| `ml.immersiveCapable` in the title `modifier`, `mlScene.titleBlurIn`, `titleStyle`, `titleWeight` | Title measurement for Immersive, blur-in, MetroLoop text styles. |
+| `like = mlScene.like(isLiked, toggleDisplayedLike)` inside the `titleActions` call (T21) | The title-row heart while the top bar is not on screen (Immersive, or open lyrics). One tagged line; the call and the host rule (`metroLoopLikeHost`) live in `MetroLoopScene.kt`. |
+| `mlScene.titleActions(...)`, `mlScene.codecBadge(...)`, `mlScene.controls(...)`, `mlScene.actionRow(...)`, `mlScene.menuActions(...)` | MetroLoop title-row menu, codec label, transport controls, action row and menu actions. |
 
 `ArtworkSwipeBox` (top of the file) keeps about 14 tagged edits inside the gesture code: `slideEnabled` and `onSwipeNavigate` parameters, and the places that skip the pane slide. They cannot move without copying Metrolist's gesture code, so they stay.
 
 Merge notes:
 
 - `MetroLoopScene.swipe(...)` mirrors the condition of Metrolist's compact artwork card (`!usesFullscreenThumbnail && !usesCanvasThumbnail && !artworkBesideTitle && …`) through `artworkTransitionSlotAvailable`. The card's `else if` is upstream's own text, so a change to it upstream merges silently. When that condition changes, change `artworkTransitionSlotAvailable` to match.
-- If upstream changes the arguments of a call that a hook wraps (`CrossfadeArtwork` on the card, the `ObsidianMeshBackground` inputs, `ObsidianPlayerControls`), the fix is in the hook file, not in PlayerScreen.
+- If upstream changes the arguments of a call that a hook wraps (`CrossfadeArtwork` on the card, the `MetroLoopMeshBackground` inputs, `MetroLoopPlayerControls`), the fix is in the hook file, not in PlayerScreen.
 
-### `shared/src/commonMain/kotlin/com/metrolist/shared/ui/settings/AppearanceSettingsRegistration.kt` (Obsidian style)
+### `shared/src/commonMain/kotlin/com/metrolist/shared/ui/settings/AppearanceSettingsRegistration.kt` (MetroLoop style)
 
 | Lines | Purpose |
 |---|---|
-| 363 | Calls `obsidianStyleGroup(settings)` in the Appearance page, non-desktop block. |
+| 363 | Calls `metroLoopStyleGroup(settings)` in the Appearance page, non-desktop block. |
 
 ### `shared/src/commonMain/kotlin/com/metrolist/shared/ui/settings/PlaybackSettingsRegistration.kt` (Between songs)
 
@@ -221,9 +221,9 @@ Merge notes:
 | 273–275 | Crossfade length: disabled under Automix, with the note "Automix picks the length of each transition." (Automix's planner never reads `crossfadeDuration`). |
 | 285 | Gapless (same album): enabled for crossfade or Automix. |
 
-Phase B: `metroLoopBetweenSongsRow` (in `ObsidianSettingsRegistration.kt`) adds a "Match tempo" switch (`metroloopMatchTempo`) right under the choice, only on Android and only while Automix is the selected choice (`metroLoopShowsMatchTempo`). It is off by default and sits in the Between songs group, so `PlaybackSettingsRegistration.kt` needs no change.
+Phase B: `metroLoopBetweenSongsRow` (in `MetroLoopSettingsRegistration.kt`) adds a "Match tempo" switch (`metroloopMatchTempo`) right under the choice, only on Android and only while Automix is the selected choice (`metroLoopShowsMatchTempo`). It is off by default and sits in the Between songs group, so `PlaybackSettingsRegistration.kt` needs no change.
 
-Merge notes: the function and the choice are in `ObsidianSettingsRegistration.kt`; the row keeps the id `crossfadeEnabled`. If upstream changes the switch's text or behaviour, copy the change into the non-Android branch of `metroLoopBetweenSongsRow`. The Between songs choice used to sit in Appearance > MetroLoop style; that group, its order entry and its string are gone.
+Merge notes: the function and the choice are in `MetroLoopSettingsRegistration.kt`; the row keeps the id `crossfadeEnabled`. If upstream changes the switch's text or behaviour, copy the change into the non-Android branch of `metroLoopBetweenSongsRow`. The Between songs choice used to sit in Appearance > MetroLoop style; that group, its order entry and its string are gone.
 
 ### `shared/src/commonMain/kotlin/com/metrolist/shared/viewmodels/PlayerViewModel.kt` (song-change transition)
 
@@ -238,8 +238,14 @@ These carry no `// MetroLoop:` tag, so grep alone will miss them. Verify them wi
 
 | File | Lines | Change |
 |---|---|---|
-| `androidApp/build.gradle.kts` | 264 | `applicationId = "com.metroloop.music"`. |
-| `androidApp/build.gradle.kts` | 305, 328 | `appLabel` placeholders: "MetroLoop" and "MetroLoop Debug". |
+| `androidApp/build.gradle.kts` | 27, 196–214 | T19: `import java.util.Properties`; the `branding` block that reads `metroloop.properties` (`brand(key)`) and the `check` that the shared `app_name` equals `displayName`. |
+| `androidApp/build.gradle.kts` | 283 | `applicationId = brand("appId")` (the value is `com.metroloop.music`, from `metroloop.properties`). |
+| `androidApp/build.gradle.kts` | 294–295 | `RELEASE_APK_NAME` BuildConfig field (the updater's asset name) and the `appIcon` manifest placeholder. Tagged. |
+| `androidApp/build.gradle.kts` | 326, 349 | `appLabel` placeholders: `displayName` and `displayName + " Debug"`. |
+| `androidApp/build.gradle.kts` | 286 | `versionCode = 156`. Left as it was before the rebrand; it only ever goes up (see ci.md, Versioning). |
+| `gradle.properties` | `appVersion` | `0.1.0`, MetroLoop's own version. On an upstream conflict keep ours. |
+| `androidApp/src/main/AndroidManifest.xml` | 87 | The application's `android:icon` is `${appIcon}` (from `metroloop.properties`). |
+| `androidApp/src/main/kotlin/com/metrolist/android/update/AppUpdateManager.kt` | 1060 | `BuildConfig.RELEASE_APK_NAME` first in `PREFERRED_APK_NAMES` (tagged). |
 | `shared/src/commonMain/composeResources/values/strings.xml` | 11 | `app_name` = MetroLoop. |
 | `androidApp/src/main/kotlin/com/metrolist/android/update/AppUpdateManager.kt` | 133–134 | Release and nightly URLs point at `LoopRook/MetroLoop`. |
 | `desktopApp/src/jvmMain/kotlin/com/metrolist/desktop/update/DesktopUpdateManager.kt` | 42 | `API_BASE` points at `LoopRook/MetroLoop`. |
@@ -247,7 +253,7 @@ These carry no `// MetroLoop:` tag, so grep alone will miss them. Verify them wi
 | `shared/src/commonMain/kotlin/com/metrolist/shared/ui/mobile/MobilePlayerPlatform.kt` | 111 | Adds the no-op `hideStatusBars` parameter (T14b). |
 | `shared/src/commonMain/kotlin/com/metrolist/shared/ui/player/FullscreenArtworkBleed.kt` | 155–156, 212–213, 330–345 | `sharpLayer` and `measureContrast` parameters, so the Sketch Wave effect moves the sharp cover only (T14a). |
 
-Fork-only files (no tags needed, take ours on conflict): everything under `shared/src/*/kotlin/com/metrolist/shared/ui/obsidian/`, `settings/ObsidianSettingEnums.kt`, `constants/MetroLoopPreferenceKeys.kt`, `ui/settings/ObsidianSettingsRegistration.kt`, `playback/automix/PlannedMixWindow.kt`, and `composeResources/values/metroloop_strings.xml`.
+Fork-only files (no tags needed, take ours on conflict): everything under `shared/src/*/kotlin/com/metrolist/shared/ui/metroloop/`, `settings/MetroLoopSettingEnums.kt`, `constants/MetroLoopPreferenceKeys.kt`, `ui/settings/MetroLoopSettingsRegistration.kt`, `playback/automix/PlannedMixWindow.kt`, and `composeResources/values/metroloop_strings.xml`, and `metroloop.properties` (the branding config).
 
 ## Merging upstream Metrolist
 
@@ -266,9 +272,18 @@ On conflicts:
 Then run the gate:
 
 ```powershell
-powershell -NoProfile -File C:\dev\scripts\gradle-locked.ps1 -WorkDir <dir> -LogName <name> -GradleArgs ":shared:desktopTest --rerun --tests com.metrolist.shared.ui.obsidian.* :shared:ktlintCheck :androidApp:ktlintCheck :androidApp:assembleDebug :desktopApp:compileKotlinJvm"
+powershell -NoProfile -File C:\dev\scripts\gradle-locked.ps1 -WorkDir <dir> -LogName <name> -GradleArgs ":shared:desktopTest --rerun --tests com.metrolist.shared.ui.metroloop.* :shared:ktlintCheck :androidApp:ktlintCheck :androidApp:assembleDebug :desktopApp:compileKotlinJvm"
 ```
 
 `<dir>` is the worktree and `<name>` the log name for that run.
 
 Known Windows-only failures, unrelated to MetroLoop code: `CredentialPersistenceTest`, `LegacyDownloadImportTest` and `LegacyPlaylistCoverRecoveryTest`. Check they are the only failures before treating the gate as passed.
+
+## Names versus stored data (T19)
+
+The `Obsidian*` identifiers were renamed to `MetroLoop*` or plain names (`ResolvedStyle`, `PlayerTopBar`, `SQUIGGLY`, `LINEAR_GLOW`). Stored data did not move:
+
+- The style options are stored as **enum ordinals** (`putInt`) under fixed key strings (`metroloop_player_layout` and the rest in `MetroLoopPreferenceKeys.kt`). Backups carry the key, the type and the ordinal as text, never a name. So renaming a constant changes nothing on disk, and the enums must keep their order: `MetroLoopPlayerLayout` AUTO, METROLIST, METROLOOP; `ProgressBarStyle` AUTO, METROLIST, SQUIGGLY, LINEAR_GLOW; `MetroLoopToggle` AUTO, ON, OFF.
+- The old master switch key keeps its string, `metroloop_obsidian_master`, because installs and backups made before T19 carry it. Only the Kotlin names changed (`MetroLoopLegacyMasterKey`, `metroLoopLegacyMaster`).
+- `MetroLoopStoredValuesTest` pins the stored values of the owner's phone (layout 2, transition 3, progress 3, toggles 1) and the order above.
+- Provenance comments ("Effect design after Obsidian Music v3.5.1 by Varun…") and `NOTICE.md` still name Obsidian on purpose.

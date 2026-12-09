@@ -45,7 +45,7 @@ finds nothing and stays quiet. Stable releases are the only update path.
 4. If the merge is clean, push the branch and run the gate on Linux:
 
    ```
-   :shared:desktopTest --tests com.metrolist.shared.ui.obsidian.* --tests com.metrolist.shared.playback.automix.*
+   :shared:desktopTest --tests com.metrolist.shared.ui.metroloop.* --tests com.metrolist.shared.playback.automix.*
    :shared:ktlintCheck :androidApp:ktlintCheck :androidApp:assembleDebug :desktopApp:compileKotlinJvm
    ```
 
@@ -79,9 +79,12 @@ It then decodes the keystore, builds `:androidApp:assembleRelease` with the same
 variables `androidApp/build.gradle.kts` reads (`KEYSTORE_PATH`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`,
 `KEY_PASSWORD`), verifies the APK with `apksigner`, and publishes a GitHub release containing:
 
-- `Metrolist.apk` — the name the in-app updater prefers first (`PREFERRED_APK_NAMES` in
-  `AppUpdateManager.kt`); names containing `debug`, `unsigned`, `unaligned`, `test` or
-  `benchmark` are rejected by the updater.
+- `MetroLoop.apk` — the asset name is `releaseApkName` in [`metroloop.properties`](../../metroloop.properties).
+  The in-app updater prefers that same value first (`BuildConfig.RELEASE_APK_NAME` heads
+  `PREFERRED_APK_NAMES` in `AppUpdateManager.kt`) and still accepts `Metrolist.apk`; names containing
+  `debug`, `unsigned`, `unaligned`, `test` or `benchmark` are rejected by the updater. Upstream's
+  `scripts/collect_android_apks.py` always writes `Metrolist.apk`; the workflow renames it afterwards so
+  that script stays upstream's.
 - `SHA256SUMS`.
 
 The workflow creates a draft release, uploads, then publishes, so the updater never sees a release
@@ -134,20 +137,53 @@ push or publish.
 ## Cutting a release
 
 1. Bump `appVersion` in `gradle.properties` and `versionCode` in `androidApp/build.gradle.kts`
-   on `main`. Upstream uses the same pair for its releases.
+   on `main` (see [Versioning](#versioning); `versionCode` only ever goes up).
 2. Make sure the weekly sync PR is merged or intentionally skipped.
 3. Push the tag (a human action; this repository does not tag automatically):
 
    ```powershell
-   git tag v14.2.0
-   git push origin v14.2.0
+   git tag v0.1.0
+   git push origin v0.1.0
    ```
 
 4. Watch **Actions → MetroLoop release**. It fails early if a secret is missing, the tag does
    not match `appVersion`, or the keystore cannot be opened with the given password and alias.
-5. Check the published release: it must contain `Metrolist.apk`. Release notes are generated from
-   commits since the previous tag.
+5. Check the published release: it must contain `MetroLoop.apk`. Release notes are generated from
+   commits since the previous tag; add the Metrolist base version (see below).
 
 Tags that do not match the declared `appVersion` are the usual cause of a red run. Fix the tag or
 the version and push again; do not move a tag that already published assets without checking the
 updater's version comparison.
+
+## Versioning
+
+MetroLoop has its own semantic version and does not follow Metrolist's numbers.
+
+- `appVersion` in `gradle.properties` is MetroLoop's version: `0.1.0` now, and the first tag is `v0.1.0`.
+  It stays `0.x` while the fork is settling and becomes `1.0.0` when the owner calls it solid. The tag
+  must equal `appVersion` (the release workflow checks this).
+- `versionCode` in `androidApp/build.gradle.kts` is what Android compares for upgrades. It is `156`, the
+  value from before the rebrand. **It never goes down**, even though `appVersion` is now lower than the
+  `14.1.0` it replaced: Android refuses to install a build with a lower `versionCode` over an existing
+  install. Raise it by one for every build that ships; do not reset it when the semantic version changes.
+- Every release's notes name the Metrolist base version the build was merged with, for example
+  "Based on Metrolist 14.1.0". The base is the version in upstream's `gradle.properties` at the
+  merge that went into the release (`git show upstream/main:gradle.properties`).
+- The weekly upstream sync merges Metrolist's `appVersion` and `versionCode` lines too. When it conflicts
+  there, keep MetroLoop's `appVersion`, and keep the **higher** `versionCode`.
+- Nothing tags or publishes automatically. Tagging is a human step.
+
+## Branding
+
+[`metroloop.properties`](../../metroloop.properties) in the repository root is the one place for:
+
+| Key | Value now | Used by |
+|---|---|---|
+| `appId` | `com.metroloop.music` | `applicationId` in `androidApp/build.gradle.kts` (debug adds `.debug`) |
+| `displayName` | `MetroLoop` | launcher label (debug adds ` Debug`) |
+| `iconResource` | `mipmap/ic_launcher` | the manifest's application icon, through the `appIcon` placeholder |
+| `releaseApkName` | `MetroLoop.apk` | the release workflow's asset and `BuildConfig.RELEASE_APK_NAME` for the updater |
+
+The shared `app_name` string (`values/strings.xml`, a Compose resource also shown on desktop) cannot read
+the file, so `androidApp/build.gradle.kts` fails the build when it differs from `displayName`. Change both
+together. Desktop packaging names (`desktopApp`) are not part of this config; the desktop app is not released.
