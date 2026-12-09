@@ -38,7 +38,7 @@ import com.metrolist.shared.generated.resources.playback_position_time
 import com.metrolist.shared.playback.PendingSeekPosition
 import com.metrolist.shared.playback.automix.NoPlannedMixWindow // MetroLoop: H10
 import com.metrolist.shared.playback.interpolatePlaybackPosition
-import com.metrolist.shared.settings.ProgressBarStyle // MetroLoop: H10 Obsidian progress style
+import com.metrolist.shared.settings.ProgressBarStyle // MetroLoop: H10 MetroLoop progress style
 import com.metrolist.shared.ui.components.LiveBadge
 import com.metrolist.shared.ui.components.sliders.PlaybackProgressSlider
 import com.metrolist.shared.ui.components.sliders.collectPlaybackDisplayState
@@ -47,8 +47,8 @@ import com.metrolist.shared.ui.components.sliders.progressStepDelayMs
 import com.metrolist.shared.ui.components.sliders.rememberPendingSeekPosition
 import com.metrolist.shared.ui.haptics.HapticEvent
 import com.metrolist.shared.ui.haptics.rememberMetrolistHaptics
-import com.metrolist.shared.ui.obsidian.rememberObsidianStyle // MetroLoop: H10
-import com.metrolist.shared.ui.obsidian.slider.obsidianMixWindowFractions // MetroLoop: H10
+import com.metrolist.shared.ui.metroloop.rememberResolvedStyle // MetroLoop: H10
+import com.metrolist.shared.ui.metroloop.slider.metroLoopMixWindowFractions // MetroLoop: H10
 import com.metrolist.shared.utils.Logger
 import com.metrolist.shared.utils.formatDuration
 import com.metrolist.shared.viewmodels.PlayerViewModel
@@ -169,12 +169,12 @@ internal fun PlayerProgressSlider(
         }
 
     key(songId, isLive) {
-        // MetroLoop: H10 forward the opt-in Obsidian bar; Metrolist styles and the stock path stay unchanged.
+        // MetroLoop: H10 forward the opt-in MetroLoop bar; Metrolist styles and the stock path stay unchanged.
         // SQUIGGLY draws the squiggly bar, LINEAR the glowing bar, both with the mix marker (T20), anything else stays Metrolist's.
-        val obsidianProgress = rememberObsidianStyle().progress
-        val obsidianSquiggly = obsidianProgress == ProgressBarStyle.OBSIDIAN_SQUIGGLY
-        val obsidianLinear = obsidianProgress == ProgressBarStyle.OBSIDIAN_LINEAR
-        val mixWindow = if (obsidianLinear || obsidianSquiggly) rememberObsidianMixWindow(songId, duration) else null
+        val metroLoopProgress = rememberResolvedStyle().progress
+        val metroLoopSquiggly = metroLoopProgress == ProgressBarStyle.SQUIGGLY
+        val metroLoopLinear = metroLoopProgress == ProgressBarStyle.LINEAR_GLOW
+        val mixWindow = if (metroLoopLinear || metroLoopSquiggly) rememberMetroLoopMixWindow(songId, duration) else null
         PlaybackProgressSlider(
             modifier =
                 Modifier
@@ -219,8 +219,8 @@ internal fun PlayerProgressSlider(
             isPlaying = isPlaying && !isPlaybackLoading,
             bufferedFraction = if (isLive) 1f else bufferedProgress,
             animate = active,
-            obsidianSquiggly = obsidianSquiggly, // MetroLoop: H10
-            obsidianLinear = obsidianLinear, // MetroLoop: H10
+            metroLoopSquiggly = metroLoopSquiggly, // MetroLoop: H10
+            metroLoopLinear = metroLoopLinear, // MetroLoop: H10
             mixWindow = mixWindow, // MetroLoop: H10
             colors =
                 if (isLive) {
@@ -280,12 +280,12 @@ internal fun PlayerProgressSlider(
 
 // MetroLoop: H10 the planned mix window as 0..1 fractions of the current song; stale windows of another song give null.
 @Composable
-private fun rememberObsidianMixWindow(
+private fun rememberMetroLoopMixWindow(
     songId: String?,
     duration: Long,
 ): ClosedFloatingPointRange<Float>? {
     // No platform in this composition means no marker, not a crash.
     val source = LocalPlayerPlatformOrNull.current?.plannedMixWindow ?: NoPlannedMixWindow
     val window by source.collectWhilePlayerActive()
-    return remember(window, songId, duration) { obsidianMixWindowFractions(window, songId, duration) }
+    return remember(window, songId, duration) { metroLoopMixWindowFractions(window, songId, duration) }
 }

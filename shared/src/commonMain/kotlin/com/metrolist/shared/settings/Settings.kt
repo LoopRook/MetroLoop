@@ -158,16 +158,16 @@ import com.metrolist.shared.constants.LyricsShowOriginalLyricsKey
 import com.metrolist.shared.constants.LyricsYoutubeCaptionsEnabledKey
 import com.metrolist.shared.constants.MatugenThemeKey
 import com.metrolist.shared.constants.MetroLoopAutomixKey // MetroLoop: Automix key
-import com.metrolist.shared.constants.MetroLoopImmersiveArtworkKey // MetroLoop: Obsidian style key
-import com.metrolist.shared.constants.MetroLoopLiveBackgroundKey // MetroLoop: Obsidian style key
+import com.metrolist.shared.constants.MetroLoopImmersiveArtworkKey // MetroLoop: style key
+import com.metrolist.shared.constants.MetroLoopLegacyMasterKey // MetroLoop: style key
+import com.metrolist.shared.constants.MetroLoopLiveBackgroundKey // MetroLoop: style key
 import com.metrolist.shared.constants.MetroLoopMatchTempoKey // MetroLoop: Automix phase B key
-import com.metrolist.shared.constants.MetroLoopObsidianMasterKey // MetroLoop: Obsidian style key
-import com.metrolist.shared.constants.MetroLoopPlayerLayoutKey // MetroLoop: Obsidian style key
-import com.metrolist.shared.constants.MetroLoopPlayerMorphKey // MetroLoop: Obsidian style key
-import com.metrolist.shared.constants.MetroLoopPressSquishKey // MetroLoop: Obsidian style key
-import com.metrolist.shared.constants.MetroLoopProgressBarKey // MetroLoop: Obsidian style key
-import com.metrolist.shared.constants.MetroLoopSongTransitionKey // MetroLoop: Obsidian style key
-import com.metrolist.shared.constants.MetroLoopTextBlurInKey // MetroLoop: Obsidian style key
+import com.metrolist.shared.constants.MetroLoopPlayerLayoutKey // MetroLoop: style key
+import com.metrolist.shared.constants.MetroLoopPlayerMorphKey // MetroLoop: style key
+import com.metrolist.shared.constants.MetroLoopPressSquishKey // MetroLoop: style key
+import com.metrolist.shared.constants.MetroLoopProgressBarKey // MetroLoop: style key
+import com.metrolist.shared.constants.MetroLoopSongTransitionKey // MetroLoop: style key
+import com.metrolist.shared.constants.MetroLoopTextBlurInKey // MetroLoop: style key
 import com.metrolist.shared.constants.MinimumSongDurationSecondsKey
 import com.metrolist.shared.constants.MonochromePlayerControlsKey
 import com.metrolist.shared.constants.MultilineSongTitlesKey
@@ -316,7 +316,7 @@ class Settings(
 
     // MetroLoop: Auto followed the master switch; write what it resolved to, so owners with the master on see no change.
     private fun migrateMetroLoopStyle() {
-        val master = runCatching { settings.getBoolean(MetroLoopObsidianMasterKey, false) }.getOrDefault(false)
+        val master = runCatching { settings.getBoolean(MetroLoopLegacyMasterKey, false) }.getOrDefault(false)
         val stored = METROLOOP_STYLE_KEYS.associateWith { key -> runCatching { settings.getIntOrNull(key) }.getOrNull() }
         migratedMetroLoopStyleValues(master, stored).forEach { (key, ordinal) -> settings.putInt(key, ordinal) }
     }
@@ -1065,15 +1065,15 @@ class Settings(
 
     // MetroLoop: style options, always explicit (the defaults are the Metrolist preset). The master key is kept only so old
     // data can be migrated and old backups validate; nothing else reads it. Auto values are converted in migrateMetroLoopStyle().
-    var metroLoopObsidianMaster by preference(MetroLoopObsidianMasterKey, false)
-    var metroLoopPlayerLayout by preference(MetroLoopPlayerLayoutKey, ObsidianPlayerLayout.METROLIST)
+    var metroLoopLegacyMaster by preference(MetroLoopLegacyMasterKey, false)
+    var metroLoopPlayerLayout by preference(MetroLoopPlayerLayoutKey, MetroLoopPlayerLayout.METROLIST)
     var metroLoopSongTransition by preference(MetroLoopSongTransitionKey, SongTransitionStyle.METROLIST)
     var metroLoopProgressBar by preference(MetroLoopProgressBarKey, ProgressBarStyle.METROLIST)
-    var metroLoopPlayerMorph by preference(MetroLoopPlayerMorphKey, ObsidianToggle.OFF)
-    var metroLoopPressSquish by preference(MetroLoopPressSquishKey, ObsidianToggle.OFF)
-    var metroLoopTextBlurIn by preference(MetroLoopTextBlurInKey, ObsidianToggle.OFF)
-    var metroLoopLiveBackground by preference(MetroLoopLiveBackgroundKey, ObsidianToggle.OFF)
-    var metroLoopImmersiveArtwork by preference(MetroLoopImmersiveArtworkKey, ObsidianToggle.OFF)
+    var metroLoopPlayerMorph by preference(MetroLoopPlayerMorphKey, MetroLoopToggle.OFF)
+    var metroLoopPressSquish by preference(MetroLoopPressSquishKey, MetroLoopToggle.OFF)
+    var metroLoopTextBlurIn by preference(MetroLoopTextBlurInKey, MetroLoopToggle.OFF)
+    var metroLoopLiveBackground by preference(MetroLoopLiveBackgroundKey, MetroLoopToggle.OFF)
+    var metroLoopImmersiveArtwork by preference(MetroLoopImmersiveArtworkKey, MetroLoopToggle.OFF)
 
     // MetroLoop: Automix (track analysis for smart transitions), off by default
     var metroLoopAutomix by preference(MetroLoopAutomixKey, false)
@@ -1312,10 +1312,10 @@ class Settings(
         entries: MutableMap<String, PortableSetting>,
         fullRestore: Boolean,
     ) {
-        val importedMaster = entries[MetroLoopObsidianMasterKey]?.value?.toBooleanStrictOrNull()
+        val importedMaster = entries[MetroLoopLegacyMasterKey]?.value?.toBooleanStrictOrNull()
         val stored = METROLOOP_STYLE_KEYS.associateWith { entries[it]?.value?.toIntOrNull() }
         if (importedMaster == null && stored.values.none { it == LEGACY_AUTO_ORDINAL }) return
-        val master = importedMaster ?: runCatching { settings.getBoolean(MetroLoopObsidianMasterKey, false) }.getOrDefault(false)
+        val master = importedMaster ?: runCatching { settings.getBoolean(MetroLoopLegacyMasterKey, false) }.getOrDefault(false)
         migratedMetroLoopStyleValues(master, stored, missingIsAuto = fullRestore).forEach { (key, ordinal) ->
             entries[key] = PortableSetting(key, SettingType.INT, ordinal.toString())
         }

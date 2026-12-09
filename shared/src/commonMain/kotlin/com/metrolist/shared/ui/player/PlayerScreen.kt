@@ -253,13 +253,13 @@ import com.metrolist.shared.ui.components.sheetBackContent
 import com.metrolist.shared.ui.haptics.HapticEvent
 import com.metrolist.shared.ui.haptics.rememberMetrolistHaptics
 import com.metrolist.shared.ui.icons.MetrolistIcons
+import com.metrolist.shared.ui.metroloop.player.MetroLoopTopBar // MetroLoop: T17 hooks
+import com.metrolist.shared.ui.metroloop.player.metroLoopTitleTransition // MetroLoop: T17 hooks
+import com.metrolist.shared.ui.metroloop.player.rememberMetroLoopPlayer // MetroLoop: T17 hooks
+import com.metrolist.shared.ui.metroloop.player.rememberMetroLoopStyle // MetroLoop: T17 hooks
+import com.metrolist.shared.ui.metroloop.player.scene // MetroLoop: T17 hooks
 import com.metrolist.shared.ui.navigation.NavigationBackHandler
 import com.metrolist.shared.ui.navigation.blockInput
-import com.metrolist.shared.ui.obsidian.player.MetroLoopTopBar // MetroLoop: T17 hooks
-import com.metrolist.shared.ui.obsidian.player.metroLoopTitleTransition // MetroLoop: T17 hooks
-import com.metrolist.shared.ui.obsidian.player.rememberMetroLoopPlayer // MetroLoop: T17 hooks
-import com.metrolist.shared.ui.obsidian.player.rememberMetroLoopStyle // MetroLoop: T17 hooks
-import com.metrolist.shared.ui.obsidian.player.scene // MetroLoop: T17 hooks
 import com.metrolist.shared.ui.theme.ComponentShapes
 import com.metrolist.shared.ui.theme.LocalPlayerDarkThemeColorScheme
 import com.metrolist.shared.ui.utils.supportsNativeBlur
@@ -1010,7 +1010,7 @@ fun PlayerScreen(
             isTv = isTv,
             touchExplorationEnabled = platform.isTouchExplorationEnabled(),
         ) && !isListenTogetherGuest
-    // MetroLoop: T17 the resolved Obsidian style, the phone check and Immersive's capability (portrait phone, option on).
+    // MetroLoop: T17 the resolved MetroLoop style, the phone check and Immersive's capability (portrait phone, option on).
     val mlStyle = rememberMetroLoopStyle(isTv, windowSize, isLandscape)
     val shouldHideSystemBars =
         !isInPipMode &&
@@ -1465,7 +1465,7 @@ fun PlayerScreen(
             val staticFullscreenArtwork =
                 usesFullscreenThumbnail && currentSong?.displayThumbnail != null && !uiState.isLyricsVisible &&
                     !showVideoSurface && !(renderAnimatedCover && isArtworkCover) && !usesCanvasThumbnail
-            // MetroLoop: T17 the Obsidian layout plan and the song-change transition inputs for this layout.
+            // MetroLoop: T17 the MetroLoop layout plan and the song-change transition inputs for this layout.
             val mlScene =
                 ml.scene(
                     useLandscapeLayout = useLandscapeLayout,
@@ -1950,7 +1950,7 @@ fun PlayerScreen(
                                             modifier = Modifier.fillMaxSize(),
                                             horizontalAlignment = Alignment.CenterHorizontally,
                                         ) {
-                                            // MetroLoop: H8 Obsidian top bar; cast and the audio/video switch move into the player menu.
+                                            // MetroLoop: H8 MetroLoop top bar; cast and the audio/video switch move into the player menu.
                                             MetroLoopTopBar(
                                                 scene = mlScene,
                                                 visible = !canvasMinimalUi,
@@ -2664,7 +2664,7 @@ fun PlayerScreen(
                                                 targetState = currentSong,
                                                 contentKey = { it?.id },
                                                 transitionSpec = {
-                                                    // MetroLoop: H5 Obsidian title slide and fade in the Obsidian layout.
+                                                    // MetroLoop: H5 MetroLoop title slide and fade in the MetroLoop layout.
                                                     metroLoopTitleTransition(mlScene)?.let { return@AnimatedContent it }
                                                     (fadeIn(titleEffectsSpec) togetherWith fadeOut(titleEffectsSpec))
                                                         .using(SizeTransform(clip = false))
@@ -2889,7 +2889,7 @@ fun PlayerScreen(
                                     exit = canvasControlsExit,
                                 ) {
                                     Column {
-                                        // MetroLoop: H7 Obsidian controls: previous, a white circular play/pause, next.
+                                        // MetroLoop: H7 MetroLoop controls: previous, a white circular play/pause, next.
                                         mlScene.controls(
                                             isListenTogetherGuest = isListenTogetherGuest,
                                             viewModel = viewModel,
@@ -3114,7 +3114,7 @@ fun PlayerScreen(
                                     // The collapsed bar sits on the player backdrop, not the sheet surface.
                                     PlayerControlColors(darkBackdrop = playerColorScheme.surface.luminance() < 0.5f) {
                                         if (mlScene.portrait) {
-                                            // MetroLoop: H8 Obsidian action row in the queue peek; the whole sheet still drags open.
+                                            // MetroLoop: H8 MetroLoop action row in the queue peek; the whole sheet still drags open.
                                             mlScene.actionRow(
                                                 isLyricsVisible = uiState.isLyricsVisible,
                                                 onLyricsClick = { viewModel.setLyricsVisible(!uiState.isLyricsVisible) },

@@ -11,7 +11,7 @@ import com.metrolist.shared.playback.PlaybackSeekSource
 import com.metrolist.shared.playback.QueuePlaybackRequest
 import com.metrolist.shared.playback.QueueRemoval
 import com.metrolist.shared.playback.SeekableMediaSource
-import com.metrolist.shared.ui.obsidian.layout.PlayedAudioFormat // MetroLoop: T15
+import com.metrolist.shared.ui.metroloop.layout.PlayedAudioFormat // MetroLoop: T15
 import com.metrolist.shared.youtube.playback.PlaybackResource
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow

@@ -84,7 +84,7 @@
         android:name="com.metrolist.android.App"
         android:appCategory="audio"
         android:banner="@mipmap/tv_banner"
-        android:icon="@mipmap/ic_launcher"
+        android:icon="${appIcon}"
         android:allowBackup="true"
         android:fullBackupContent="@xml/backup_rules"
         android:dataExtractionRules="@xml/data_extraction_rules"
@@ -256,7 +256,7 @@
             android:name=".MainActivityOriginal"
             android:enabled="true"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher"
+            android:icon="${appIcon}"
             android:label="${appLabel}"
             android:targetActivity="com.metrolist.android.MainActivity">
             <intent-filter>
@@ -436,7 +436,7 @@
             android:name=".MainActivityDynamicBg"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher"
+            android:icon="${appIcon}"
             android:label="${appLabel}"
             android:targetActivity="com.metrolist.android.MainActivity">
             <intent-filter>
@@ -580,7 +580,7 @@
             android:name=".MainActivityDefault"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher"
+            android:icon="${appIcon}"
             android:label="${appLabel}"
             android:targetActivity="com.metrolist.android.MainActivity">
             <intent-filter>
@@ -598,7 +598,7 @@
             android:name=".MainActivityDynamic"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher"
+            android:icon="${appIcon}"
             android:label="${appLabel}"
             android:targetActivity="com.metrolist.android.MainActivity">
             <intent-filter>

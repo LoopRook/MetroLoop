@@ -25,12 +25,12 @@
     <string name="metroloop_automix_picks_length">Automix picks the length of each transition.</string>
     <string name="metroloop_controlled_by">Controlled by %1$s player</string>
     <string name="metroloop_option_metrolist">Metrolist</string>
-    <string name="metroloop_option_obsidian">%1$s</string>
+    <string name="metroloop_option_metroloop">%1$s</string>
     <string name="metroloop_option_custom">Custom</string>
     <string name="metroloop_option_classic">Classic</string>
     <string name="metroloop_option_sketch_wave">Sketch Wave</string>
-    <string name="metroloop_option_obsidian_squiggly">Squiggly</string>
-    <string name="metroloop_option_obsidian_linear">Linear glow</string>
+    <string name="metroloop_option_squiggly">Squiggly</string>
+    <string name="metroloop_option_linear_glow">Linear glow</string>
     <string name="metroloop_option_off">Off</string>
     <string name="metroloop_option_crossfade">Crossfade</string>
 </resources>

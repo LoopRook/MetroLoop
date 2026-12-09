@@ -360,7 +360,7 @@ internal fun SettingsUiRegistryBuilder.registerAppearanceSettings(host: SharedSe
             }
         }
         if (host.platform != SettingsPlatform.DESKTOP) {
-            obsidianStyleGroup(settings, host) // MetroLoop: style options
+            metroLoopStyleGroup(settings, host) // MetroLoop: style options
             group("playerAppearance", stringResource(Res.string.appearance_player)) {
                 if (SettingsPageId.PLAYER_STYLE in host.availablePages) {
                     navigation(

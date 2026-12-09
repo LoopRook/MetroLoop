@@ -28,7 +28,10 @@ import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.update.NIGHTLY_TAG
 import com.metrolist.shared.update.ReleaseVersion
 import com.metrolist.shared.update.checkNightly
+import com.metrolist.shared.update.compareReleases // MetroLoop
 import com.metrolist.shared.update.followsNightlyUpdates
+import com.metrolist.shared.update.isNewerRelease // MetroLoop
+import com.metrolist.shared.update.parseReleaseVersionCode // MetroLoop
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -69,6 +72,7 @@ data class GitHubRelease(
     val updateKey: String get() = if (isNightly) "$NIGHTLY_TAG:${apk?.digest}" else version
     val isPublishedStable: Boolean
         get() = !draft && !prerelease && ReleaseVersion.parse(tagName)?.prerelease?.isEmpty() == true
+    val versionCode: Int? get() = parseReleaseVersionCode(body) // MetroLoop: versionCode decides newer, see MetroLoopUpdatePolicy.kt
     val apk: GitHubReleaseAsset?
         get() {
             val candidates =
@@ -310,7 +314,10 @@ object AppUpdateManager {
                     val publicReleases =
                         allReleases
                             .filter { release -> !release.draft && ReleaseVersion.parse(release.tagName) != null }
-                            .sortedWith { left, right -> compareVersions(right.version, left.version) }
+                            // MetroLoop: newest first by versionCode when both releases have one
+                            .sortedWith { left, right ->
+                                compareReleases(right.version, right.versionCode, left.version, left.versionCode)
+                            }
                     mutableReleases.value = publicReleases
                     if (!crashRecovery) Settings.shared.cachedUpdateReleasesJson = json.encodeToString(publicReleases)
                     val now = System.currentTimeMillis()
@@ -318,7 +325,7 @@ object AppUpdateManager {
                     val update =
                         publicReleases.firstOrNull { release ->
                             (crashRecovery || release.isPublishedStable) &&
-                                compareVersions(release.version, currentVersion) > 0
+                                release.isNewerThanInstalled() // MetroLoop: versionCode, not the version name
                         } ?: allReleases.firstOrNull(GitHubRelease::isNightly)?.takeIf { nightly ->
                             // A crash offers the nightly even on the stable channel, since it may already carry the fix.
                             (crashRecovery || followsNightlyUpdates(Settings.shared.updateChannel, currentVersion)) &&
@@ -914,7 +921,7 @@ object AppUpdateManager {
                 if (it.isNightly) {
                     followsNightlyUpdates(Settings.shared.updateChannel, currentVersion) && isNewNightly(it, confirm = true)
                 } else {
-                    it.isPublishedStable && compareVersions(it.version, currentVersion) > 0
+                    it.isPublishedStable && it.isNewerThanInstalled() // MetroLoop
                 }
             }
 
@@ -1043,6 +1050,10 @@ object AppUpdateManager {
 
     private fun sha256(value: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(value).joinToString("") { "%02x".format(it) }
 
+    // MetroLoop: a higher versionCode means newer; the name restarted at 0.1.0 (see MetroLoopUpdatePolicy.kt).
+    private fun GitHubRelease.isNewerThanInstalled(): Boolean =
+        isNewerRelease(version, versionCode, currentVersion, BuildConfig.VERSION_CODE)
+
     internal fun compareVersions(
         left: String,
         right: String,
@@ -1057,6 +1068,7 @@ private const val CHECK_INTERVAL_MILLIS = 60 * 60 * 1_000L
 private const val CACHE_SOURCE = "github-releases-metrolist-v1"
 private val PREFERRED_APK_NAMES =
     listOf(
+        BuildConfig.RELEASE_APK_NAME, // MetroLoop: metroloop.properties
         "Metrolist.apk",
         "Metrolist-Android-release.apk",
         "androidApp-release.apk",

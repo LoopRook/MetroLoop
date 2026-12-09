@@ -342,6 +342,9 @@ import com.metrolist.shared.ui.menu.LocalContextMenuAnchor
 import com.metrolist.shared.ui.menu.contextMenuAnchor
 import com.metrolist.shared.ui.menu.rememberCursorContextMenuState
 import com.metrolist.shared.ui.menu.settingsPage
+import com.metrolist.shared.ui.metroloop.morph.MetroLoopSheetMotion // MetroLoop: player morph
+import com.metrolist.shared.ui.metroloop.morph.metroLoopPrismOverlay // MetroLoop: player morph
+import com.metrolist.shared.ui.metroloop.rememberResolvedStyle // MetroLoop: player morph
 import com.metrolist.shared.ui.mobile.rememberSongsPlaylistAdder
 import com.metrolist.shared.ui.navigation.AdaptiveFormFactor
 import com.metrolist.shared.ui.navigation.AdaptiveHeightBreakpoint
@@ -366,9 +369,6 @@ import com.metrolist.shared.ui.navigation.rememberNavigationState
 import com.metrolist.shared.ui.navigation.toEntries
 import com.metrolist.shared.ui.navigation.visibleSidebarScreens
 import com.metrolist.shared.ui.navigation.withPointerInput
-import com.metrolist.shared.ui.obsidian.morph.ObsidianSheetMotion // MetroLoop: Obsidian morph
-import com.metrolist.shared.ui.obsidian.morph.obsidianPrismOverlay // MetroLoop: Obsidian morph
-import com.metrolist.shared.ui.obsidian.rememberObsidianStyle // MetroLoop: Obsidian morph
 import com.metrolist.shared.ui.playback.LocalPlaybackController
 import com.metrolist.shared.ui.player.LocalPlayerPlatform
 import com.metrolist.shared.ui.player.LocalPlayerPlatformOrNull // MetroLoop: T15
@@ -1126,15 +1126,15 @@ fun MetrolistApp(
                 ) {
                     val maxHeight = this.maxHeight
 
-                    val obsidianStyle = rememberObsidianStyle() // MetroLoop: Obsidian morph
+                    val resolvedStyle = rememberResolvedStyle() // MetroLoop: player morph
                     val playerBottomSheetState =
                         rememberBottomSheetState(
                             dismissedBound = 0.dp,
                             collapsedBound = miniPlayerCollapsedBound,
                             expandedBound = maxHeight,
                             initialAnchor = DISMISSED_ANCHOR,
-                            spatialSpec = if (obsidianStyle.morph) ObsidianSheetMotion.spatialSpec else null, // MetroLoop
-                            releasePolicy = if (obsidianStyle.morph) ObsidianSheetMotion.releasePolicy else null, // MetroLoop
+                            spatialSpec = if (resolvedStyle.morph) MetroLoopSheetMotion.spatialSpec else null, // MetroLoop
+                            releasePolicy = if (resolvedStyle.morph) MetroLoopSheetMotion.releasePolicy else null, // MetroLoop
                         )
                     ContentUndoHintsSnackbar(snackbarHostState) { page ->
                         coroutineScope.launch {
@@ -1936,12 +1936,12 @@ fun MetrolistApp(
                             morphCollapsedContainer = true,
                             // MetroLoop: prism wavefront from the mini player's centre, only while 0 < progress < 1.
                             sheetOverlay =
-                                Modifier.obsidianPrismOverlay(
+                                Modifier.metroLoopPrismOverlay(
                                     progress = { playerBottomSheetState.progress },
                                     origin = { Offset(0.5f, miniPlayerHeight.value / 2f / maxHeight.value) },
                                     primary = MaterialTheme.colorScheme.primary,
                                     accent = MaterialTheme.colorScheme.tertiary,
-                                    enabled = obsidianStyle.morph,
+                                    enabled = resolvedStyle.morph,
                                 ),
                             collapsedContent = {
                                 if (shouldRenderMiniPlayer) {

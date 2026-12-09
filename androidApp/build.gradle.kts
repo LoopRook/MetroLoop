@@ -25,6 +25,7 @@ import org.objectweb.asm.Opcodes
 import org.w3c.dom.Element
 import org.w3c.dom.Node
 import java.util.Locale
+import java.util.Properties
 import java.util.zip.ZipFile
 import javax.xml.parsers.DocumentBuilderFactory
 import javax.xml.transform.TransformerFactory
@@ -193,6 +194,37 @@ java {
 
 val sentryAuthToken = providers.environmentVariable("SENTRY_AUTH_TOKEN").filter(String::isNotBlank)
 val appVersion = providers.gradleProperty("appVersion").get()
+// MetroLoop: app ID, display name, launcher icon and release asset name come from metroloop.properties (one place).
+val branding =
+    providers
+        .fileContents(rootProject.layout.projectDirectory.file("metroloop.properties"))
+        .asText
+        .map { text -> Properties().apply { load(text.reader()) } }
+        .get()
+
+fun brand(key: String): String = branding.getProperty(key) ?: error("metroloop.properties is missing $key")
+// The shared app_name string (a Compose resource, also shown on desktop) cannot read the file, so a mismatch fails the build instead.
+val sharedAppName =
+    DocumentBuilderFactory
+        .newInstance()
+        .apply { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
+        .newDocumentBuilder()
+        .parse(rootProject.file("shared/src/commonMain/composeResources/values/strings.xml"))
+        .getElementsByTagName("string")
+        .let { nodes -> (0 until nodes.length).map { nodes.item(it) as Element }.firstOrNull { it.getAttribute("name") == "app_name" } }
+        ?.textContent
+        ?.trim()
+check(sharedAppName == brand("displayName")) {
+    "app_name in shared/.../values/strings.xml is \"$sharedAppName\" but metroloop.properties displayName is \"${brand("displayName")}\""
+}
+// The launcher icon must exist as a resource, so a typo in iconResource fails here and not at install time.
+check(
+    brand("iconResource").split("/").let { (type, name) ->
+        rootProject.file("androidApp/src/main/res").listFiles { dir -> dir.name.startsWith(type) }.orEmpty().any { dir ->
+            dir.listFiles { file -> file.nameWithoutExtension == name }.orEmpty().isNotEmpty()
+        }
+    },
+) { "iconResource ${brand("iconResource")} in metroloop.properties has no matching file under androidApp/src/main/res" }
 val bundledLanguageParser =
     DocumentBuilderFactory
         .newInstance()
@@ -261,10 +293,10 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.metroloop.music"
+        applicationId = brand("appId") // MetroLoop: metroloop.properties
         minSdk = 24
         targetSdk = 37
-        versionCode = 156
+        versionCode = 157
         versionName = appVersion
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -272,6 +304,8 @@ android {
 
         buildConfigField("Long", "DISCORD_APP_ID", "1447278780795064401L")
         buildConfigField("Boolean", "UPDATER_ENABLED", "true")
+        buildConfigField("String", "RELEASE_APK_NAME", "\"${brand("releaseApkName")}\"") // MetroLoop: the updater's asset name
+        manifestPlaceholders["appIcon"] = "@" + brand("iconResource") // MetroLoop: metroloop.properties
         buildConfigField("String", "BUNDLED_LANGUAGE_TAGS", "\"${bundledLanguageTags.joinToString(",")}\"")
     }
 
@@ -302,7 +336,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             ndk.debugSymbolLevel = "FULL"
-            manifestPlaceholders["appLabel"] = "MetroLoop"
+            manifestPlaceholders["appLabel"] = brand("displayName")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
@@ -325,7 +359,7 @@ android {
         }
         debug {
             applicationIdSuffix = ".debug"
-            manifestPlaceholders["appLabel"] = "MetroLoop Debug"
+            manifestPlaceholders["appLabel"] = brand("displayName") + " Debug"
         }
     }
 
@@ -393,6 +427,11 @@ android {
         disable += "PluralsCandidate"
         disable += "UnusedResources"
     }
+}
+// MetroLoop: versionCode must never go below the floor recorded in metroloop.properties (raise the floor after each release).
+val currentVersionCode = android.defaultConfig.versionCode ?: 0
+check(currentVersionCode >= brand("versionCodeFloor").toInt()) {
+    "versionCode $currentVersionCode is below versionCodeFloor ${brand("versionCodeFloor")} in metroloop.properties"
 }
 
 val generateAndroidStrings =

@@ -55,8 +55,8 @@ import androidx.compose.ui.unit.dp
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.settings.SliderStyle
 import com.metrolist.shared.ui.LocalIsTv
-import com.metrolist.shared.ui.obsidian.slider.ObsidianLinearTrack // MetroLoop: H9
-import com.metrolist.shared.ui.obsidian.slider.ObsidianSquigglyTrack
+import com.metrolist.shared.ui.metroloop.slider.MetroLoopLinearTrack // MetroLoop: H9
+import com.metrolist.shared.ui.metroloop.slider.MetroLoopSquigglyTrack
 import com.metrolist.shared.ui.playback.retainPlaybackKeyFocus
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
@@ -75,9 +75,9 @@ fun PlaybackProgressSlider(
     animate: Boolean = true,
     trackThicknessDp: Float = Settings.shared.sliderTrackThicknessDp,
     valueProvider: () -> Float = { value },
-    obsidianSquiggly: Boolean = false, // MetroLoop: H9 opt-in Obsidian squiggly track
-    obsidianLinear: Boolean = false, // MetroLoop: H9 opt-in Obsidian linear glow track
-    mixWindow: ClosedFloatingPointRange<Float>? = null, // MetroLoop: H9 mix marker span (0..1), Obsidian linear and squiggly tracks
+    metroLoopSquiggly: Boolean = false, // MetroLoop: H9 opt-in MetroLoop squiggly track
+    metroLoopLinear: Boolean = false, // MetroLoop: H9 opt-in MetroLoop linear glow track
+    mixWindow: ClosedFloatingPointRange<Float>? = null, // MetroLoop: H9 mix marker span (0..1), MetroLoop linear and squiggly tracks
 ) {
     val interactionSource = remember { MutableInteractionSource() }
 
@@ -102,8 +102,8 @@ fun PlaybackProgressSlider(
     val focused by interactionSource.collectIsFocusedAsState()
     val isTv = LocalIsTv.current
     val focusColor = MaterialTheme.colorScheme.primary
-    // MetroLoop: H9 draw the Opt-in Obsidian track while M3 Slider keeps seek, drag and semantics.
-    if (obsidianSquiggly || obsidianLinear) {
+    // MetroLoop: H9 draw the Opt-in MetroLoop track while M3 Slider keeps seek, drag and semantics.
+    if (metroLoopSquiggly || metroLoopLinear) {
         val touched by interactionSource.collectIsDraggedAsState()
         val pressed by interactionSource.collectIsPressedAsState()
         val motionScale = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
@@ -123,8 +123,8 @@ fun PlaybackProgressSlider(
             interactionSource = interactionSource,
             thumb = { Spacer(Modifier.size(0.dp)) },
             track = { state ->
-                if (obsidianLinear) {
-                    ObsidianLinearTrack(
+                if (metroLoopLinear) {
+                    MetroLoopLinearTrack(
                         progress = { state.value },
                         color = activeColor,
                         thumbColor = if (enabled) colors.thumbColor else colors.disabledThumbColor,
@@ -134,7 +134,7 @@ fun PlaybackProgressSlider(
                         mixWindow = mixWindow,
                     )
                 } else {
-                    ObsidianSquigglyTrack(
+                    MetroLoopSquigglyTrack(
                         progress = { state.value },
                         color = activeColor,
                         thumbColor = if (enabled) colors.thumbColor else colors.disabledThumbColor,
