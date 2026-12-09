@@ -141,7 +141,20 @@ internal fun SettingsPageRegistryBuilder.obsidianStyleGroup(
             settings.metroLoopBetweenSongs = BetweenSongs.valueOf(it)
             host.onSettingChanged(SettingsChangeEffect.AUDIO, null) // same effect as Metrolist's own crossfade toggle
         }
+        automixRow(settings)
     }
+}
+
+// MetroLoop A5: the Automix switch, kept in its own function so it can be folded into the "Between songs" choice
+// (Off / Crossfade / Automix) once that mode exists. It only reads and writes `metroLoopAutomix`.
+@Composable
+internal fun SettingsGroupRegistryBuilder.automixRow(settings: Settings) {
+    switch(
+        id = "metroloopAutomix",
+        title = stringResource(Res.string.metroloop_automix),
+        description = stringResource(Res.string.metroloop_automix_desc),
+        checked = settings.metroLoopAutomix,
+    ) { settings.metroLoopAutomix = it }
 }
 
 @Composable

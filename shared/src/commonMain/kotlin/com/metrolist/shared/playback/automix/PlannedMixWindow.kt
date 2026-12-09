@@ -26,6 +26,8 @@ data class PlannedMixWindow(
     val incomingCueMs: Long = 0L,
     val isRealMix: Boolean = false,
     val reason: String = "",
+    // The track this window leads into, so a window made before a queue edit can be rejected. Empty when unknown.
+    val nextTrackId: String = "",
 )
 
 /** Reason string of the window published for ordinary crossfade. */

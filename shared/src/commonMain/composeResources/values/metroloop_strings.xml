@@ -18,6 +18,8 @@
     <string name="metroloop_text_blur_in">Text blur-in</string>
     <string name="metroloop_live_background">Live Background</string>
     <string name="metroloop_immersive_artwork">Immersive artwork</string>
+    <string name="metroloop_automix">Automix</string>
+    <string name="metroloop_automix_desc">Analyse tempo and structure of tracks in the background so transitions can be timed to the music. Streamed tracks are analysed on Wi-Fi only.</string>
     <string name="metroloop_between_songs">Between songs</string>
     <string name="metroloop_between_songs_desc">Crossfade length and gapless playback are in %1$s.</string>
     <string name="metroloop_controlled_by">Controlled by %1$s player</string>

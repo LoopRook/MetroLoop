@@ -67,6 +67,8 @@ import com.metrolist.android.listentogether.AndroidListenTogetherManager
 import com.metrolist.android.models.PersistPlayerState
 import com.metrolist.android.models.PlaybackPersistenceWriter
 import com.metrolist.android.models.decodePersistPlayerState
+import com.metrolist.android.playback.automix.AutomixAnalysisScheduler
+import com.metrolist.android.playback.automix.AutomixTracks
 import com.metrolist.android.utils.isAndroidTv
 import com.metrolist.android.widget.EXTRA_WIDGET_COMMAND_TOKEN
 import com.metrolist.android.widget.MetrolistWidgetManager
@@ -316,6 +318,13 @@ class MusicService :
     private val streamResolver: StreamResolver by inject()
     private val tokenProvider: TokenProvider by inject()
     private val audioCacheManager: AudioCacheManager by inject()
+    private val automixAnalysis: AutomixAnalysisScheduler by inject()
+
+    // MetroLoop: kept in a field so onDestroy can detach exactly this resolver from the app-wide scheduler.
+    private val automixResolver: suspend (SongItem) -> PlaybackResource? = { song ->
+        player.currentPlaybackResource.value?.takeIf { it.videoId == song.id && player.currentSong.value?.id == song.id }
+            ?: fetchPlaybackResource(song, wantVideo = false).resource
+    }
     private val musicVideoResolver: MusicVideoResolver by inject()
     private val database: MusicDatabase by inject()
     private val widgetManager: MetrolistWidgetManager by inject()
@@ -1405,6 +1414,23 @@ class MusicService :
         }
         serviceScope.launch {
             releaseIdleTokenProvider(player.wantsPlaybackState, isPlaybackLoading, tokenProvider)
+        }
+        // MetroLoop: Automix analyses the playing and the next track in the background; the scheduler gates on its own setting.
+        automixAnalysis.attachResolver(automixResolver)
+        serviceScope.launch {
+            // The switch is part of the flow: turning it on while a song plays queues that song and the next at once, and
+            // turning it off drains the queue, instead of waiting for the next track change.
+            val automixOn = snapshotFlow { Settings.shared.metroLoopAutomix }
+            combine(player.currentSong, player.queueState, player.isPlaying, automixOn) { song, queue, playing, on ->
+                AutomixTracks(song, queue.entries.getOrNull(queue.currentIndex + 1)?.song, playing, on)
+            }.distinctUntilChanged { old, new ->
+                old.current?.id == new.current?.id && old.next?.id == new.next?.id && old.playing == new.playing && old.on == new.on
+            }.collect { tracks ->
+                when {
+                    !tracks.on -> automixAnalysis.onEnabledChanged()
+                    tracks.playing -> automixAnalysis.onTracksChanged(tracks.current, tracks.next)
+                }
+            }
         }
         serviceScope.launch {
             observeAndroidScrobbles(player) { song, playing, newPlayback ->
@@ -3463,6 +3489,7 @@ class MusicService :
     override fun onDestroy() {
         isDestroying = true
         isRunning = false
+        automixAnalysis.detachResolver(automixResolver)
         if (::audioManager.isInitialized) audioManager.unregisterAudioDeviceCallback(audioDeviceCallback)
         if (!::player.isInitialized) {
             podcastWriterScope.cancel()
