@@ -5,13 +5,14 @@
  * MetroLoop (Metrolist fork), GPL-3.0. Automix phase B, the tempo policy. The three tiers and their reasons follow the
  * policy recorded from Obsidian Music v3.5.1 by Varun (github.com/Varun7009) in plans/piece3-automix.md section 1.3
  * ("Tier policy"): tempo range, confidence floors and octave folding. The rate rule is ours: the incoming track moves to
- * the outgoing tempo, either way, within 0.9 to 1.1. No Obsidian source is copied; everything here is pure and runs in the JVM tests.
+ * the outgoing tempo, either way, within 0.9 to 1.1; B2: the change is split, each track moving about half of it. No Obsidian source is copied; everything here is pure and runs in the JVM tests.
  */
 
 package com.metrolist.shared.playback.automix
 
 import kotlin.math.abs
 import kotlin.math.ln
+import kotlin.math.sqrt
 import com.metrolist.shared.playback.automix.PlannerConstants as C
 
 /** How far a pair of tracks can be tempo matched. */
@@ -32,8 +33,17 @@ enum class MatchTier {
  */
 data class MixMatch(
     val tier: MatchTier,
-    /** Speed of the incoming track relative to the user's own playback speed: 0.9 to 1.1 (1 for an unmatched pair). */
+    /**
+     * Speed of the incoming track relative to the outgoing track's speed at that moment: 0.9 to 1.1 (1 for an unmatched pair).
+     * This is the whole tempo change; with the meet-in-the-middle split ([outgoingRate]) the incoming track is heard at
+     * `incomingRate * outgoingRate` once the outgoing track has finished moving, and the user's own speed is multiplied into both.
+     */
     val incomingRate: Float = 1f,
+    /**
+     * Speed the outgoing track is brought to during the blend (B2, "meet in the middle"): 1 / sqrt([incomingRate]), so each
+     * track moves half of the tempo change (at most 5% when the whole gap is the maximum 10%). 1 for an unmatched pair.
+     */
+    val outgoingRate: Float = 1f,
     /** Tempo of the outgoing track in BPM (from its beat grid), 0 when unknown. */
     val outgoingBpm: Double = 0.0,
     /** Tempo of the incoming track in BPM after octave folding, before the rate, 0 when unknown. */
@@ -60,6 +70,8 @@ data class TempoDecision(
     val incomingBpm: Double,
     val reason: String,
     val detail: String = "",
+    /** The outgoing track's share of the tempo change (see [MixMatch.outgoingRate]); [rate] is the whole change. */
+    val outgoingRate: Float = 1f,
 )
 
 object TempoMatcher {
@@ -87,6 +99,10 @@ object TempoMatcher {
 
     private fun one(value: Double): String = (kotlin.math.round(value * 10.0) / 10.0).toString()
 
+    private fun round3(value: Double): Double = kotlin.math.round(value * 1000.0) / 1000.0
+
+    private fun round4(value: Double): Double = kotlin.math.round(value * 10_000.0) / 10_000.0
+
     private fun two(value: Float): String = (kotlin.math.round(value * 100f) / 100f).toString()
 
     /**
@@ -110,7 +126,8 @@ object TempoMatcher {
             rate: Double = 1.0,
             octave: Double = 1.0,
             incFolded: Double = incBpm,
-        ) = TempoDecision(tier, rate.toFloat(), octave, outBpm, incFolded, reason, detail)
+            outgoingRate: Double = 1.0,
+        ) = TempoDecision(tier, rate.toFloat(), octave, outBpm, incFolded, reason, detail, outgoingRate.toFloat())
 
         // The outgoing tempo is taken as read. The incoming one is range-checked after octave folding (below): a 2x or 1/2 misread
         // that lands outside 40-220 must still be able to fold back into it.
@@ -185,13 +202,20 @@ object TempoMatcher {
             }
 
             else -> {
+                // Meet in the middle: the outgoing track takes the inverse square root of the whole change, the incoming one the
+                // rest, so each moves about half as far (the product of the two moves is exactly the whole change).
+                val whole = rate.coerceIn(C.MATCH_MIN_RATE, C.MATCH_MAX_RATE)
+                val outgoing = 1.0 / sqrt(whole)
+                val incoming = whole * outgoing
                 result(
                     MatchTier.BEATMATCHED,
                     REASON_MATCHED,
-                    "rate ${(kotlin.math.round(rate * 1000.0) / 1000.0)} (outgoing ${one(outBpm)}, incoming ${one(folded)} BPM)$octaveNote",
-                    rate.coerceIn(C.MATCH_MIN_RATE, C.MATCH_MAX_RATE),
+                    "rate ${round3(rate)} (outgoing ${one(outBpm)}, incoming ${one(folded)} BPM)$octaveNote; " +
+                        "meet at ${one(outBpm * outgoing)} BPM: outgoing x${round4(outgoing)}, incoming x${round4(incoming)}",
+                    whole,
                     best,
                     folded,
+                    outgoing,
                 )
             }
         }

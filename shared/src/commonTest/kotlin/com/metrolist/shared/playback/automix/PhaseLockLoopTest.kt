@@ -22,6 +22,8 @@ class PhaseLockLoopTest {
         val errors: List<Pair<Long, Double>>,
         val rates: List<Float>,
         val finalError: Double?,
+        val outgoingRates: List<Float> = emptyList(),
+        val incomingRates: List<Float> = emptyList(),
     )
 
     /**
@@ -37,14 +39,19 @@ class PhaseLockLoopTest {
         mismatch: Double = 1.0,
         durationMs: Long = 20_000,
         startAt: Long = 5_000_000L,
+        outgoingTarget: Float = 1f,
+        outgoingRampMs: Long = 0L,
+        outgoingStart: Float = 1f,
     ): Run {
         val outBeats = grid(outBpm)
         val incBeats = grid(incBpm)
-        val loop = PhaseLockLoop(baseRate, outBeats, incBeats, 60_000.0 / outBpm)
+        val loop = PhaseLockLoop(baseRate, outBeats, incBeats, 60_000.0 / outBpm, outgoingTarget, outgoingRampMs, outgoingStart)
         var outPos = outBeats[200].toDouble()
         var incPos = incBeats[100] + startErrorMs * baseRate
         val errors = ArrayList<Pair<Long, Double>>()
         val rates = ArrayList<Float>()
+        val outgoingRates = ArrayList<Float>()
+        val incomingRates = ArrayList<Float>()
         var t = 0L
         while (t <= durationMs) {
             val progress = (t.toFloat() / durationMs).coerceAtMost(1f)
@@ -52,12 +59,15 @@ class PhaseLockLoopTest {
             if (tick != null) {
                 tick.errorMs?.let { errors += t to it }
                 rates += tick.rate
+                outgoingRates += tick.outgoingRate
+                incomingRates += tick.incomingRate
             }
-            outPos += 50.0
-            incPos += 50.0 * loop.rate * mismatch
+            // Both tracks play at the speed the loop last asked for (media ms per clock ms).
+            outPos += 50.0 * loop.outgoingRate
+            incPos += 50.0 * loop.incomingRate * mismatch
             t += 50
         }
-        return Run(loop, errors, rates, loop.errorNow(outPos.toLong(), incPos.toLong()))
+        return Run(loop, errors, rates, loop.errorNow(outPos.toLong(), incPos.toLong()), outgoingRates, incomingRates)
     }
 
     // ---- the tick gate (the H1 overflow) -------------------------------------------------------------------------------------
@@ -95,7 +105,7 @@ class PhaseLockLoopTest {
     @Test
     fun withoutAnyTickTheSummaryReportsNoSamples() {
         val loop = PhaseLockLoop(1f, grid(120.0), grid(120.0), 500.0)
-        assertEquals("samples=0 within20ms=n/a maxAbsMs=0.0 nudges=0 rate=1.0", loop.summary())
+        assertEquals("samples=0 within20ms=n/a maxAbsMs=0.0 corrections=0 rate=1.0 outgoingRate=1.0", loop.summary())
     }
 
     @Test
@@ -115,7 +125,7 @@ class PhaseLockLoopTest {
         val run = simulate(startErrorMs = -45.0)
         assertTrue(run.rates.any { it > 1f }, "never sped up")
         assertTrue(abs(run.finalError!!) <= 12.0, "final ${run.finalError}")
-        assertTrue(run.loop.nudges >= 1)
+        assertTrue(run.loop.corrections >= 1)
     }
 
     @Test
@@ -175,7 +185,7 @@ class PhaseLockLoopTest {
     }
 
     @Test
-    fun aNudgeIsARampNotAStep() {
+    fun aCorrectionIsARampNotAStep() {
         val run = simulate(startErrorMs = -90.0)
         // 3% is 6 steps of 0.005: the rate takes several ticks to reach it.
         val firstAbove = run.rates.indexOfFirst { it > 1.0f }
@@ -191,25 +201,73 @@ class PhaseLockLoopTest {
         assertEquals(1f, run.loop.rate, 0.0001f)
     }
 
-    @Test
-    fun theSlewLengthensTheSettleSoTheNextSamplesAreNotTakenMidRamp() {
-        val plain = PhaseLock(1f)
-        val ramped = PhaseLock(1f, rampMs = PhaseLockLoop.RAMP_MS)
+    // ---- B2: meet in the middle and the proportional lock ----------------------------------------------------------------------
 
-        fun nudgeAndFeed(lock: PhaseLock): Int {
-            var t = 0L
-            repeat(5) {
-                lock.update(t, 0.3f, -12.0)
-                t += 100
-            }
-            // The nudge (400 ms) is over at t = 800; count the ticks until the lock samples again.
-            var ticks = 0
-            while (lock.update(t, 0.3f, -12.0) == 1f && ticks < 40) {
-                t += 100
-                ticks++
-            }
-            return ticks
+    @Test
+    fun theMismatchLoopsStayCloserNowThatTheCorrectionIsProportional() {
+        // The first build's fixed nudges held a half-percent mismatch within 35 ms. A proportional correction settles at the
+        // error whose correction equals the mismatch (0.5% x 2 s = 10 ms) plus the lag of the median.
+        for (mismatch in listOf(1.005, 0.995)) {
+            val run = simulate(mismatch = mismatch, durationMs = 40_000)
+            // The lock works until progress 0.9 (36 s); the last tenth is left to drift (5 ms a second).
+            val locked = run.errors.filter { it.first in 4_000..36_000 }.map { abs(it.second) }
+            assertTrue(locked.max() <= 16.0, "mismatch $mismatch max error from 4 s to 36 s: ${locked.max()}")
+            val all = run.errors.filter { it.first >= 4_000 }.map { abs(it.second) }
+            assertTrue(all.max() <= 35.0, "mismatch $mismatch max error after 4 s: ${all.max()}")
         }
-        assertTrue(nudgeAndFeed(ramped) >= nudgeAndFeed(plain))
+    }
+
+    @Test
+    fun theOutgoingTrackMovesToTheMeetingTempoOverTheRampAndNoFaster() {
+        val run = simulate(outBpm = 128.0, incBpm = 120.0, baseRate = 128f / 120f, outgoingTarget = 0.968f, outgoingRampMs = 4_000)
+        assertEquals(0.968f, run.loop.outgoingRate, 1e-4f)
+        var previous = 1f
+        var biggest = 0f
+        for (r in run.outgoingRates) {
+            assertTrue(r <= previous + 1e-6f, "outgoing speed must only fall")
+            biggest = maxOf(biggest, previous - r)
+            previous = r
+        }
+        // 3.2% over 4 s at 100 ms ticks: at most 1.57 x 0.0008 per tick, far below one slew step.
+        assertTrue(biggest <= 0.0021f, "biggest step $biggest")
+        assertTrue(biggest < PhaseLock.EASE_STEP / 2)
+    }
+
+    @Test
+    fun theIncomingTrackKeepsTheTempoOfTheOutgoingOneWhileBothMove() {
+        // 128 BPM into 120: rate 1.0667, outgoing 0.9682, incoming heard at 1.0328 once both have moved.
+        val run =
+            simulate(
+                outBpm = 128.0,
+                incBpm = 120.0,
+                baseRate = 128f / 120f,
+                outgoingTarget = 0.9682f,
+                outgoingRampMs = 4_000,
+                startErrorMs = 0.0,
+                durationMs = 20_000,
+            )
+        assertEquals(1.0328f, run.loop.incomingRate, 0.004f)
+        val worst = run.errors.map { abs(it.second) }.max()
+        assertTrue(worst <= 20.0, "worst error while both move: $worst")
+        assertTrue(abs(run.finalError!!) <= 12.0, "final ${run.finalError}")
+        // Every rate the engine would apply stays inside 0.9..1.1.
+        assertTrue(run.incomingRates.all { it in 0.9f..1.1f } && run.outgoingRates.all { it in 0.9f..1.1f })
+    }
+
+    @Test
+    fun aMatchStartedDuringTheEaseBackTakesTheOutgoingSpeedFromWhereItIs() {
+        val run = simulate(outgoingTarget = 0.98f, outgoingRampMs = 4_000, outgoingStart = 1.03f, startErrorMs = 0.0)
+        assertEquals(1.03f * 1f, run.loop.initialIncomingRate, 1e-6f)
+        assertTrue(run.outgoingRates.first() in 0.98f..1.03f)
+        assertTrue(run.outgoingRates.zipWithNext().all { (a, b) -> b <= a + 1e-6f })
+        assertEquals(0.98f, run.loop.outgoingRate, 1e-4f)
+    }
+
+    @Test
+    fun withoutASplitTheOutgoingTrackIsLeftAlone() {
+        val run = simulate(baseRate = 1.04f, incBpm = 120.0, outBpm = 125.0)
+        assertTrue(run.outgoingRates.all { it == 1f })
+        assertEquals(1f, run.loop.outgoingRate)
+        assertEquals(run.loop.rate, run.loop.incomingRate, 1e-6f)
     }
 }

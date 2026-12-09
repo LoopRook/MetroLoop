@@ -2,11 +2,12 @@
  * Metrolist Project (C) 2026
  * Licensed under GPL-3.0 | See git history for contributors
  *
- * MetroLoop (Metrolist fork), GPL-3.0. Automix phase B3: keeping the beats of a tempo-matched mix together. The scheme (median
- * of five phase samples, an 8 ms deadband, speed nudges of 3%, a settle after each nudge, active until progress 0.9) follows
- * the loop recorded from Obsidian Music v3.5.1 by Varun (github.com/Varun7009), plans/piece3-automix.md section 1.4
- * ("Phase lock"). The code is original and pure: time is passed in, so every rule runs in the JVM tests. The Android side
- * only measures the two playback positions, calls this, and applies the rate it returns.
+ * MetroLoop (Metrolist fork), GPL-3.0. Automix phase B3: keeping the beats of a tempo-matched mix together. The sampling
+ * (median of five phase samples, an 8 ms deadband, active until progress 0.9) follows the loop recorded from Obsidian Music
+ * v3.5.1 by Varun (github.com/Varun7009), plans/piece3-automix.md section 1.4 ("Phase lock"). B2 tuning departs from it where
+ * Obsidian's rule was crude: the correction is proportional to the error (bounded, slewed) instead of a fixed 3% nudge with a
+ * settle. The code is original and pure: time is passed in, so every rule runs in the JVM tests. The Android side only measures
+ * the two playback positions, calls this, and applies the rates it returns.
  */
 
 package com.metrolist.shared.playback.automix
@@ -21,7 +22,7 @@ object BeatPhase {
     /**
      * How far the incoming beat is ahead of the outgoing one, in ms of outgoing media time, wrapped to half a beat either way.
      * Positive: the incoming beat comes earlier, so the incoming track should slow down to let the other catch up; negative:
-     * it should speed up. (Both are possible: the lock nudges either way around the matched rate.) Null when either position has no beat grid around it.
+     * it should speed up. (Both are possible: the lock corrects either way around the matched rate.) Null when either position has no beat grid around it.
      *
      * Each track's distance from its own nearest beat is taken in its own timeline. The incoming one is divided by [rate]
      * (it plays that much faster, so its media milliseconds are shorter on the clock), which puts both in the same units.
@@ -107,83 +108,87 @@ class StartLatencyTracker(
 }
 
 /**
- * The phase lock of one matched mix. [baseRate] is the matched incoming rate. Every call to [update] gets the clock, the mix
- * progress and the latest phase error ([BeatPhase.errorMs]) and returns the rate the incoming track should be heard at:
- * [baseRate] mostly, a 3% nudge of it (faster or slower) when the median of five errors leaves the deadband. The result is
- * kept within [minRate]..[maxRate] (0.9 and 1.1: never more than 10% off the user's own speed). The loop is closed on the measurement itself: nothing assumes how far a nudge moved the phase.
+ * The phase lock of one matched mix. [baseRate] is the matched incoming rate (relative to the outgoing track). Every call to
+ * [update] gets the clock, the mix progress and the latest phase error ([BeatPhase.errorMs]) and returns the rate the incoming
+ * track should be heard at: [baseRate] while the median of the last five errors is inside the deadband, else [baseRate] moved
+ * in proportion to that median: the speed change that would close the error in [HORIZON_MS], at most [MAX_CORRECTION] (3%)
+ * either way. The result is kept within [minRate]..[maxRate] (0.9 and 1.1). The caller slews it (see [RateSlew]), so the
+ * applied rate moves in small steps. The loop is closed on the measurement itself: nothing assumes how far a correction moved
+ * the phase, and the median window slides, so a correction is always judged by the newest samples.
  */
 class PhaseLock(
     private val baseRate: Float,
     private val minRate: Float = MIN_RATE,
     private val maxRate: Float = MAX_RATE,
-    /** How long the applied rate takes to follow a nudge (the engine slews it): the settle waits for that too. */
-    private val rampMs: Long = 0L,
 ) {
     private val window = DoubleArray(SAMPLES)
     private var filled = 0
-    private var nudgeRate = baseRate
-    private var nudgeUntilMs = Long.MIN_VALUE
-    private var settleUntilMs = Long.MIN_VALUE
+    private var next = 0
+    private var correcting = false
 
     /** The last median error in ms (what the log shows), null before the first five samples. */
     var lastMedianMs: Double? = null
         private set
 
-    /** How many nudges have been started. */
-    var nudges: Int = 0
+    /** How many times a correction has started (the error left the deadband). */
+    var corrections: Int = 0
         private set
 
-    /** True while a nudge is running. */
-    fun nudging(nowMs: Long): Boolean = nowMs < nudgeUntilMs
+    /** The correction asked for now, as a fraction of [baseRate] (0 inside the deadband). */
+    var correction: Float = 0f
+        private set
 
+    @Suppress("UNUSED_PARAMETER")
     fun update(
         nowMs: Long,
         progress: Float,
         errorMs: Double?,
     ): Float {
         if (progress >= ACTIVE_UNTIL_PROGRESS) {
-            filled = 0
+            reset()
             return baseRate
         }
-        if (nowMs < nudgeUntilMs) return nudgeRate
-        if (nowMs < settleUntilMs) {
-            filled = 0
-            return baseRate
-        }
-        if (errorMs == null || errorMs.isNaN()) return baseRate
-        window[filled++] = errorMs
+        if (errorMs == null || errorMs.isNaN()) return rateFor(correction)
+        window[next] = errorMs
+        next = (next + 1) % SAMPLES
+        if (filled < SAMPLES) filled++
         if (filled < SAMPLES) return baseRate
-        filled = 0
         val median = window.sorted()[SAMPLES / 2]
         lastMedianMs = median
-        if (abs(median) <= DEADBAND_MS) return baseRate
         // Positive error: the incoming beat is early, slow it; negative: it is late, speed it up.
-        val wanted = baseRate * (1f + if (median > 0.0) -NUDGE else NUDGE)
-        val rate = wanted.coerceIn(minRate, maxRate)
-        val fraction = abs(rate - baseRate) / baseRate
-        if (fraction <= 0f) return baseRate // clamped to nothing (the base is at the limit): no room to move the phase this way
-        val durationMs = min(max((abs(median) / fraction).toLong(), MIN_NUDGE_MS), MAX_NUDGE_MS)
-        nudgeRate = rate
-        nudgeUntilMs = nowMs + durationMs
-        settleUntilMs = nudgeUntilMs + SETTLE_MS + rampMs
-        nudges++
+        val wanted = if (abs(median) <= DEADBAND_MS) 0f else (-median / HORIZON_MS).toFloat().coerceIn(-MAX_CORRECTION, MAX_CORRECTION)
+        val rate = (baseRate * (1f + wanted)).coerceIn(minRate, maxRate)
+        // Clamped to nothing (the base is at the limit): no room to move the phase this way.
+        correction = if (rate == baseRate) 0f else (rate - baseRate) / baseRate
+        val now = correction != 0f
+        if (now && !correcting) corrections++
+        correcting = now
         return rate
+    }
+
+    private fun rateFor(fraction: Float): Float = (baseRate * (1f + fraction)).coerceIn(minRate, maxRate)
+
+    private fun reset() {
+        filled = 0
+        next = 0
+        correction = 0f
+        correcting = false
     }
 
     companion object {
         const val SAMPLES = 5
         const val DEADBAND_MS = 8.0
-        const val NUDGE = 0.03f
-        const val MIN_NUDGE_MS = 1L
-        const val MAX_NUDGE_MS = 1_500L
-        const val SETTLE_MS = 400L
+
+        /** The correction closes an error in about this long: a 40 ms error asks for 2%, 60 ms or more for the 3% bound. */
+        const val HORIZON_MS = 2_000.0
+        const val MAX_CORRECTION = 0.03f
         const val ACTIVE_UNTIL_PROGRESS = 0.9f
 
         /** The matched rate of a mix is never more than 10% away from the user's own speed, either way. */
         const val MIN_RATE = 0.9f
         const val MAX_RATE = 1.1f
 
-        /** After the mix the rate eases back to 1.0 by this much every [EASE_INTERVAL_MS]. */
+        /** The rate moves by at most this much every [EASE_INTERVAL_MS]. */
         const val EASE_STEP = 0.005f
         const val EASE_INTERVAL_MS = 100L
     }
@@ -202,6 +207,50 @@ object RateSlew {
             target < current - maxStep -> current - maxStep
             else -> target
         }
+}
+
+/**
+ * The slow rate changes of B2: the return to normal speed after a matched mix, and the outgoing track's move toward the meeting
+ * tempo during the blend. Both follow a smooth (cosine) curve, so there is no kink at either end, and both are far gentler than
+ * [PhaseLock.EASE_STEP] per tick (the first build eased back at 5% a second, faster than DJs move a pitch fader).
+ */
+object RateEase {
+    /** The return to normal speed takes 8 bars of the playing song, held to 10-20 s (DJ practice: slow, in inaudible steps). */
+    const val BACK_BARS = 8
+    const val BACK_MIN_MS = 10_000L
+    const val BACK_MAX_MS = 20_000L
+
+    /** The outgoing track reaches the meeting tempo over half the blend, held to 2-6 s. */
+    const val OUTGOING_RAMP_MIN_MS = 2_000L
+    const val OUTGOING_RAMP_MAX_MS = 6_000L
+
+    /** 0..1 through a raised-cosine curve (slope 0 at both ends, at most 1.57 times the straight line in the middle). */
+    fun smooth(fraction: Float): Float {
+        val f = fraction.coerceIn(0f, 1f)
+        return (0.5 - 0.5 * kotlin.math.cos(kotlin.math.PI * f)).toFloat()
+    }
+
+    /** The rate [elapsedMs] into a change of [durationMs] from [from] to [to]. */
+    fun rateAt(
+        from: Float,
+        to: Float,
+        elapsedMs: Long,
+        durationMs: Long,
+    ): Float {
+        if (durationMs <= 0L) return to
+        return from + (to - from) * smooth(elapsedMs.toFloat() / durationMs)
+    }
+
+    /** How long the return to 1.0 takes for a song of beat period [beatMs] (media ms) playing at [rate]. */
+    fun backMs(
+        beatMs: Double,
+        rate: Float,
+    ): Long {
+        if (beatMs <= 0.0 || rate <= 0f) return BACK_MIN_MS
+        return (BACK_BARS * 4 * beatMs / rate).toLong().coerceIn(BACK_MIN_MS, BACK_MAX_MS)
+    }
+
+    fun outgoingRampMs(fadeMs: Long): Long = (fadeMs / 2).coerceIn(OUTGOING_RAMP_MIN_MS, OUTGOING_RAMP_MAX_MS)
 }
 
 /**
@@ -225,21 +274,38 @@ class TickGate(
 /**
  * The whole loop of one matched mix, with time passed in: every [PhaseLock.EASE_INTERVAL_MS] it measures the beat error of the
  * two playing positions, asks the [PhaseLock] for a rate, and moves the applied rate toward it by at most
- * [PhaseLock.EASE_STEP] per tick ([RateSlew], so a nudge is a ramp, never a step). The engine only feeds it positions and
- * applies [Tick.rate]; the statistics for the `match done` log line are kept here.
+ * [PhaseLock.EASE_STEP] per tick ([RateSlew], so a correction is a ramp, never a step). With the B2 split the outgoing track
+ * also moves, from [outgoingStart] to [outgoingTarget] over [outgoingRampMs]; the incoming track is heard at its (locked)
+ * relative rate times the outgoing speed, so the pair keeps one tempo while both move. The engine only feeds it positions and
+ * applies [Tick.incomingRate] and [Tick.outgoingRate]; the statistics for the `match done` log line are kept here.
  */
 class PhaseLockLoop(
     val baseRate: Float,
     private val outBeatsMs: IntArray,
     private val incBeatsMs: IntArray,
     private val periodMs: Double,
+    private val outgoingTarget: Float = 1f,
+    private val outgoingRampMs: Long = 0L,
+    private val outgoingStart: Float = 1f,
 ) {
     private val gate = TickGate(PhaseLock.EASE_INTERVAL_MS)
-    private val lock = PhaseLock(baseRate, rampMs = RAMP_MS)
+    private val lock = PhaseLock(baseRate)
+    private var startedAtMs = 0L
+    private var started = false
 
-    /** The rate applied to the incoming track now. */
+    /** The locked rate of the incoming track relative to the outgoing one now. */
     var rate: Float = baseRate
         private set
+
+    /** The speed of the outgoing track now (relative to the user's own speed). */
+    var outgoingRate: Float = outgoingStart
+        private set
+
+    /** What the incoming track is heard at now (relative to the user's own speed): the locked rate times the outgoing speed. */
+    val incomingRate: Float get() = rate * outgoingRate
+
+    /** The incoming rate before the first tick: the whole tempo change on top of where the outgoing track is. */
+    val initialIncomingRate: Float get() = baseRate * outgoingStart
 
     var samples: Int = 0
         private set
@@ -247,13 +313,17 @@ class PhaseLockLoop(
         private set
     var maxAbsErrorMs: Double = 0.0
         private set
-    val nudges: Int get() = lock.nudges
+    val corrections: Int get() = lock.corrections
 
     class Tick(
         val errorMs: Double?,
+        /** The locked relative rate (what [PhaseLock] asked for after the slew). */
         val rate: Float,
-        val rateChanged: Boolean,
-        val nudgeStarted: Boolean,
+        val incomingRate: Float,
+        val outgoingRate: Float,
+        val incomingChanged: Boolean,
+        val outgoingChanged: Boolean,
+        val correctionStarted: Boolean,
         val medianMs: Double?,
     )
 
@@ -263,7 +333,7 @@ class PhaseLockLoop(
         incPositionMs: Long,
     ): Double? = BeatPhase.errorMs(outBeatsMs, outPositionMs, incBeatsMs, incPositionMs, baseRate, periodMs)
 
-    /** One frame: null when no tick is due, else what was measured and the rate to apply. */
+    /** One frame: null when no tick is due, else what was measured and the rates to apply. */
     fun tick(
         nowMs: Long,
         progress: Float,
@@ -271,31 +341,47 @@ class PhaseLockLoop(
         incPositionMs: Long,
     ): Tick? {
         if (!gate.due(nowMs)) return null
+        if (!started) {
+            started = true
+            startedAtMs = nowMs
+        }
         val error = errorNow(outPositionMs, incPositionMs)
         if (error != null) {
             samples++
             if (abs(error) <= WITHIN_MS) withinTwentyMs++
             maxAbsErrorMs = max(maxAbsErrorMs, abs(error))
         }
-        val nudgesBefore = lock.nudges
+        val correctionsBefore = lock.corrections
         val target = lock.update(nowMs, progress, error)
-        val next = RateSlew.step(rate, target)
-        val changed = next != rate
-        rate = next
-        return Tick(error, rate, changed, lock.nudges != nudgesBefore, lock.lastMedianMs)
+        val nextRate = RateSlew.step(rate, target)
+        val incomingBefore = incomingRate
+        val outgoingBefore = outgoingRate
+        rate = nextRate
+        outgoingRate = RateEase.rateAt(outgoingStart, outgoingTarget, nowMs - startedAtMs, outgoingRampMs)
+        return Tick(
+            error,
+            rate,
+            incomingRate,
+            outgoingRate,
+            incomingRate != incomingBefore,
+            outgoingRate != outgoingBefore,
+            lock.corrections != correctionsBefore,
+            lock.lastMedianMs,
+        )
     }
 
     /** The `match done` statistics. */
     fun summary(): String {
         val share = if (samples > 0) "${round(100.0 * withinTwentyMs / samples).toInt()}%" else "n/a"
-        return "samples=$samples within20ms=$share maxAbsMs=${tenth(maxAbsErrorMs)} nudges=$nudges rate=$rate"
+        return "samples=$samples within20ms=$share maxAbsMs=${tenth(maxAbsErrorMs)} corrections=$corrections " +
+            "rate=${tenth4(incomingRate.toDouble())} outgoingRate=${tenth4(outgoingRate.toDouble())}"
     }
 
     companion object {
-        /** A nudge of [PhaseLock.NUDGE] takes this long to be reached (and again to be left) at [PhaseLock.EASE_STEP] per tick. */
-        const val RAMP_MS = 600L
         const val WITHIN_MS = 20.0
 
         fun tenth(value: Double): Double = round(value * 10.0) / 10.0
+
+        private fun tenth4(value: Double): Double = round(value * 10_000.0) / 10_000.0
     }
 }

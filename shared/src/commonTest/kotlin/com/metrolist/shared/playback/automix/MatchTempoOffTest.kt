@@ -7,8 +7,14 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * "Match tempo" is off by default and then changes nothing. The expected plans below are the literal output of the phase A
- * planner (captured from main before phase B existed) for twelve pairs, so any drift in the off path fails here.
+ * "Match tempo" is off by default and then changes nothing the option adds. The expected plans below are the literal output of
+ * the phase A planner for twelve pairs, so any drift in the off path fails here.
+ *
+ * They were captured from main before phase B existed and REGENERATED ON PURPOSE for the B2 tuning round (the owner approved
+ * a deliberate phase A change): a pair whose tempos are within 1% (#0, #4 octave-folded, #11) now blends 8 bars (15 s) instead
+ * of the 4 s that the old table gave the same-tempo case, a pair 1-7% apart or without edge evidence gets 4 bars (7.5 s, 16
+ * beats) instead of 4 s (#1, #2, #7), and the 70-74 BPM pair (#10) gets 4 bars held to the 8 s (12 s advanced) ceiling instead
+ * of 5.1 s (8.6 s advanced). Pairs the new rules leave alone (#3, #5, #6, #8, #9) are unchanged to the millisecond.
  */
 class MatchTempoOffTest {
     private class Spec(
@@ -30,18 +36,18 @@ class MatchTempoOffTest {
 
     private val specs =
         listOf(
-            Spec(128f, 240, 128f, 220, 0.9f, 0.8f, 236_000, 240_000, 200, 4_000, PlanStyle.MIX, "smart-duration"),
-            Spec(128f, 240, 132f, 200, 0.9f, 0.8f, 236_000, 240_000, 200, 4_000, PlanStyle.MIX, "smart-duration"),
-            Spec(128f, 240, 120f, 260, 0.9f, 0.8f, 236_000, 240_000, 200, 4_000, PlanStyle.MIX, "smart-duration"),
+            Spec(128f, 240, 128f, 220, 0.9f, 0.8f, 225_000, 240_000, 200, 15_000, PlanStyle.MIX, "smart-duration"),
+            Spec(128f, 240, 132f, 200, 0.9f, 0.8f, 232_500, 240_000, 200, 7_500, PlanStyle.MIX, "smart-duration"),
+            Spec(128f, 240, 120f, 260, 0.9f, 0.8f, 232_500, 240_000, 200, 7_500, PlanStyle.MIX, "smart-duration"),
             Spec(100f, 200, 110f, 180, 0.9f, 0.8f, 192_000, 200_000, 200, 8_000, PlanStyle.MIX, "smart-duration"),
-            Spec(145f, 210, 72.5f, 210, 0.9f, 0.8f, 203_586, 210_000, 200, 6_414, PlanStyle.MIX, "smart-duration"),
+            Spec(145f, 210, 72.5f, 210, 0.9f, 0.8f, 196_966, 210_000, 200, 13_034, PlanStyle.MIX, "smart-duration"),
             Spec(90f, 300, 140f, 250, 0.9f, 0.8f, 293_333, 300_000, 200, 6_667, PlanStyle.MIX, "smart-duration", 289_333, 10_667),
             Spec(128f, 240, 128f, 220, 0.9f, 0.1f, 232_031, 239_531, 0, 7_500, PlanStyle.MIX, "automix-planned-beat-only"),
-            Spec(128f, 240, 128f, 220, 0.4f, 0.8f, 236_000, 240_000, 200, 4_000, PlanStyle.MIX, "smart-duration"),
+            Spec(128f, 240, 128f, 220, 0.4f, 0.8f, 232_500, 240_000, 200, 7_500, PlanStyle.MIX, "smart-duration"),
             Spec(128f, 240, 128f, 220, 0.1f, 0.1f, 232_000, 240_000, 450, 8_000, PlanStyle.TIMED, "automix-planned-low-confidence"),
             Spec(174f, 180, 170f, 190, 0.95f, 0.7f, 175_172, 180_000, 200, 4_828, PlanStyle.MIX, "smart-duration"),
-            Spec(70f, 300, 74f, 280, 0.8f, 0.6f, 294_857, 300_000, 200, 5_143, PlanStyle.MIX, "smart-duration", 291_429, 8_571),
-            Spec(128f, 100, 128f, 100, 0.9f, 0.8f, 95_625, 100_000, 200, 4_375, PlanStyle.MIX, "smart-duration"),
+            Spec(70f, 300, 74f, 280, 0.8f, 0.6f, 292_000, 300_000, 200, 8_000, PlanStyle.MIX, "smart-duration", 288_000, 12_000),
+            Spec(128f, 100, 128f, 100, 0.9f, 0.8f, 85_000, 100_000, 200, 15_000, PlanStyle.MIX, "smart-duration"),
         )
 
     private fun plan(

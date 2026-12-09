@@ -500,7 +500,8 @@ class TempoMatchTest {
                 mixIn = listOf(MixCandidate(32_000, 0.8f, MixCandidateType.MAIN_DROP), MixCandidate(200, 0.36f, MixCandidateType.PICKUP)),
             )
         val p = AutomixPlanner.plan(PlannerTrack("o", outMs), PlannerTrack("n", incMs), out, inc, 0L)
-        assertTrue(p.incomingCueMs in 20_000L..32_500L, "cue ${p.incomingCueMs}")
+        // The drop is at 32 s and the blend is 8 bars (B2; 4 s before), so the track starts about 15 s ahead of it.
+        assertTrue(p.incomingCueMs in 12_000L..32_500L, "cue ${p.incomingCueMs}")
     }
 
     @Test

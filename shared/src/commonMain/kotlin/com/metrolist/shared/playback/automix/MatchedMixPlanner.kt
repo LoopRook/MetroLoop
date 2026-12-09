@@ -149,7 +149,12 @@ internal object MatchedMixPlanner {
         val endMs = outBeats[endIndex].toLong()
         val fadeMs = endMs - startMs
         if (startMs < 0L || fadeMs < C.MIN_VALID_WINDOW_MS) return null
-        if (bars == 0 && fadeMs < plan.fadeDurationMs - period.toLong() - 1) return null
+        // An ordinary blend may not come out shorter than phase A's. A long phase A blend (B2) may: snapping the end to a beat can
+        // leave the end more than 4 s before the content end, and the lead rule above then shortens the window; the match is kept
+        // as long as what is left is still an ordinary blend (4 bars).
+        val phaseALong = plan.fadeDurationMs > C.BLEND_SHORT_BARS * C.BEATS_PER_BAR * period + period
+        val shortest = if (phaseALong) C.BLEND_SHORT_BARS * C.BEATS_PER_BAR * period - period else plan.fadeDurationMs - period - 1.0
+        if (bars == 0 && fadeMs < shortest) return null
 
         val shouldStart = position > min(C.MIN_START_POSITION_MS, startMs) && position >= startMs && position < endMs
         return plan.copy(
@@ -159,14 +164,22 @@ internal object MatchedMixPlanner {
             incomingCueMs = cue,
             fadeDurationMs = fadeMs,
             reason = if (bars != 0) REASON_BEATMATCHED_LONG else REASON_BEATMATCHED,
-            match = base.copy(incomingRate = decision.rate, longBlendBars = bars, reason = decision.reason, beatMs = period),
+            match =
+                base.copy(
+                    incomingRate = decision.rate,
+                    outgoingRate = decision.outgoingRate,
+                    longBlendBars = bars,
+                    reason = decision.reason,
+                    beatMs = period,
+                ),
         )
     }
 
     /**
      * 16 or 8 bars when both tracks carry a long, steady stretch for it: the outgoing outro covers the whole blend, the
-     * incoming intro covers everything the incoming track plays during it, both stretches are steady, the keys do not clash,
-     * and the blend fits the limits (32 s, 40% of either track). Else 0, and the phase A length stays.
+     * incoming intro covers everything the incoming track plays during it, both stretches are steady, the keys do not clash
+     * (Camelot, see [KeyCompat]), and the blend fits the limits (32 s, 40% of either track). Else 0, and the phase A length
+     * stays (which, since B2, is itself sized from the same edges).
      */
     private fun longBlendBars(
         out: TrackAnalysis,
@@ -181,11 +194,12 @@ internal object MatchedMixPlanner {
     ): Int {
         val outroStart = out.outroStartMs?.toLong() ?: return 0
         val introEnd = inc.introEndMs?.toLong() ?: return 0
-        if (!keyClose(out, inc)) return 0
+        // Keys are a weak hint (B2): an unknown or untrusted key never blocks, a clash on the Camelot wheel keeps the blend short.
+        if (KeyCompat.verdict(out, inc) == KeyVerdict.CLASH) return 0
         val endMs = outBeats[endIndex].toDouble()
         if (endMs < contentEnd - C.LEAD_EXTRA_MS) return 0
         val edge = C.LONG_BLEND_EDGE_BEATS * period
-        for (bars in intArrayOf(C.LONG_BLEND_BARS_LONG, C.LONG_BLEND_BARS_SHORT)) {
+        for (bars in intArrayOf(C.BLEND_LONGEST_BARS, C.BLEND_LONG_BARS)) {
             val fade = bars * 4 * period
             if (fade > C.LONG_BLEND_MAX_MS) continue
             if (fade > C.MAX_FADE_TRACK_FRACTION * endMs || fade > C.MAX_FADE_TRACK_FRACTION * nextDuration) continue
@@ -197,12 +211,6 @@ internal object MatchedMixPlanner {
         }
         return 0
     }
-
-    /** Keys are a weak hint: an unknown or untrusted key never blocks, a clash of more than four semitones does. */
-    private fun keyClose(
-        a: TrackAnalysis,
-        b: TrackAnalysis,
-    ): Boolean = AutomixPlanner.keyDistance(a, b)?.let { it <= C.KEY_CLOSE_SEMITONES } ?: true
 
     /** True when the level over [fromMs, toMs) is steady: enough samples and a standard deviation within 30% of the mean. */
     internal fun steady(

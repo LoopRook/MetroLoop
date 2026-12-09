@@ -366,7 +366,8 @@ object AutomixPlanner {
         val beatOut = beatMs(out)
 
         // Fade length: the plain overlap, stretched so the incoming intro fits, held inside the window limits.
-        val overlap = overlapMs(out, inc)
+        val blend = overlapMs(out, inc, contentEnd, nextDuration, barsTrusted = true)
+        val overlap = blend.ms
         val minFade =
             if (beatOut > 0.0) {
                 (C.MIN_FADE_BEATS * beatOut).coerceIn(C.MIN_FADE_FLOOR_MS, C.MIN_FADE_CEIL_MS)
@@ -379,6 +380,7 @@ object AutomixPlanner {
                 end = anchor,
                 nextDuration = nextDuration,
                 settings = settings,
+                longBlendMs = if (blend.long) overlap else 0.0,
             )
 
         val latest = incomingSkipLimit(nextDuration, inc)
@@ -446,12 +448,14 @@ object AutomixPlanner {
         end: Double,
         nextDuration: Long,
         settings: PlannerSettings,
+        longBlendMs: Double = 0.0,
     ): Double {
         val cap = if (settings.advanced) C.MAX_FADE_MS else C.MAX_FADE_NO_TRAITS_MS
+        // A long blend (B2) is allowed past the usual 8 s / 12 s and 16-beat ceilings, but never past the 40% rules below.
         val raw =
             minOf(
-                limit,
-                cap.toDouble(),
+                maxOf(limit, longBlendMs),
+                maxOf(cap.toDouble(), longBlendMs),
                 C.MAX_FADE_TRACK_FRACTION * end,
                 C.MAX_FADE_TRACK_FRACTION * nextDuration,
             )
@@ -490,7 +494,7 @@ object AutomixPlanner {
         val audible = inc.audibleStartMs.toLong()
         val distinctMixIn = cue > audible + C.DISTINCT_MIX_IN_MS
         val lead = if (distinctMixIn) (cue - audible).toDouble() else 0.0
-        val wanted = max(overlapMs(out, inc), lead + C.INTRO_FADE_SHARE * minFade)
+        val wanted = max(overlapMs(out, inc, contentEnd, nextDuration, barsTrusted = false).ms, lead + C.INTRO_FADE_SHARE * minFade)
 
         val reach = max(min(minFade, maxFade), fadeFloor(endMs.toDouble(), nextDuration).toDouble())
         var count = beatCount(wanted, beat, reach, maxFade, perBar, nextDuration / 2)
@@ -773,21 +777,49 @@ object AutomixPlanner {
 
     // ---- Fade length and alignment --------------------------------------------------------------------------------
 
+    /** The plain overlap of a pair: its length in ms and whether it is a long blend (more than the ordinary 4 bars). */
+    internal class Overlap(
+        val ms: Double,
+        val bars: Int,
+        val long: Boolean,
+    )
+
     /**
-     * Base overlap in ms: 16 beats of the outgoing track, 8 when the tempos are within 7% and the keys are close.
-     * Held to 4 s (6 s from 140 BPM) at the least and 12 s at the most. The caller further limits it.
+     * B2 tuning: the base overlap, in whole bars, from the song edges (see [BlendLength]): the shorter of the outgoing outro
+     * and the incoming intro, 4 bars at the most unless the pair may take a long blend, 8 bars when it may (16 when both edges
+     * are 16 bars long and steady). A pair may blend long without any rate change when its tempos are within 1% (after octave
+     * folding, from the beat grids), both grids are trusted (beats and bars) and the keys do not clash on the Camelot wheel;
+     * the drift the remaining gap causes is held to [C.DRIFT_BUDGET_MS]. [barsTrusted] false (a beat-only mix) never blends long.
+     * Held to 4 s (6 s from 140 BPM) at the least and, for an ordinary blend, 12 s at the most. The caller further limits it.
+     * This replaces Obsidian's 16-beat overlap (8 beats for close tempo and key), which gave the same-tempo pair the shorter one.
      */
     private fun overlapMs(
         out: TrackAnalysis,
         inc: TrackAnalysis,
-    ): Double {
+        contentEnd: Long,
+        nextDuration: Long,
+        barsTrusted: Boolean,
+    ): Overlap {
         val beat = beatMs(out)
-        if (beat <= 0.0 || inc.bpm <= 0f) return C.OVERLAP_FALLBACK_MS
-        val ratio = foldedTempoRatio(out.bpm.toDouble(), inc.bpm.toDouble())
-        val keyClose = keyDistance(out, inc)?.let { it <= C.KEY_CLOSE_SEMITONES } ?: true
-        val beats = if (abs(1.0 - ratio) <= C.TEMPO_CLOSE && keyClose) C.OVERLAP_BEATS_SHORT else C.OVERLAP_BEATS_LONG
+        if (beat <= 0.0 || inc.bpm <= 0f) return Overlap(C.OVERLAP_FALLBACK_MS, 0, false)
+        val barMs = C.BEATS_PER_BAR * beat
+        val gap = abs(1.0 - foldedTempoRatio(TempoMatcher.tempoBpm(out), TempoMatcher.tempoBpm(inc)))
+        val gridsTrusted =
+            out.beatConfidence >= C.MATCH_MIN_BEAT_CONFIDENCE && inc.beatConfidence >= C.MATCH_MIN_BEAT_CONFIDENCE && barsTrusted
+        val longAllowed = gridsTrusted && gap <= C.SAME_TEMPO_GAP && KeyCompat.verdict(out, inc) != KeyVerdict.CLASH
+
+        val outro = out.outroStartMs?.let { (contentEnd - it).toDouble() }?.takeIf { it > 0.0 }
+        val intro = inc.introEndMs?.let { (it - inc.audibleStartMs).toDouble() }?.takeIf { it > 0.0 }
+        val sixteen = C.BLEND_LONGEST_BARS * barMs
+        val steady =
+            longAllowed && MatchedMixPlanner.steady(out.energyCurve, contentEnd - sixteen, contentEnd.toDouble()) &&
+                MatchedMixPlanner.steady(inc.energyCurve, inc.audibleStartMs.toDouble(), inc.audibleStartMs + sixteen)
+        val maxMs = min(C.LONG_BLEND_MAX_MS, C.LONG_BLEND_TRACK_FRACTION * min(contentEnd, nextDuration))
+        val bars = BlendLength.bars(outro, intro, barMs, longAllowed, steady, driftGap = gap, maxMs = maxMs)
         val floor = if (out.bpm >= C.FAST_TEMPO_BPM) C.OVERLAP_MIN_FAST_MS else C.OVERLAP_MIN_MS
-        return (beats * beat).coerceIn(floor, C.MAX_FADE_MS.toDouble())
+        val long = bars > C.BLEND_SHORT_BARS
+        val ceiling = if (long) C.LONG_BLEND_MAX_MS else C.MAX_FADE_MS.toDouble()
+        return Overlap((bars * barMs).coerceIn(floor, ceiling), bars, long)
     }
 
     /** Next tempo over current, with the next folded by octaves into 0.67..1.5 of the current. */
@@ -800,21 +832,6 @@ object AutomixPlanner {
         while (folded / current > C.TEMPO_OCTAVE_HIGH) folded /= 2
         while (folded / current < C.TEMPO_OCTAVE_LOW) folded *= 2
         return folded / current
-    }
-
-    /**
-     * Semitone distance of the two trusted keys (+1 when the modes differ), or null when either key is missing or not
-     * trusted. Key confidence is a weak hint, so a null never blocks anything.
-     */
-    internal fun keyDistance(
-        a: TrackAnalysis,
-        b: TrackAnalysis,
-    ): Int? {
-        val ka = a.key?.takeIf { a.keyConfidence >= C.KEY_TRUST } ?: return null
-        val kb = b.key?.takeIf { b.keyConfidence >= C.KEY_TRUST } ?: return null
-        val up = (ka.pitchClass - kb.pitchClass + C.SEMITONES) % C.SEMITONES
-        val down = (kb.pitchClass - ka.pitchClass + C.SEMITONES) % C.SEMITONES
-        return min(up, down) + if (ka.minor != kb.minor) 1 else 0
     }
 
     /**

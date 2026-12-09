@@ -118,14 +118,24 @@ object PlannerConstants {
     /** A metre reported by the analyser outside this range is ignored. */
     const val MIN_BEATS_PER_BAR = 2
     const val MAX_BEATS_PER_BAR = 12
-    const val OVERLAP_BEATS_LONG = 16
-    const val OVERLAP_BEATS_SHORT = 8
     const val MIN_FADE_BEATS = 4
     const val MAX_FADE_BEATS = 16
 
-    /** Tempos this close (after octave folding) are "the same tempo" for the shorter overlap. */
-    const val TEMPO_CLOSE = 0.07
-    const val KEY_CLOSE_SEMITONES = 4
+    // B2 tuning: the blend is sized in whole bars from the song edges (BlendPlanning.kt), replacing the 16/8 beat table.
+
+    /** Tempos this close (after octave folding) count as "the same tempo" and may blend long even without Match tempo. */
+    const val SAME_TEMPO_GAP = 0.01
+
+    /** Without a rate change a tempo gap pulls the beats apart: the blend may let them drift this far at most. */
+    const val DRIFT_BUDGET_MS = 60.0
+    const val BLEND_MIN_BARS = 2
+
+    /** The ordinary blend (the old 16 beats) and the cap for a pair that may not blend long. */
+    const val BLEND_SHORT_BARS = 4
+
+    /** The longest blend by default; 16 bars only when both edges are 16 bars long and steady. */
+    const val BLEND_LONG_BARS = 8
+    const val BLEND_LONGEST_BARS = 16
     const val FAST_TEMPO_BPM = 140f
     const val OVERLAP_MIN_MS = 4_000.0
     const val OVERLAP_MIN_FAST_MS = 6_000.0
@@ -198,10 +208,11 @@ object PlannerConstants {
     /** A beat grid shorter than this many beats is too short to phase-lock on. */
     const val MATCH_MIN_BEATS = 32
 
-    /** A long blend is 8 or 16 bars of four beats, never longer than 32 s, and only for a matched pair. */
-    const val LONG_BLEND_BARS_SHORT = 8
-    const val LONG_BLEND_BARS_LONG = 16
+    /** A long blend is never longer than 32 s. */
     const val LONG_BLEND_MAX_MS = 32_000.0
+
+    /** Without a rate change a long blend (over 4 bars) may take at most this share of the shorter of the two songs. */
+    const val LONG_BLEND_TRACK_FRACTION = 0.25
 
     /** Steady section: the energy over the span varies by at most this coefficient of variation (standard deviation over mean). */
     const val LONG_BLEND_STEADY_CV = 0.30

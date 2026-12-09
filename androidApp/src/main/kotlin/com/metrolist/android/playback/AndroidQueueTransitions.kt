@@ -22,7 +22,7 @@ import com.metrolist.shared.playback.automix.MixTiming // MetroLoop: Automix
 import com.metrolist.shared.playback.automix.PhaseLock // MetroLoop: Automix phase B
 import com.metrolist.shared.playback.automix.PhaseLockLoop // MetroLoop: Automix phase B
 import com.metrolist.shared.playback.automix.PlannedMixWindow // MetroLoop: T12
-import com.metrolist.shared.playback.automix.RateSlew // MetroLoop: Automix phase B
+import com.metrolist.shared.playback.automix.RateEase // MetroLoop: Automix B2
 import com.metrolist.shared.playback.automix.StartLatencyTracker // MetroLoop: Automix phase B
 import com.metrolist.shared.playback.automix.TrackAnalysis // MetroLoop: Automix
 import com.metrolist.shared.playback.automix.plainCrossfadeMixWindow // MetroLoop: T12
@@ -139,6 +139,13 @@ internal class AndroidQueueTransitions(
     private var automixGrids: MatchGrids? = null
     private val startLatency = StartLatencyTracker()
     private var rateEaseJob: Job? = null
+
+    // MetroLoop: Automix B2. The speed the running ease-back has reached (1 when none runs), so a matched mix that starts during it
+    // takes the outgoing track's speed from there instead of jumping to 1.
+    private var easingRate = 1f
+
+    // MetroLoop: Automix B2. True while a matched mix has moved the outgoing track off its own speed (the meeting tempo).
+    private var outgoingMoved = false
     private var missedWindowKey: String? = null
     private val queuePreCacheScheduler = QueuePreCacheScheduler(scope)
     private val deferredSabrCacheSongs = linkedMapOf<String, SongItem>()
@@ -804,10 +811,10 @@ internal class AndroidQueueTransitions(
                             )
                         }
                     }
-                if (matchRun != null) player.setNextPlaybackRate(matchRun.baseRate)
+                if (matchRun != null) player.setNextPlaybackRate(matchRun.initialIncomingRate)
                 if (mix != null && holdMs > 0L) player.holdNextPlaybackAtStart(holdMs)
                 if (!isPreloadedPlaybackModeCurrent() || !player.startNextPlayback()) {
-                    if (matchRun != null) player.setNextPlaybackRate(1f)
+                    if (matchRun != null) abandonMatch()
                     val advanceAfterAbort = crossfadeCompletionGuard.takeConsumedCompletion()
                     crossfadeCompletionGuard.clear()
                     cancelNextTrackPreload(resetAttempt = false)
@@ -828,7 +835,7 @@ internal class AndroidQueueTransitions(
                     delay(CROSSFADE_UPDATE_INTERVAL_MS.milliseconds)
                 }
                 if (!isPreloadedPlaybackModeCurrent() || !player.isPreloadedPlaybackActive(token) || !player.isNextPlaybackRendering) {
-                    if (matchRun != null) player.setNextPlaybackRate(1f)
+                    if (matchRun != null) abandonMatch()
                     val advanceAfterAbort = crossfadeCompletionGuard.takeConsumedCompletion()
                     crossfadeCompletionGuard.clear()
                     cancelNextTrackPreload()
@@ -868,8 +875,9 @@ internal class AndroidQueueTransitions(
                     )
                     if (matchRun != null) {
                         Timber.tag(AUTOMIX_TAG).i(
-                            "match start rate=%.4f octave=%.1f bpm=%.1f->%.1f holdMs=%d startLatencyMs=%d beatOffsetMs=%s bars=%d",
+                            "match start rate=%.4f outgoingRate=%.4f octave=%.1f bpm=%.1f->%.1f holdMs=%d startLatencyMs=%d beatOffsetMs=%s bars=%d",
                             matchRun.baseRate,
+                            matchRun.outgoingTarget,
                             matchRun.octave,
                             matchRun.outgoingBpm,
                             matchRun.incomingBpm,
@@ -902,6 +910,7 @@ internal class AndroidQueueTransitions(
                     }
                     if (!isPreloadedPlaybackModeCurrent() || !player.isPreloadedPlaybackActive(token)) {
                         val advanceAfterAbort = crossfadeCompletionGuard.takeConsumedCompletion()
+                        if (matchRun != null) abandonMatch()
                         player.setTransitionVolume(100f)
                         crossfadeFramesActive = false
                         crossfadeController.cancel()
@@ -938,7 +947,9 @@ internal class AndroidQueueTransitions(
                         lastGain = incomingGain
                     }
                     // MetroLoop: Automix phase B3 keeps the two beats together by nudging the incoming speed.
-                    if (matchRun != null && crossfadeSkip == null) matchRun.step(player, SystemClock.elapsedRealtime(), progress)
+                    if (matchRun != null && crossfadeSkip == null) {
+                        if (matchRun.step(player, SystemClock.elapsedRealtime(), progress)) outgoingMoved = true
+                    }
                     player.setCrossfadeVolumes(outgoingGain * 100f, incomingGain * 100f)
                     crossfadeController.update(
                         progress = progress,
@@ -953,10 +964,11 @@ internal class AndroidQueueTransitions(
                 var advanceAfterAbort = false
                 // MetroLoop: Automix phase B. An ease-back still running from an earlier mix belongs to the outgoing track, which is
                 // dropped at the swap; stop it first so it cannot touch the incoming one, and give the outgoing track its own
-                // speed back if the swap does not happen.
-                val easingOutgoing = rateEaseJob != null
+                // speed back if the swap does not happen (B2: also when this mix moved the outgoing track to the meeting tempo).
+                val easingOutgoing = rateEaseJob != null || outgoingMoved
                 rateEaseJob?.cancel()
                 rateEaseJob = null
+                easingRate = 1f
                 if (
                     expectedInstanceId == player.currentPlaybackInstanceId && isPreloadedPlaybackModeCurrent() &&
                     player.swapToPreloadedQueueNext(token, resource, preloadedQueueSongForPromotion())
@@ -980,7 +992,9 @@ internal class AndroidQueueTransitions(
                     }
                     if (matchRun != null) {
                         Timber.tag(AUTOMIX_TAG).i("match done %s", matchRun.summary())
-                        easeRateBack(matchRun.currentRate)
+                        // The outgoing track (and its speed) left with the swap.
+                        outgoingMoved = false
+                        easeRateBack(matchRun.incomingRate, matchRun.backMs())
                     }
                 } else {
                     crossfadeController.cancel()
@@ -988,6 +1002,7 @@ internal class AndroidQueueTransitions(
                     player.setCrossfadeVolumes(100f, 0f)
                     if (matchRun != null) player.setNextPlaybackRate(1f)
                     if (easingOutgoing) player.setPrimaryPlaybackRate(1f)
+                    outgoingMoved = false
                     cancelNextTrackPreload(resetAttempt = false)
                     if (mix != null) Timber.tag(AUTOMIX_TAG).w("mix ended without a swap cur=%s next=%s", mix.trackId, mix.nextTrackId)
                     if (!advanceAfterAbort && expectedInstanceId == player.currentPlaybackInstanceId) player.skipToNext()
@@ -1017,13 +1032,28 @@ internal class AndroidQueueTransitions(
         val outBeats = grids.outgoing.beatTimesMs()
         val incBeats = grids.incoming.beatTimesMs()
         if (outBeats.size < 2 || incBeats.size < 2 || match.beatMs <= 0.0) return null
+        // B2: an ease-back still running from the previous mix hands its speed over: the outgoing track starts from where it
+        // is and moves to the meeting tempo (never a jump to 1).
+        val outgoingStart = if (rateEaseJob != null) easingRate else 1f
+        rateEaseJob?.cancel()
+        rateEaseJob = null
+        easingRate = 1f
         return MatchRun(
             match.incomingRate,
+            match.outgoingRate,
             match.octave,
             match.outgoingBpm,
             match.incomingBpm,
             match.longBlendBars,
-            PhaseLockLoop(match.incomingRate, outBeats, incBeats, match.beatMs),
+            PhaseLockLoop(
+                match.incomingRate,
+                outBeats,
+                incBeats,
+                match.beatMs,
+                outgoingTarget = match.outgoingRate,
+                outgoingRampMs = RateEase.outgoingRampMs(mix.endMs - mix.startMs),
+                outgoingStart = outgoingStart,
+            ),
             grids.incoming,
         )
     }
@@ -1035,6 +1065,7 @@ internal class AndroidQueueTransitions(
      */
     private class MatchRun(
         val baseRate: Float,
+        val outgoingTarget: Float,
         val octave: Double,
         val outgoingBpm: Double,
         val incomingBpm: Double,
@@ -1044,32 +1075,41 @@ internal class AndroidQueueTransitions(
     ) {
         private var lastLogMs = 0L
         private var logged = false
-        val currentRate: Float get() = loop.rate
+        val incomingRate: Float get() = loop.incomingRate
+        val initialIncomingRate: Float get() = loop.initialIncomingRate
+
+        /** How long the incoming song, once it is the only one, takes to return to its own speed (see [RateEase.backMs]). */
+        fun backMs(): Long = RateEase.backMs(incoming.beats?.intervalMs?.toDouble() ?: 0.0, loop.incomingRate)
 
         /** How far into the incoming track the pre-rolled cue may go (see [BeatPhase.cueLimitMs]). */
         fun cueLimitMs(fadeMs: Long): Long = BeatPhase.cueLimitMs(incoming, fadeMs, baseRate)
 
         fun offsetNow(player: AndroidPlaybackPlayer): Double? = loop.errorNow(player.getRealtimePositionMs(), player.nextPlaybackPositionMs)
 
+        /** One frame; true when the outgoing track is now off its own speed (so the caller knows to give it back). */
         fun step(
             player: AndroidPlaybackPlayer,
             nowMs: Long,
             progress: Float,
-        ) {
-            val tick = loop.tick(nowMs, progress, player.getRealtimePositionMs(), player.nextPlaybackPositionMs) ?: return
-            if (tick.rateChanged) player.setNextPlaybackRate(tick.rate)
-            if (tick.nudgeStarted || !logged || nowMs - lastLogMs >= LOG_INTERVAL_MS) {
+        ): Boolean {
+            val tick = loop.tick(nowMs, progress, player.getRealtimePositionMs(), player.nextPlaybackPositionMs)
+            if (tick == null) return loop.outgoingRate != 1f
+            if (tick.incomingChanged) player.setNextPlaybackRate(tick.incomingRate)
+            if (tick.outgoingChanged) player.setPrimaryPlaybackRate(tick.outgoingRate)
+            if (tick.correctionStarted || !logged || nowMs - lastLogMs >= LOG_INTERVAL_MS) {
                 logged = true
                 lastLogMs = nowMs
                 Timber.tag(AUTOMIX_TAG).d(
-                    "phase err=%sms rate=%.4f median=%sms nudges=%d progress=%.2f",
+                    "phase err=%sms rate=%.4f outgoingRate=%.4f median=%sms corrections=%d progress=%.2f",
                     tick.errorMs?.let { "%.1f".format(it) } ?: "n/a",
-                    tick.rate,
+                    tick.incomingRate,
+                    tick.outgoingRate,
                     tick.medianMs?.let { "%.1f".format(it) } ?: "n/a",
-                    loop.nudges,
+                    loop.corrections,
                     progress,
                 )
             }
+            return loop.outgoingRate != 1f
         }
 
         fun summary(): String = loop.summary()
@@ -1080,25 +1120,45 @@ internal class AndroidQueueTransitions(
     }
 
     /**
-     * After a matched mix the incoming track, now the current one, is still up to 10% faster or slower than the user's own
-     * speed; this moves its speed back by 0.005 every 100 ms (pitch stays locked, so there is no click, only a tempo that
-     * settles).
+     * After a matched mix the incoming track, now the current one, is still off the user's own speed (up to 5% with the B2
+     * split); this moves its speed back to 1.0 over [durationMs] (8 bars, 10-20 s, see [RateEase.backMs]) on a cosine curve,
+     * every 100 ms. Pitch stays locked, so there is no click, only a tempo that settles too slowly to hear.
      */
-    private fun easeRateBack(from: Float) {
+    private fun easeRateBack(
+        from: Float,
+        durationMs: Long,
+    ) {
         rateEaseJob?.cancel()
         rateEaseJob = null
+        easingRate = 1f
         if (from == 1f) return
         val instanceId = player.currentPlaybackInstanceId
+        easingRate = from
         rateEaseJob =
             scope.launch {
-                var rate = from
-                while (isActive && rate != 1f) {
+                var elapsed = 0L
+                while (isActive && elapsed < durationMs) {
                     delay(PhaseLock.EASE_INTERVAL_MS.milliseconds)
+                    elapsed += PhaseLock.EASE_INTERVAL_MS
                     // Another playback took over (a skip, a stop): its own rate was already reset with its player.
-                    rate = if (player.currentPlaybackInstanceId == instanceId) RateSlew.step(rate, 1f) else 1f
+                    if (player.currentPlaybackInstanceId != instanceId) {
+                        easingRate = 1f
+                        return@launch
+                    }
+                    val rate = RateEase.rateAt(from, 1f, elapsed, durationMs)
+                    easingRate = rate
                     player.setPrimaryPlaybackRate(rate)
                 }
+                easingRate = 1f
+                if (player.currentPlaybackInstanceId == instanceId) player.setPrimaryPlaybackRate(1f)
             }
+    }
+
+    /** A matched mix that did not run: both players get their own speed back. */
+    private fun abandonMatch() {
+        player.setNextPlaybackRate(1f)
+        player.setPrimaryPlaybackRate(1f)
+        outgoingMoved = false
     }
 
     fun cancelAndroidCrossfade() {
@@ -1113,9 +1173,11 @@ internal class AndroidQueueTransitions(
         }
         player.cancelNext()
         isCrossfading = false
-        if (rateEaseJob != null) {
+        if (rateEaseJob != null || outgoingMoved) {
             rateEaseJob?.cancel()
             rateEaseJob = null
+            easingRate = 1f
+            outgoingMoved = false
             player.setPrimaryPlaybackRate(1f)
         }
     }

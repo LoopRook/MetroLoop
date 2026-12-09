@@ -293,9 +293,9 @@ class AutomixPlannerTest {
         assertEquals("smart-duration", p.reason)
         assertEquals(PlanStyle.MIX, p.style)
         assertEquals(a4min, p.transitionEndMs)
-        // 8 beats of 500 ms (tempos within 7%, keys unknown).
-        assertEquals(4_000L, p.fadeDurationMs)
-        assertEquals(236_000L, p.transitionStartMs)
+        // B2: no structure info, so the ordinary blend: 16 beats (4 bars) of 500 ms. It used to be 8 beats (4 s) for a same-tempo pair.
+        assertEquals(8_000L, p.fadeDurationMs)
+        assertEquals(232_000L, p.transitionStartMs)
         assertEquals(p.transitionEndMs - p.transitionStartMs, p.fadeDurationMs)
         assertEquals(GainCurve.EQUAL_POWER, p.gainCurve, "phase A uses plain equal power")
         assertTrue(p.isRealMix && p.markerVisible && !p.blocked)
@@ -317,12 +317,16 @@ class AutomixPlannerTest {
         val cur = analysis("a", a4min, bpm = 87f)
         val next = analysis("b", a4min, bpm = 174f)
         val p = plan(track("a", a4min), track("b", a4min), cur, next)
-        // 8 beats of 689.7 ms = 5.5 s.
-        assertTrue(abs(p.fadeDurationMs - 5_517L) <= 1_000L, "fade ${p.fadeDurationMs}")
+        // B2: 87 and 174 BPM are one tempo after folding (the length consequence is in BlendPlanningTest); with no structure
+        // info the blend is the ordinary 4 bars, 16 beats of 689.7 ms, held to the 8 s ceiling.
+        assertEquals(1.0, AutomixPlanner.foldedTempoRatio(87.0, 174.0), 0.001)
+        assertTrue(abs(p.fadeDurationMs - 8_000L) <= 1_000L, "fade ${p.fadeDurationMs}")
     }
 
     @Test
-    fun keysOnlyChangeTheOverlapWhenTheyAreTrusted() {
+    fun keysOnlyChangeTheBlendWhenTheyAreTrustedAndTheEdgesAreKnown() {
+        // B2: Camelot compatibility replaces the semitone rule. A minor (8A) is compatible with C major (8B, its relative) and
+        // clashes with Eb major (5B). Only a pair that may blend long is affected, so the edges and the grids must be known.
         val aMinor = MusicalKey(pitchClass = 9, minor = true)
         val ebMajor = MusicalKey(pitchClass = 3, minor = false)
         val cMajor = MusicalKey(pitchClass = 0, minor = false)
@@ -331,13 +335,13 @@ class AutomixPlannerTest {
             nextKey: MusicalKey,
             confidence: Float,
         ): Long {
-            val cur = analysis("a", a4min, key = aMinor, keyConfidence = 0.4f)
-            val next = analysis("b", a4min, key = nextKey, keyConfidence = confidence)
+            val cur = matchAnalysis("a", a4min, bpm = 120f, outroStartMs = (a4min - 40_000).toInt(), key = aMinor, keyConfidence = 0.4f)
+            val next = matchAnalysis("b", a4min, bpm = 120f, introEndMs = 40_000, key = nextKey, keyConfidence = confidence)
             return plan(track("a", a4min), track("b", a4min), cur, next).fadeDurationMs
         }
-        assertEquals(8_000L, fade(ebMajor, 0.4f), "clashing trusted keys take the long overlap")
-        assertEquals(4_000L, fade(ebMajor, 0.1f), "a key below 0.25 confidence is ignored")
-        assertEquals(4_000L, fade(cMajor, 0.4f), "A minor and C major are close")
+        assertEquals(8_000L, fade(ebMajor, 0.4f), "clashing trusted keys stay at the ordinary 4 bars")
+        assertEquals(16_000L, fade(ebMajor, 0.1f), "a key below 0.25 confidence is ignored")
+        assertEquals(16_000L, fade(cMajor, 0.4f), "A minor and C major are relative keys: compatible, so 8 bars")
     }
 
     @Test
@@ -380,7 +384,8 @@ class AutomixPlannerTest {
         val out = analysis("a", a4min, contentEndMs = 238_000)
         val p = plan(track("a", a4min), track("b", a4min), out, analysis("b", a4min))
         assertEquals(238_000L, p.transitionEndMs)
-        assertEquals(234_000L, p.transitionStartMs)
+        // B2: a same-tempo pair without structure info blends 4 bars (8 s at 120 BPM), no longer the 4 s of 8 beats.
+        assertEquals(230_000L, p.transitionStartMs)
     }
 
     @Test
@@ -403,9 +408,10 @@ class AutomixPlannerTest {
 
     @Test
     fun theStartSnapsToAPhraseBoundaryWithinFourBeats() {
-        val cur = analysis("a", a4min, phrases = listOf(235_000))
+        // The 8 s blend of B2 would open at 232 s (a downbeat); a phrase boundary 1 s later, within 4 beats, wins over it.
+        val cur = analysis("a", a4min, phrases = listOf(233_000))
         val p = plan(track("a", a4min), track("b", a4min), cur, analysis("b", a4min))
-        assertEquals(235_000L, p.transitionStartMs, "a phrase boundary within 4 beats wins over the downbeat at 236 s")
+        assertEquals(233_000L, p.transitionStartMs, "a phrase boundary within 4 beats wins over the downbeat at 232 s")
     }
 
     // ---- Beat-only tier: trusted beats, untrusted bars (four-on-the-floor) ----------------------------------------------------
@@ -451,11 +457,11 @@ class AutomixPlannerTest {
         assertTrue(p.transitionStartMs in beats, "start ${p.transitionStartMs} is on a beat")
         assertTrue(p.transitionEndMs in beats, "end ${p.transitionEndMs} is on a beat")
         assertTrue(p.incomingCueMs in next.beatTimesMs().map { it.toLong() }.toSet(), "cue ${p.incomingCueMs} is on a beat")
-        // 8 beats of 500 ms; the window ends on the last beat before the content end.
-        assertEquals(8L, p.fadeDurationMs / 500L)
-        assertEquals(4_000L, p.fadeDurationMs)
+        // B2: 16 beats (4 bars) of 500 ms, the ordinary blend; the window ends on the last beat before the content end.
+        assertEquals(16L, p.fadeDurationMs / 500L)
+        assertEquals(8_000L, p.fadeDurationMs)
         assertEquals(239_230L, p.transitionEndMs)
-        assertEquals(235_230L, p.transitionStartMs)
+        assertEquals(231_230L, p.transitionStartMs)
         assertEquals(p.transitionEndMs - p.transitionStartMs, p.fadeDurationMs)
     }
 
@@ -466,7 +472,7 @@ class AutomixPlannerTest {
                 "a",
                 a4min,
                 // A phrase boundary one beat before the beat-aligned start, and a bar-derived outro 10 s from the end.
-                phrases = listOf(235_000),
+                phrases = listOf(230_730),
                 mixOut =
                     listOf(
                         MixCandidate(230_000, 0.9f, MixCandidateType.OUTRO_START),
@@ -475,7 +481,7 @@ class AutomixPlannerTest {
             )
         val p = plan(track("a", a4min), track("b", a4min), out, house("b", a4min))
         assertEquals("automix-planned-beat-only", p.reason)
-        assertEquals(235_230L, p.transitionStartMs, "the phrase boundary at 235 s does not pull the start")
+        assertEquals(231_230L, p.transitionStartMs, "the phrase boundary at 230.73 s does not pull the start")
         assertEquals(239_230L, p.transitionEndMs, "the outro candidate is not used")
     }
 
@@ -540,7 +546,7 @@ class AutomixPlannerTest {
         val p = plan(track("a", a4min), track("b", a4min), out, house("b", a4min))
         // Beats are at 230 + 500 k: the last one at or before 238 000 is 237 730.
         assertEquals(237_730L, p.transitionEndMs)
-        assertEquals(233_730L, p.transitionStartMs)
+        assertEquals(229_730L, p.transitionStartMs)
     }
 
     @Test
@@ -632,7 +638,11 @@ class AutomixPlannerTest {
                     assertEquals("smart-duration", p.reason, label)
                     assertTrue(p.transitionStartMs >= 0L && p.transitionEndMs <= dur, label)
                     assertEquals(p.transitionEndMs - p.transitionStartMs, p.fadeDurationMs, label)
-                    assertTrue(p.fadeDurationMs in 4_000L..8_000L, "$label fade ${p.fadeDurationMs}")
+                    // B2: 4-8 s as before, unless the pair is the same tempo and its edges are known (then up to 8 bars, never past
+                    // a quarter of the shorter song or 32 s).
+                    val sameTempo = abs(1.0 - AutomixPlanner.foldedTempoRatio(bpmOut.toDouble(), bpmIn.toDouble())) <= 0.01
+                    val longest = if (sameTempo) minOf(32_000L, dur / 4) else 8_000L
+                    assertTrue(p.fadeDurationMs in 4_000L..maxOf(8_000L, longest), "$label fade ${p.fadeDurationMs}")
                     assertTrue(p.incomingCueMs in 0L..(dur / 4), "$label cue ${p.incomingCueMs}")
                     assertTrue(p.transitionStartMs >= dur - 18_000L.coerceAtLeast(p.fadeDurationMs + 4_000L), label)
                 }
@@ -776,8 +786,8 @@ class AutomixPlannerTest {
 
         fun start(position: Long) = plan(track("a", a4min), track("b", a4min), cur, next, position).shouldStart
         assertFalse(start(0L))
-        assertFalse(start(235_999L))
-        assertTrue(start(236_000L))
+        assertFalse(start(231_999L))
+        assertTrue(start(232_000L))
         assertTrue(start(239_999L))
         assertFalse(start(a4min), "at the window end there is nothing to start")
         assertFalse(start(a4min + 1_000L))
@@ -789,13 +799,13 @@ class AutomixPlannerTest {
 
     @Test
     fun shouldStartIsFalseOncePastTheWindowEndOrInTrailingSilence() {
-        // The music ends at 238 s of 240 s: the window is [234 000, 238 000).
+        // The music ends at 238 s of 240 s: the window is [230 000, 238 000) (B2: a same-tempo pair blends 4 bars, 8 s).
         val cur = analysis("a", a4min, contentEndMs = 238_000)
         val next = analysis("b", a4min)
 
         fun start(position: Long) = plan(track("a", a4min), track("b", a4min), cur, next, position)
-        assertFalse(start(233_999L).shouldStart)
-        assertTrue(start(234_000L).shouldStart)
+        assertFalse(start(229_999L).shouldStart)
+        assertTrue(start(230_000L).shouldStart)
         assertTrue(start(237_999L).shouldStart)
         assertFalse(start(238_000L).shouldStart, "the window has ended")
         assertFalse(start(239_500L).shouldStart, "trailing silence")
@@ -1067,15 +1077,16 @@ class AutomixPlannerTest {
             assertEquals("automix-planned-beat-only", p.reason)
             return (p.fadeDurationMs / beat).toInt()
         }
-        assertEquals(8, beatsOf(null), "no metre reported: 8 or 16 beats")
-        assertEquals(8, beatsOf(4), "four beats to the bar is the same as unknown")
+        assertEquals(16, beatsOf(null), "no metre reported: 4 bars of 4 beats")
+        assertEquals(16, beatsOf(4), "four beats to the bar is the same as unknown")
         val threeFour = beatsOf(3)
         assertEquals(0, threeFour % 3, "3/4: whole bars, not 8 beats ($threeFour)")
         assertTrue(threeFour in listOf(6, 12), "3/4 uses 2 or 4 bars: $threeFour")
+        assertEquals(12, threeFour, "the ordinary blend is 4 bars")
         val sixEight = beatsOf(6)
         assertEquals(0, sixEight % 6, "6/8: whole bars ($sixEight)")
-        assertEquals(8, beatsOf(1), "a nonsense metre is ignored")
-        assertEquals(8, beatsOf(40), "a nonsense metre is ignored")
+        assertEquals(16, beatsOf(1), "a nonsense metre is ignored")
+        assertEquals(16, beatsOf(40), "a nonsense metre is ignored")
     }
 
     @Test
