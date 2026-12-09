@@ -50,7 +50,7 @@ import com.metrolist.shared.viewmodels.PlayerViewModel
 
 /** What MetroLoop applies to this player: the resolved style, whether the Obsidian layout fits, and Immersive. */
 @Immutable
-internal class MetroLoopStyle(
+internal data class MetroLoopStyle(
     val style: ObsidianStyle,
     /** The Obsidian layout may be used on this device (a phone, not a TV, layout resolved on). */
     val phone: Boolean,
@@ -98,7 +98,10 @@ internal fun rememberMetroLoopStyle(
     return MetroLoopStyle(style, phone, style.immersiveArtwork && phone && !isLandscape, motionEnabled)
 }
 
-/** The live MetroLoop state of the player: Immersive, the moving-cover predicate and the Live Background decision. */
+/**
+ * The live MetroLoop state of the player: Immersive, the moving-cover predicate and the Live Background decision.
+ * Stable: every property is a value, or a state holder whose reads are observable, and it is remembered by its inputs.
+ */
 @Stable
 internal class MetroLoopPlayer(
     val style: MetroLoopStyle,
@@ -180,12 +183,16 @@ internal fun rememberMetroLoopPlayer(
         )
     val immersiveLayerVisible = remember(immersive) { derivedStateOf { immersive.progress.value > 0.001f } }
     val meshCoveredByArtwork = !uiState.isLyricsVisible && ((usesFullscreenThumbnail && hasArtwork) || usesCanvasThumbnail)
-    return MetroLoopPlayer(
-        style = style,
-        immersive = immersive,
-        immersiveLayerVisible = immersiveLayerVisible,
-        movingCover = movingCover,
-        changeInvolvesMovingCover = changeInvolvesMovingCover,
-        liveBackgroundVisible = style.style.liveBackground && !meshCoveredByArtwork,
-    )
+    val liveBackgroundVisible = style.style.liveBackground && !meshCoveredByArtwork
+    // Remembered by its inputs, so the instance only changes when one of them does and the hooks that take it can skip.
+    return remember(style, immersive, immersiveLayerVisible, movingCover, changeInvolvesMovingCover, liveBackgroundVisible) {
+        MetroLoopPlayer(
+            style = style,
+            immersive = immersive,
+            immersiveLayerVisible = immersiveLayerVisible,
+            movingCover = movingCover,
+            changeInvolvesMovingCover = changeInvolvesMovingCover,
+            liveBackgroundVisible = liveBackgroundVisible,
+        )
+    }
 }

@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.union
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -97,18 +96,29 @@ import org.jetbrains.compose.resources.stringResource
  * One function per hook in PlayerScreen.kt. Each is the code that used to sit inline there, moved without change.
  */
 
-/** What a horizontal swipe on the artwork box needs from MetroLoop. */
-@Immutable
+/** What a horizontal swipe on the artwork box needs from MetroLoop. Read field by field; never passed on as a whole. */
 internal class MetroLoopSwipe(
     /** False in Classic / Sketch Wave and with Immersive: the swipe only changes the song, no slide, no neighbour panes. */
     val slideEnabled: Boolean,
     /** The box fills its slot while Immersive art is expanded, so it is tappable, seekable and swipeable over the whole art. */
     val boxFillsSlot: Boolean,
-    /** Marks the change source and the gesture direction just before a swipe navigates. */
-    val onNavigate: (visualDirection: Int) -> Unit,
+    /** Marks the change source and the gesture direction just before a swipe navigates. Takes the settle direction. */
+    val onNavigate: (settleDirection: Int) -> Unit,
 )
 
-/** The layout-bound state of MetroLoop's player: the Obsidian layout plan and the song-change transition inputs. */
+/**
+ * Marks a swipe on [tracker] with the VISUAL direction of the gesture. The swipe box reports the settle direction
+ * (+1 when the art settles from the left); the tracker wants the direction the new art enters from, which is the
+ * opposite ([swipeVisualDirection]). Dropping this conversion plays the transition against the finger.
+ */
+internal fun swipeNavigator(tracker: ArtworkChangeTracker): (settleDirection: Int) -> Unit =
+    { settleDirection -> tracker.markSwipe(swipeVisualDirection(settleDirection)) }
+
+/**
+ * The layout-bound state of MetroLoop's player: the Obsidian layout plan and the song-change transition inputs.
+ * Stable: every property is a value or a stable holder, the modifier getters are pure functions of them, and the
+ * instance is remembered by its inputs.
+ */
 @Stable
 internal class MetroLoopScene(
     val player: MetroLoopPlayer,
@@ -122,6 +132,8 @@ internal class MetroLoopScene(
     /** The full-bleed layer (FULLSCREEN or Immersive art) hosts the song-change transition like the compact card. */
     val fullBleedSlot: Boolean,
     val fullBleedOn: Boolean,
+    /** [swipeNavigator] for [tracker], remembered with it, so the swipe box sees the same callback every time. */
+    val onSwipeNavigate: (settleDirection: Int) -> Unit,
 ) {
     private val style get() = player.style.style
 
@@ -291,7 +303,7 @@ internal class MetroLoopScene(
         return MetroLoopSwipe(
             slideEnabled = artworkSlideEnabled(artworkSwipeMode, player.immersiveCapable),
             boxFillsSlot = usesCanvasThumbnail || usesFullscreenThumbnail || immersiveFillsSlot,
-            onNavigate = { direction -> tracker.markSwipe(direction) },
+            onNavigate = onSwipeNavigate,
         )
     }
 
@@ -497,7 +509,10 @@ internal fun MetroLoopPlayer.scene(
     // Metrolist style and motion off keep the stock path, so only Classic and Sketch Wave wrap the layer. The swipe gate
     // gets the same enabled input, so the render branch and the slide cannot disagree.
     val fullBleedOn = fullBleedTransitionRuns(style.style.transition, fullBleedSlot, enabled = transitionOn)
-    return MetroLoopScene(this, portrait, plan, tracker, transitionOn, fullBleedSlot, fullBleedOn)
+    val onSwipeNavigate = remember(tracker) { swipeNavigator(tracker) }
+    return remember(this, portrait, plan, tracker, transitionOn, fullBleedSlot, fullBleedOn, onSwipeNavigate) {
+        MetroLoopScene(this, portrait, plan, tracker, transitionOn, fullBleedSlot, fullBleedOn, onSwipeNavigate)
+    }
 }
 
 /** The Obsidian top bar; cast and the audio/video switch move into the player menu. Hidden by Immersive's full-bleed art. */

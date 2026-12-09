@@ -315,6 +315,7 @@ internal fun ArtworkSwipeBox(
     // MetroLoop: false in Classic / Sketch Wave: the swipe only changes the song, no slide and no neighbour panes.
     slideEnabled: Boolean = true,
     // MetroLoop: called just before a swipe navigates, with the settle direction (+1 from the left, -1 from the right).
+    // The hook converts it to the visual direction the transition needs.
     onSwipeNavigate: (settleDirection: Int) -> Unit = {},
     adjacentArtwork: @Composable BoxScope.(url: String) -> Unit,
     overlay: @Composable BoxScope.() -> Unit,
