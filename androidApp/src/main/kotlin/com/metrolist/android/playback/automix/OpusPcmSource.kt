@@ -31,6 +31,7 @@ internal class OpusPcmSource private constructor(
     private val dataSource: AutoCloseable?,
     override val containerDurationMs: Long,
 ) : AnalysisPcmSource {
+    private val codecName: String = decoder.name
     private val sample = ByteBuffer.allocateDirect(MAX_PACKET)
     private var inputDone = false
     private var outputDone = false
@@ -55,7 +56,7 @@ internal class OpusPcmSource private constructor(
     override var framesRead: Long = 0L
         private set
 
-    override fun stats(): String = "codec=${decoder.name} inputs=$inputs outputs=$outputs idle=$idle"
+    override fun stats(): String = "codec=$codecName inputs=$inputs outputs=$outputs idle=$idle"
 
     override fun read(
         buffer: FloatArray,

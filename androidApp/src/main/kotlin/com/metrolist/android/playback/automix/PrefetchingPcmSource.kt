@@ -18,8 +18,8 @@ import java.util.concurrent.TimeUnit
  * time is the slower of the two rather than their sum. Memory is bounded by [CAPACITY] blocks of [BLOCK] samples
  * (about 0.5 MB). The thread runs at [priority], as the analysis thread does.
  *
- * A failure in the decoder (including an abort) is rethrown from the next [read]. [close] stops the thread and closes
- * the delegate.
+ * A failure in the decoder (including an abort) is rethrown from the next [read]. [close] stops the thread; the thread closes
+ * the delegate itself.
  */
 internal class PrefetchingPcmSource(
     private val delegate: AnalysisPcmSource,
@@ -68,6 +68,10 @@ internal class PrefetchingPcmSource(
             }
         } catch (e: Throwable) {
             put(Block(EMPTY, 0, e))
+        } finally {
+            // The thread that reads the codec is the one that releases it: a release from another thread while a native
+            // call is still inside the codec or extractor is a use-after-release.
+            runCatching { delegate.close() }
         }
     }
 
@@ -108,11 +112,15 @@ internal class PrefetchingPcmSource(
         return if (filled == 0) -1 else filled
     }
 
+    /**
+     * Stops the decode thread. Aborts the delegate so a blocked read fails, then waits a little; the decode thread itself
+     * closes the delegate when it leaves its loop, so a stalled codec is released by its own thread, late, never by this one.
+     */
     override fun close() {
         stopped = true
+        runCatching { delegate.abort() }
         thread.interrupt()
         runCatching { thread.join(JOIN_MS) }
-        delegate.close()
     }
 
     private companion object {

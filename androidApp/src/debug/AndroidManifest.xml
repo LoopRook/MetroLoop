@@ -2,13 +2,18 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <application>
-        <!-- MetroLoop: debug-only hooks to run one Automix analysis without UI. See AutomixDebugReceiver.kt. -->
+        <!--
+            MetroLoop: debug-only hooks to run one Automix analysis without UI. See AutomixDebugReceiver.kt.
+            Exported so `adb shell` can reach them, but guarded by DUMP: adb's shell holds it, ordinary apps cannot.
+        -->
         <receiver
             android:name="com.metrolist.android.playback.automix.AutomixDebugReceiver"
-            android:exported="true" />
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
         <service
             android:name="com.metrolist.android.playback.automix.AutomixDebugService"
             android:exported="true"
-            android:foregroundServiceType="dataSync" />
+            android:foregroundServiceType="dataSync"
+            android:permission="android.permission.DUMP" />
     </application>
 </manifest>

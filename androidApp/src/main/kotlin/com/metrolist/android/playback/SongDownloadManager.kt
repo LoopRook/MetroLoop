@@ -320,7 +320,7 @@ class SongDownloadManager(
                     }
                     showAggregateNotification(force = true)
                 }
-                if (!task.control.isCancelled) onDownloaded(song)
+                if (!task.control.isCancelled) notifyDownloaded(song)
             } catch (e: Exception) {
                 // A cancelled resolver flight must not cancel the queue worker while its own job is still active.
                 currentCoroutineContext().ensureActive()
@@ -553,6 +553,15 @@ class SongDownloadManager(
                 context.getString(R.string.download_cancel_all),
                 actionPendingIntent(ACTION_CANCEL_ALL),
             ).build()
+    }
+
+    /** A finished download is already stored; whatever the listener does (Automix analysis) must never turn it into a failure. */
+    private fun notifyDownloaded(song: SongItem) {
+        try {
+            onDownloaded(song)
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "download listener failed songId=%s", song.id)
+        }
     }
 
     private fun showAggregateNotification(force: Boolean = false) {

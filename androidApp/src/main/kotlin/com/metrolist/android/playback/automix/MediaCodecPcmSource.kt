@@ -14,6 +14,7 @@ import android.media.MediaFormat
 import com.metrolist.shared.playback.SeekableMediaSource
 import java.io.IOException
 import java.nio.ByteOrder
+import kotlin.math.floor
 
 /**
  * Streams one audio track through the platform decoder (aac in m4a, mp3, and opus when libopus is missing) as mono float PCM at the
@@ -34,6 +35,7 @@ internal class MediaCodecPcmSource private constructor(
     override val containerDurationMs: Long,
     override val mime: String,
 ) : AnalysisPcmSource {
+    private val codecName: String = codec.name
     private val info = MediaCodec.BufferInfo()
     private var channels = 1
     private var float = false
@@ -48,6 +50,10 @@ internal class MediaCodecPcmSource private constructor(
     private var pendingPos = 0
     private var pendingEnd = 0
     private var shorts = ShortArray(0)
+    private var codecRate = 0
+    private var resamplePos = 0.0
+    private var resamplePrev = 0f
+    private var resampled = FloatArray(0)
 
     override var sampleRate: Int = 0
         private set
@@ -69,7 +75,7 @@ internal class MediaCodecPcmSource private constructor(
 
     /** Where the decode time went, for the log: codec name, access units, and the split between feeding, waiting and converting. */
     override fun stats(): String =
-        "codec=${codec.name} inputs=$inputs outputs=$outputs idle=$idle feedMs=${feedNanos / 1_000_000} " +
+        "codec=$codecName inputs=$inputs outputs=$outputs idle=$idle feedMs=${feedNanos / 1_000_000} " +
             "dequeueMs=${dequeueNanos / 1_000_000} convertMs=${convertNanos / 1_000_000}"
 
     /** PCM frames delivered so far, at the native rate. */
@@ -148,6 +154,11 @@ internal class MediaCodecPcmSource private constructor(
                     readOutputFormat(codec.outputFormat)
                 }
 
+                index == INFO_OUTPUT_BUFFERS_CHANGED -> {
+                    // Only meaningful for the deprecated buffer arrays; counted as idle so a codec that repeats it cannot spin forever.
+                    if (++idleRounds > MAX_IDLE_ROUNDS) throw IOException("Decoder stalled")
+                }
+
                 index == MediaCodec.INFO_TRY_AGAIN_LATER -> {
                     if (aborted) throw IOException("Analysis source aborted")
                     // A healthy codec answers well inside this; a stuck one must not hang the worker.
@@ -179,8 +190,9 @@ internal class MediaCodecPcmSource private constructor(
     private fun readOutputFormat(format: MediaFormat) {
         val rate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
         val count = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
-        if (sampleRate != 0 && rate != sampleRate) throw IOException("Sample rate changed mid-stream: $sampleRate to $rate")
-        sampleRate = rate
+        // The rate the analyser was told stays; a codec that changes rate later (some HE-AAC streams) is resampled to it.
+        if (sampleRate == 0) sampleRate = rate
+        codecRate = rate
         channels = count.coerceAtLeast(1)
         val encoding = if (format.containsKey(KEY_PCM_ENCODING)) format.getInteger(KEY_PCM_ENCODING) else ENCODING_PCM_16BIT
         float = encoding == ENCODING_PCM_FLOAT
@@ -222,7 +234,36 @@ internal class MediaCodecPcmSource private constructor(
                 }
             }
         }
-        pendingEnd = frames
+        if (codecRate != sampleRate) {
+            resampleToNativeRate(frames)
+        } else {
+            pendingEnd = frames
+        }
+    }
+
+    /**
+     * Linear-interpolating conversion of the first [frames] samples of [pending] from [codecRate] to [sampleRate], for a codec
+     * whose output rate changed mid-stream. Keeps its phase between blocks so there is no seam.
+     */
+    private fun resampleToNativeRate(frames: Int) {
+        val step = codecRate.toDouble() / sampleRate
+        val capacity = (frames / step).toInt() + 2
+        if (resampled.size < capacity) resampled = FloatArray(capacity)
+        var position = resamplePos
+        var produced = 0
+        while (true) {
+            val i = floor(position).toInt()
+            if (i + 1 >= frames) break
+            val frac = (position - i).toFloat()
+            val a = if (i < 0) resamplePrev else pending[i]
+            resampled[produced++] = a + (pending[i + 1] - a) * frac
+            position += step
+        }
+        resamplePos = position - frames
+        resamplePrev = pending[frames - 1]
+        if (pending.size < produced) pending = FloatArray(produced)
+        resampled.copyInto(pending, 0, 0, produced)
+        pendingEnd = produced
     }
 
     /** Safe from any thread: makes a read that is blocked on the data source fail, and later reads throw. */
@@ -247,6 +288,7 @@ internal class MediaCodecPcmSource private constructor(
         private const val KEY_PCM_ENCODING = "pcm-encoding"
         private const val ENCODING_PCM_16BIT = 2
         private const val ENCODING_PCM_FLOAT = 4
+        private const val INFO_OUTPUT_BUFFERS_CHANGED = -3
 
         /** Wraps [extractor] (already positioned on [format]'s track) in a platform decoder. Releases everything on failure. */
         fun create(

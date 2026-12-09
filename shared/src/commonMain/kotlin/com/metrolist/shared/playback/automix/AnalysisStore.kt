@@ -10,8 +10,10 @@
 package com.metrolist.shared.playback.automix
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.int
@@ -58,7 +60,8 @@ interface AnalysisDirectory {
  * An entry is a miss, and its file is deleted, when its schema or analyzer version differs from the
  * current one, when it cannot be decoded, or when its duration is more than [durationToleranceMs] away
  * from the duration the caller reports. The folder is pruned to [maxFiles] files and [maxBytes] bytes,
- * least recently used first. All methods are safe to call from several coroutines.
+ * least recently used first. All methods are safe to call from several coroutines and from any dispatcher: the file
+ * work runs on the I/O dispatcher.
  */
 class AnalysisStore(
     private val directory: AnalysisDirectory,
@@ -75,27 +78,30 @@ class AnalysisStore(
     private var index: LinkedHashMap<String, AnalysisFileInfo>? = null
     private var indexBytes = 0L
 
+    // File I/O, so every operation hops to the I/O dispatcher; callers on the main thread are safe.
+    private suspend fun <T> io(block: () -> T): T = withContext(Dispatchers.IO) { mutex.withLock { block() } }
+
     /** The cached analysis of [trackId], or null. [durationMs] <= 0 skips the duration check. */
     suspend fun get(
         trackId: String,
         durationMs: Long,
     ): TrackAnalysis? =
-        mutex.withLock {
+        io {
             val name = fileNameFor(trackId)
             val cached = memory.remove(trackId)
             if (cached != null) {
                 if (isUsable(cached, trackId, durationMs)) {
                     memory[trackId] = cached
                     markUsed(name)
-                    return@withLock cached
+                    return@io cached
                 }
                 discard(name)
-                return@withLock null
+                return@io null
             }
-            val loaded = readFile(name, trackId) ?: return@withLock null
+            val loaded = readFile(name, trackId) ?: return@io null
             if (!isUsable(loaded, trackId, durationMs)) {
                 discard(name)
-                return@withLock null
+                return@io null
             }
             remember(trackId, loaded)
             markUsed(name)
@@ -104,7 +110,7 @@ class AnalysisStore(
 
     /** Stores [analysis]. Returns false when the write failed; the previous file, if any, is left intact. */
     suspend fun put(analysis: TrackAnalysis): Boolean =
-        mutex.withLock {
+        io {
             val name = fileNameFor(analysis.trackId)
             val text = CODEC.encodeToString(TrackAnalysis.serializer(), analysis)
             try {
@@ -112,7 +118,7 @@ class AnalysisStore(
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                return@withLock false
+                return@io false
             }
             val now = clock()
             runCatching { directory.touch(name, now) }
@@ -127,14 +133,14 @@ class AnalysisStore(
         }
 
     suspend fun remove(trackId: String) {
-        mutex.withLock {
+        io {
             memory.remove(trackId)
             discard(fileNameFor(trackId))
         }
     }
 
     suspend fun clear() {
-        mutex.withLock {
+        io {
             memory.clear()
             for (name in loadedIndex().keys.toList()) discard(name)
         }
