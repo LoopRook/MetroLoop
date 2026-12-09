@@ -8,7 +8,7 @@ Line numbers below are from `main` at `bdabcf56`. They move when upstream lands;
 git -C C:/dev/wt/t10-docs grep -n "MetroLoop:"
 ```
 
-As of T17, `PlayerScreen.kt` has 52 tagged lines (it had 107); the other files below are unchanged by T17. Their counts in the tables are from `bdabcf56`.
+As of T21, `PlayerScreen.kt` has 53 tagged lines (T17 left 52, from 107); the other files below are unchanged by T17. Their counts in the tables are from `bdabcf56`.
 
 ## Hook list
 
@@ -147,6 +147,7 @@ Hook calls in the body (find them with `git grep -nE "mlScene|mlStyle|ml\." -- s
 | `.then(mlScene.cardModifier)`, `mlScene.artworkCard(...)`, `mlScene.cardPlaysCover` | Compact artwork card: bottom fade, song-change transition, hidden with Immersive. |
 | `metroLoopTitleTransition(mlScene)` | H5 title slide and fade. |
 | `ml.immersiveCapable` in the title `modifier`, `mlScene.titleBlurIn`, `titleStyle`, `titleWeight` | Title measurement for Immersive, blur-in, Obsidian text styles. |
+| `like = mlScene.like(isLiked, toggleDisplayedLike)` inside the `titleActions` call (T21) | The title-row heart while the top bar is not on screen (Immersive, or open lyrics). One tagged line; the call and the host rule (`obsidianLikeHost`) live in `MetroLoopScene.kt`. |
 | `mlScene.titleActions(...)`, `mlScene.codecBadge(...)`, `mlScene.controls(...)`, `mlScene.actionRow(...)`, `mlScene.menuActions(...)` | Obsidian title-row menu, codec label, transport controls, action row and menu actions. |
 
 `ArtworkSwipeBox` (top of the file) keeps about 14 tagged edits inside the gesture code: `slideEnabled` and `onSwipeNavigate` parameters, and the places that skip the pane slide. They cannot move without copying Metrolist's gesture code, so they stay.
