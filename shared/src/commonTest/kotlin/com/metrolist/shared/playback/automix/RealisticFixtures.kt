@@ -24,6 +24,8 @@ internal object RealisticFixtures {
     /**
      * Four-on-the-floor dance track: a kick on every beat, hi-hats on the offbeat eighth notes, a crash on the first beat
      * of every bar, and a little noise. The kick is the same on every beat, so only the crash tells the bars apart.
+     * The default hats are very loud (as loud in the onset envelope as the kick, so a tracker may follow them to the
+     * offbeat); [hatAmplitude] 0.06 is a hat well below the kick.
      */
     fun edm(
         bpm: Double = 128.0,
@@ -31,6 +33,7 @@ internal object RealisticFixtures {
         sampleRate: Int = 22_050,
         offsetSec: Double = 0.23,
         withCrash: Boolean = true,
+        hatAmplitude: Double = 0.20,
     ): SceneFixture {
         val out = Signals.noise(sampleRate, seconds, amplitude = 0.01, seed = 11L)
         val hatNoise = Signals.noise(sampleRate, seconds, amplitude = 1.0, seed = 23L)
@@ -49,7 +52,7 @@ internal object RealisticFixtures {
                 if (withCrash) burst(out, crashNoise, start, sampleRate, amplitude = 0.30, decaySec = 0.5, lengthSec = 1.2)
             }
             val hat = start + (beatSec / 2 * sampleRate).roundToInt()
-            burst(out, hatNoise, hat, sampleRate, amplitude = 0.20, decaySec = 0.02, lengthSec = 0.08)
+            burst(out, hatNoise, hat, sampleRate, amplitude = hatAmplitude, decaySec = 0.02, lengthSec = 0.08)
             index++
         }
         return SceneFixture(out, sampleRate, beats.toDoubleArray(), downbeats.toDoubleArray())

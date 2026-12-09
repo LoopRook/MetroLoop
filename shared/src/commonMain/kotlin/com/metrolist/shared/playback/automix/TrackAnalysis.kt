@@ -9,15 +9,17 @@
 
 package com.metrolist.shared.playback.automix
 
+import com.metrolist.shared.playback.automix.analysis.BeatTracker
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** Version of the JSON layout. A file with another value is discarded without being decoded. */
 const val ANALYSIS_SCHEMA_VERSION = 1
 
 /** Version of the analysis algorithms. Bump it whenever a change would alter results for the same audio. */
-const val ANALYZER_VERSION = 3
+const val ANALYZER_VERSION = 4
 
 /**
  * What the analysis core learned about one track. Times are integer milliseconds from the start of the file.
@@ -39,7 +41,10 @@ data class TrackAnalysis(
     /** 0..1: how much the beat grid can be trusted. Obsidian treats values below 0.55 as "not beatmatched". */
     val beatConfidence: Float = 0f,
     val beats: BeatGrid? = null,
-    /** Index (0..3) in [beats] of the first beat that starts a bar. */
+    /**
+     * Place (0..3) of the beats that start a bar: a beat opens a bar when its ordinal on the beat grid is this modulo four.
+     * It is the index of the first such beat when no beat is missing; use [downbeatTimesMs] for the bar starts.
+     */
     val downbeatPhase: Int = 0,
     val downbeatConfidence: Float = 0f,
     val phraseBoundariesMs: List<Int> = emptyList(),
@@ -86,13 +91,61 @@ data class TrackAnalysis(
     /** Beat times in milliseconds; empty when the track has no grid. */
     fun beatTimesMs(): IntArray = beats?.timesMs() ?: IntArray(0)
 
-    /** Times of the beats that open a bar (every fourth beat starting at [downbeatPhase]). */
+    /**
+     * Times of the beats that open a bar: the beats whose place on the beat grid is [downbeatPhase] modulo four. The place
+     * counts a beat the tracker missed, so one missing beat in the middle of a track does not move the bars after it; a
+     * missing beat that would have opened a bar is replaced by its expected time when at most three beats are missing in a
+     * row (a longer hole, such as a silent stretch, has no bar starts). Without gaps this is every fourth beat starting at
+     * index [downbeatPhase].
+     */
     fun downbeatTimesMs(): IntArray {
         val all = beatTimesMs()
         if (all.isEmpty()) return all
         val phase = downbeatPhase.coerceIn(0, BEATS_PER_BAR - 1)
-        if (phase >= all.size) return IntArray(0)
-        return IntArray((all.size - phase + BEATS_PER_BAR - 1) / BEATS_PER_BAR) { all[phase + it * BEATS_PER_BAR] }
+        val ordinals = BeatTracker.ordinals(DoubleArray(all.size) { all[it] / 1000.0 })
+        val bars = ArrayList<Int>()
+        var next = 0
+        var target = phase
+        while (target <= ordinals[all.size - 1]) {
+            while (next < all.size && ordinals[next] < target) next++
+            if (next < all.size && ordinals[next] == target) {
+                var end = next
+                while (end + 1 < all.size && ordinals[end + 1] == target) end++
+                bars += closestToGrid(all, ordinals, next, end, target)
+            } else if (next in 1 until all.size && ordinals[next] - ordinals[next - 1] <= MAX_MISSED_RUN) {
+                // A beat or two the tracker missed. A longer hole (a silent stretch, a break) gets no invented bars.
+                bars += interpolated(all, ordinals, next - 1, next, target)
+            }
+            target += BEATS_PER_BAR
+        }
+        return bars.toIntArray()
+    }
+
+    // Of several beats given the same place (the tracker found an extra one next to a real one), the one nearest to where
+    // the beats on either side put it.
+    private fun closestToGrid(
+        times: IntArray,
+        ordinals: IntArray,
+        first: Int,
+        last: Int,
+        target: Int,
+    ): Int {
+        if (first == last || first == 0 || last == times.size - 1) return times[first]
+        val expected = interpolated(times, ordinals, first - 1, last + 1, target)
+        var best = first
+        for (i in first..last) if (abs(times[i] - expected) < abs(times[best] - expected)) best = i
+        return times[best]
+    }
+
+    private fun interpolated(
+        times: IntArray,
+        ordinals: IntArray,
+        before: Int,
+        after: Int,
+        target: Int,
+    ): Int {
+        val share = (target - ordinals[before]).toDouble() / (ordinals[after] - ordinals[before])
+        return (times[before] + share * (times[after] - times[before])).roundToInt()
     }
 
     /** True when the analysis carries a beat grid worth planning on. */
@@ -100,6 +153,10 @@ data class TrackAnalysis(
 
     companion object {
         const val BEATS_PER_BAR = 4
+
+        // Largest distance on the beat grid (in beats) between two detected beats across which a missing bar start is replaced
+        // by its expected time: up to three beats missing.
+        private const val MAX_MISSED_RUN = 4
 
         /** How far a decode may fall short of the reported duration before it counts as truncated. */
         const val DEFAULT_TOLERANCE_MS = 5_000L

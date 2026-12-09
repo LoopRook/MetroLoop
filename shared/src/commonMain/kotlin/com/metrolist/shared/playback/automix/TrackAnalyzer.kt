@@ -167,6 +167,11 @@ class TrackAnalyzer {
                 val track = BeatTracker.describe(times, beatFrames, flux, frames, lowFlux)
                 // A steady grid gives a far better tempo than the 23 ms-resolution envelope can: use the fitted interval.
                 val bpm = if (track.stability >= STEADY && track.intervalSec > 0.0) 60.0 / track.intervalSec else tempo.bpm
+                // The bar phase is voted on the place of each beat on the grid, not on its index, so a beat the tracker missed
+                // does not split the vote. The places are taken from the times as stored (milliseconds), the way
+                // downbeatTimesMs() will see them.
+                val timesMs = IntArray(times.size) { (times[it] * 1000.0).roundToInt() }
+                val ordinals = BeatTracker.ordinals(DoubleArray(timesMs.size) { timesMs[it] / 1000.0 })
                 val downbeats =
                     DownbeatPicker.pick(
                         times,
@@ -175,6 +180,7 @@ class TrackAnalyzer {
                         front.frameRate,
                         front.chroma.noveltyAtBeats(times, front.frameRate),
                         flux,
+                        ordinals,
                     )
                 beatTimes = times
                 analysis =
@@ -182,7 +188,7 @@ class TrackAnalyzer {
                         bpm = bpm.toFloat(),
                         beatConfidence = BeatTracker.confidence(track, tempo.periodicity),
                         confidenceParts = BeatTracker.parts(track, tempo.periodicity, downbeats.confidence),
-                        beats = BeatGrid.fromTimes(IntArray(times.size) { (times[it] * 1000.0).roundToInt() }),
+                        beats = BeatGrid.fromTimes(timesMs),
                         downbeatPhase = downbeats.phase,
                         downbeatConfidence = downbeats.confidence,
                     )
@@ -196,15 +202,15 @@ class TrackAnalyzer {
         val lowBlocks = EnergyCurves.lowBandPerBlock(onset.lowMeanSquare, frames, fineCount, front.energy.blockSamples)
         val measuredSec = front.samples.toDouble() / front.sampleRate
         val downbeatsMs = analysis.downbeatTimesMs()
-        // The bar lines are only believed when the beats are a grid at all, one beat of the bar clearly stands out as the
-        // first (without that the phase is a guess, as with a kick on every beat or in 3/4 time), and the bars are even.
-        val gridTrusted =
-            beatTimes.isNotEmpty() &&
-                analysis.beatConfidence >= TRUSTED_GRID &&
-                analysis.downbeatConfidence >= TRUSTED_DOWNBEAT &&
-                barsAreEven(downbeatsMs)
-        val bars = if (gridTrusted) DoubleArray(downbeatsMs.size) { downbeatsMs[it] / 1000.0 } else DoubleArray(0)
-        val structure = Structure.analyse(fineRms, fineCount, bars, measuredSec)
+        // The bar length comes from the beats whenever they are a regular grid: beats that hold a steady tempo and bars that
+        // are all the same length. Which beat opens the bar is a separate matter: when no beat of the bar clearly stands
+        // out (a kick on every beat, 3/4 time) the phase is a guess, and only the things that depend on it (bar-line snapping,
+        // candidate scores, phrase starts) are discounted, as the planner does with downbeatConfidence. The bars are never
+        // replaced by an assumed two seconds when the beats say better.
+        val regularGrid = beatTimes.isNotEmpty() && analysis.beatConfidence >= TRUSTED_GRID && barsAreEven(downbeatsMs)
+        val phaseTrusted = regularGrid && analysis.downbeatConfidence >= TRUSTED_DOWNBEAT
+        val bars = if (regularGrid) DoubleArray(downbeatsMs.size) { downbeatsMs[it] / 1000.0 } else DoubleArray(0)
+        val structure = Structure.analyse(fineRms, fineCount, bars, measuredSec, phaseTrusted)
         val candidates = MixCandidates.build(structure)
         analysis =
             analysis.copy(
@@ -357,7 +363,7 @@ class TrackAnalyzer {
         // Beat confidence from which the beat grid defines the bars used for structure; below it two-second bars are assumed.
         const val TRUSTED_GRID = 0.15
 
-        // Downbeat confidence from which the bar phase is believed.
+        // Downbeat confidence from which the bar phase (which beat opens a bar) is believed.
         const val TRUSTED_DOWNBEAT = 0.2
 
         // Largest spread (inter-quartile range over median) of the bar lengths of an even grid.

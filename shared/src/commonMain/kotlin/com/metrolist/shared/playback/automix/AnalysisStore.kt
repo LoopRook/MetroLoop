@@ -38,6 +38,9 @@ interface AnalysisDirectory {
 
     fun read(name: String): String?
 
+    /** True when [name] is still there. The default reads the file; a folder should answer without reading. */
+    fun exists(name: String): Boolean = read(name) != null
+
     fun writeAtomic(
         name: String,
         content: String,
@@ -214,6 +217,12 @@ class AnalysisStore(
     }
 
     private fun markUsed(name: String) {
+        // The analysis can come from the memory LRU while its file was deleted behind the store's back: it must not be put
+        // back into the index then, or it counts against the limits and evicts good entries.
+        if (!runCatching { directory.exists(name) }.getOrDefault(true)) {
+            discard(name)
+            return
+        }
         val now = clock()
         runCatching { directory.touch(name, now) }
         val files = loadedIndex()

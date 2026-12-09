@@ -23,6 +23,8 @@ internal class FakeAnalysisDirectory : AnalysisDirectory {
         return files[name]
     }
 
+    override fun exists(name: String): Boolean = name in files
+
     override fun writeAtomic(
         name: String,
         content: String,
@@ -350,6 +352,23 @@ class AnalysisStoreTest {
             assertNotNull(store.get("a", 240_000L))
             assertNotNull(store.get("b", 240_000L))
             assertNotNull(store.get("d", 240_000L))
+        }
+
+    @Test
+    fun aFileDeletedBehindTheStoreWhileItsAnalysisIsInMemoryDoesNotComeBackIntoTheIndex() =
+        runTest {
+            val directory = FakeAnalysisDirectory()
+            // The memory LRU holds every entry, so the later gets are answered without reading a file.
+            val store = store(directory, maxFiles = 3, memoryEntries = 8)
+            for (id in listOf("a", "b", "c")) store.put(sample(id))
+            directory.files.remove(AnalysisStore.fileNameFor("c"))
+            // Served from memory, and its file is gone: the index entry must go too, not be re-created by the hit.
+            assertNotNull(store.get("c", 240_000L))
+            store.put(sample("d"))
+            // With a phantom "c" in the index the store would have counted 4 files and evicted the good "a".
+            assertTrue(AnalysisStore.fileNameFor("a") in directory.files)
+            assertTrue(AnalysisStore.fileNameFor("b") in directory.files)
+            assertTrue(AnalysisStore.fileNameFor("d") in directory.files)
         }
 
     @Test

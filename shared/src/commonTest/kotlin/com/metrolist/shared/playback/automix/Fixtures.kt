@@ -29,6 +29,8 @@ internal object Fixtures {
      * first click is (0 = the bar's first beat), to test bar phases other than zero. [rampToBpm] makes the tempo move
      * linearly from [bpm] to it over the track. [skipBeats] are indices of beats whose click is left out (a dropped beat):
      * the tempo goes on, and the beat is not part of the ground truth. [beatsPerBar] is 4 unless a waltz (3) is wanted.
+     * [extraClicksSec] are times of additional clicks between the beats (a tracker may take one for a beat); they are
+     * not part of the ground truth.
      */
     fun clickTrack(
         bpm: Double,
@@ -39,6 +41,7 @@ internal object Fixtures {
         rampToBpm: Double? = null,
         skipBeats: Set<Int> = emptySet(),
         beatsPerBar: Int = 4,
+        extraClicksSec: List<Double> = emptyList(),
     ): ClickFixture {
         val samples = FloatArray((seconds * sampleRate).toInt())
         val beats = ArrayList<Double>()
@@ -60,6 +63,7 @@ internal object Fixtures {
             beatInBar = (beatInBar + 1) % beatsPerBar
             index++
         }
+        for (extra in extraClicksSec) addClick(samples, (extra * sampleRate).roundToInt(), sampleRate, accent = false)
         return ClickFixture(samples, sampleRate, beats.toDoubleArray(), downbeats.toDoubleArray(), bpm)
     }
 

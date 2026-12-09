@@ -32,7 +32,7 @@ internal object MixCandidates {
     private const val FULL_RANGE = 0.5
     private const val MIN_CHANGE_SHARE = 0.25
 
-    // Without a trusted beat grid the times are not on downbeats; the scores are discounted accordingly.
+    // Without a believed bar phase the times are not on downbeats; the scores are discounted accordingly.
     private const val UNTRUSTED_DISCOUNT = 0.8
     private const val MAX_PHRASE_CANDIDATES = 3
 
@@ -42,13 +42,13 @@ internal object MixCandidates {
         val contentEnd = structure.contentEndMs
         if (contentEnd <= audibleStart) return MixCandidateLists(emptyList(), emptyList())
         // No grid at all is as untrusted as an assumed one.
-        val discount = if (bars?.trusted == true) 1.0 else UNTRUSTED_DISCOUNT
+        val discount = if (bars?.phaseTrusted == true) 1.0 else UNTRUSTED_DISCOUNT
         val minChange = MIN_CHANGE * ((bars?.dynamicRange ?: 1.0) / FULL_RANGE).coerceIn(MIN_CHANGE_SHARE, 1.0)
 
         val mixIn = ArrayList<MixCandidate>()
         val mixOut = ArrayList<MixCandidate>()
 
-        // content_end is always available, and the least attractive way out. Under a trusted grid it is moved back to the
+        // content_end is always available, and the least attractive way out. Under a believed bar phase it is moved back to the
         // last bar line, so that a transition that ends there lands on a downbeat.
         mixOut += MixCandidate(snapToBarLine(contentEnd, audibleStart, bars), score(0.4 * discount), MixCandidateType.CONTENT_END)
 
@@ -101,13 +101,13 @@ internal object MixCandidates {
         return sorted(mixIn, mixOut)
     }
 
-    /** The last bar start at or before [timeMs] of a trusted grid (and after [floorMs]); [timeMs] itself without one. */
+    /** The last bar start at or before [timeMs] of a grid with a believed phase (and after [floorMs]); [timeMs] itself without one. */
     private fun snapToBarLine(
         timeMs: Int,
         floorMs: Int,
         bars: BarGrid?,
     ): Int {
-        if (bars == null || !bars.trusted) return timeMs
+        if (bars == null || !bars.phaseTrusted) return timeMs
         var best = -1
         for (start in bars.startsSec) {
             val ms = (start * 1000).roundToInt()

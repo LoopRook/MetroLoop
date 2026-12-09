@@ -49,6 +49,10 @@ internal object DownbeatPicker {
      * how much the harmony changes at that beat. Needs at least two bars of beats. The confidence is the lead of the best
      * phase over the runner-up, relative to the best: about 0 when no beat stands out, as in 3/4 time or with a kick on
      * every beat and nothing else.
+     *
+     * With [ordinals] (the place of each beat on the beat grid, see [BeatTracker.ordinals]) the phase is the ordinal
+     * modulo four, so a beat the tracker missed does not move the phase of the beats after it. The returned phase is then
+     * an ordinal phase; without them it is an index into [beatTimesSec].
      */
     fun pick(
         beatTimesSec: DoubleArray,
@@ -57,6 +61,7 @@ internal object DownbeatPicker {
         frameRate: Double,
         chromaNovelty: FloatArray? = null,
         fullFlux: FloatArray? = null,
+        ordinals: IntArray? = null,
     ): DownbeatResult {
         val n = beatTimesSec.size
         if (n < 2 * BEATS_PER_BAR) return DownbeatResult(0, 0f)
@@ -76,10 +81,11 @@ internal object DownbeatPicker {
         val score = DoubleArray(BEATS_PER_BAR)
         val counts = IntArray(BEATS_PER_BAR)
         for (k in 0 until n) {
-            score[k % BEATS_PER_BAR] += strength[k]
-            counts[k % BEATS_PER_BAR]++
+            val phase = (if (ordinals != null && ordinals.size == n) ordinals[k] else k) % BEATS_PER_BAR
+            score[phase] += strength[k]
+            counts[phase]++
         }
-        for (p in 0 until BEATS_PER_BAR) score[p] /= counts[p]
+        for (p in 0 until BEATS_PER_BAR) if (counts[p] > 0) score[p] /= counts[p]
         var best = 0
         for (p in 1 until BEATS_PER_BAR) if (score[p] > score[best]) best = p
         var second = Double.NEGATIVE_INFINITY

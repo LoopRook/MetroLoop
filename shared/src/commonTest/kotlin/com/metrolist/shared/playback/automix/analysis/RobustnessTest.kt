@@ -1,5 +1,6 @@
 package com.metrolist.shared.playback.automix.analysis
 
+import com.metrolist.shared.playback.automix.BeatGrid
 import com.metrolist.shared.playback.automix.ClickFixture
 import com.metrolist.shared.playback.automix.Fixtures
 import com.metrolist.shared.playback.automix.FloatArrayPcmSource
@@ -32,6 +33,19 @@ class RobustnessTest {
 
     private fun beatsSec(analysis: TrackAnalysis) = DoubleArray(analysis.beatTimesMs().size) { analysis.beatTimesMs()[it] / 1000.0 }
 
+    // The usual distance between bar starts, in seconds (the median).
+    private fun barLength(downbeats: DoubleArray): Double {
+        val gaps = DoubleArray(downbeats.size - 1) { downbeats[it + 1] - downbeats[it] }
+        gaps.sort()
+        return gaps[gaps.size / 2]
+    }
+
+    // Seconds between phrase starts, on average.
+    private fun phraseLength(analysis: TrackAnalysis): Double {
+        val starts = analysis.phraseBoundariesMs
+        return (starts.last() - starts.first()) / 1000.0 / (starts.size - 1)
+    }
+
     private fun downbeatsSec(analysis: TrackAnalysis): DoubleArray {
         val ms = analysis.downbeatTimesMs()
         return DoubleArray(ms.size) { ms[it] / 1000.0 }
@@ -62,6 +76,9 @@ class RobustnessTest {
             val track = describe(times)
             println("automix-metric: frame-snapped grid at $bpm BPM over ${times.size} beats -> stability=${track.stability}")
             assertTrue(track.stability >= 0.97, "$bpm BPM stability ${track.stability}")
+            // The numbers themselves, which the bar phase is voted on, must be the beat indices (a slip of one anywhere
+            // would split the vote).
+            assertContentEquals(IntArray(times.size) { it }, track.ordinals, "$bpm BPM ordinals")
         }
     }
 
@@ -84,26 +101,46 @@ class RobustnessTest {
         assertTrue(track.stability >= 0.95, "stability ${track.stability}")
     }
 
+    // Beat times of a tempo that moves linearly from [from] to [to] BPM over [seconds].
+    private fun ramp(
+        from: Double,
+        to: Double,
+        seconds: Double,
+    ): DoubleArray {
+        val out = ArrayList<Double>()
+        var t = 0.23
+        while (t < seconds) {
+            out += t
+            t += 60.0 / (from + (to - from) * t / seconds)
+        }
+        return out.toDoubleArray()
+    }
+
     @Test
     fun aMildDriftIsStableAndARealTempoChangeIsNot() {
-        fun ramp(
-            from: Double,
-            to: Double,
-            seconds: Double,
-        ): DoubleArray {
-            val out = ArrayList<Double>()
-            var t = 0.23
-            while (t < seconds) {
-                out += t
-                t += 60.0 / (from + (to - from) * t / seconds)
-            }
-            return out.toDoubleArray()
-        }
         val mild = describe(ramp(120.0, 120.6, 180.0))
         val big = describe(ramp(100.0, 140.0, 90.0))
         println("automix-metric: stability of a 0.5% drift = ${mild.stability}, of a 100->140 BPM ramp = ${big.stability}")
         assertTrue(mild.stability >= 0.9, "mild drift stability ${mild.stability}")
         assertTrue(big.stability < 0.5, "ramp stability ${big.stability}")
+    }
+
+    @Test
+    fun aSlowDriftOverTenMinutesIsStableButARunawayTempoIsNot() {
+        // A live drummer drifts: 0.5% over ten minutes took most beats off one straight line (stability 0.52, just under the
+        // planner's 0.55) although every beat sits on the grid of its own neighbourhood and the reported tempo describes it.
+        val half = describe(ramp(120.0, 120.6, 600.0))
+        val two = describe(ramp(120.0, 122.4, 600.0))
+        val longRamp = describe(ramp(100.0, 140.0, 600.0))
+        val step = describe(DoubleArray(600) { 0.23 + it * 0.5 } + DoubleArray(640) { 300.23 + (it + 1) * 60.0 / 128.0 })
+        println(
+            "automix-metric: 10-minute stability: 0.5% drift ${half.stability}, 2% drift ${two.stability}, " +
+                "100->140 ramp ${longRamp.stability}, step 120->128 ${step.stability}",
+        )
+        assertTrue(half.stability >= 0.95, "0.5% drift ${half.stability}")
+        assertTrue(two.stability >= 0.95, "2% drift ${two.stability}")
+        assertTrue(longRamp.stability < 0.5, "ramp ${longRamp.stability}")
+        assertTrue(step.stability < 0.5, "tempo step ${step.stability}")
     }
 
     @Test
@@ -136,6 +173,100 @@ class RobustnessTest {
             assertTrue(analysis.phraseBoundariesMs.size >= 5)
             val phrase = analysis.phraseBoundariesMs.zipWithNext { a, b -> (b - a) / 1000.0 }.average()
             assertTrue(abs(phrase - 16.0) <= 0.8, "phrase length $phrase s")
+        }
+
+    // ---- H1, structure: a missed beat must not split the bar phase ------------------------------------------------
+
+    @Test
+    fun aMissedBeatLeavesOneGapInTheBeatNumbers() {
+        val track = describe(grid(1200).filterIndexed { i, _ -> i != 600 }.toDoubleArray())
+        assertContentEquals(IntArray(1199) { if (it < 600) it else it + 1 }, track.ordinals)
+    }
+
+    @Test
+    fun anExtraBeatDoesNotShiftTheBeatNumbersAfterIt() {
+        val track = describe((grid(1200) + (300.12)).sorted().toDoubleArray())
+        val after = track.ordinals.takeLast(1200 - 601)
+        assertContentEquals(IntArray(after.size) { 601 + it }, after.toIntArray())
+    }
+
+    private fun handBuilt(
+        beatsMs: List<Int>,
+        phase: Int,
+    ) = TrackAnalysis(
+        trackId = "hand",
+        durationMs = 600_000L,
+        bpm = 120f,
+        beats = BeatGrid.fromTimes(beatsMs.toIntArray()),
+        downbeatPhase = phase,
+        downbeatConfidence = 0.9f,
+    )
+
+    @Test
+    fun theBarStartsAfterAMissingBeatStayWhereTheyWere() {
+        val all = (0 until 600).map { 230 + it * 500 }
+        val expected = (0 until 150).map { 230 + (1 + 4 * it) * 500 }.filter { it <= all.last() }.toIntArray()
+        // A missing beat in the middle that is not a downbeat, a missing downbeat (replaced by its expected time), and an
+        // extra beat right after a downbeat: the bar starts are the same in every case.
+        val cases =
+            listOf(
+                all.filter { it != 230 + 302 * 500 },
+                all.filter { it != 230 + 301 * 500 },
+                (all + (230 + 301 * 500 + 120)).sorted(),
+            )
+        for (case in cases) assertContentEquals(expected, handBuilt(case, phase = 1).downbeatTimesMs())
+    }
+
+    @Test
+    fun withoutGapsTheBarStartsAreEveryFourthBeat() {
+        val all = (0 until 100).map { 230 + it * 500 }
+        for (phase in 0..3) {
+            val expected = IntArray((100 - phase + 3) / 4) { all[phase + 4 * it] }
+            assertContentEquals(expected, handBuilt(all, phase).downbeatTimesMs())
+        }
+    }
+
+    @Test
+    fun aBeatMissedInTheMiddleOfALongTrackKeepsTheBarPhaseAndTheBarLength() =
+        runTest {
+            // 128 BPM: a bar is 1.875 s, which is not the 2 s the structure assumes when it has no bars of its own.
+            for (skipped in listOf(255, 256, 257)) {
+                val fixture = Fixtures.clickTrack(128.0, seconds = 240.0, skipBeats = setOf(skipped))
+                val analysis = analyse(fixture)
+                val truth = DoubleArray(fixture.beatTimesSec.size / 4 + 1) { 0.23 + it * 4 * 60.0 / 128.0 }
+                val downbeats = downbeatsSec(analysis)
+                val f = Fixtures.fMeasure(downbeats, truth.filter { it < 239.0 }.toDoubleArray())
+                val bar = barLength(downbeats)
+                val phrase = phraseLength(analysis)
+                println(
+                    "automix-metric: beat $skipped of 512 missed -> downbeatConfidence=${analysis.downbeatConfidence}, " +
+                        "downbeat F=$f, bar=$bar s, phrase=$phrase s, introEnd=${analysis.introEndMs}, outroStart=${analysis.outroStartMs}",
+                )
+                assertTrue(analysis.downbeatConfidence >= 0.5f, "beat $skipped: downbeat confidence ${analysis.downbeatConfidence}")
+                assertTrue(f >= 0.95, "beat $skipped: downbeat F-measure $f")
+                assertTrue(abs(bar - 1.875) <= 0.02, "beat $skipped: bar length $bar")
+                assertTrue(abs(phrase - 15.0) <= 0.6, "beat $skipped: phrase length $phrase")
+                assertTrue(analysis.introEndMs != null && analysis.outroStartMs != null, "beat $skipped: no intro or outro time")
+            }
+        }
+
+    @Test
+    fun anExtraClickInTheMiddleOfALongTrackKeepsTheBarPhaseAndTheBarLength() =
+        runTest {
+            // A click 120 ms after beat 256 and one half way between two beats.
+            val beat = 60.0 / 128.0
+            val extras = listOf(0.23 + 256 * beat + 0.12, 0.23 + 300.5 * beat)
+            val analysis = analyse(Fixtures.clickTrack(128.0, seconds = 240.0, extraClicksSec = extras))
+            val downbeats = downbeatsSec(analysis)
+            val bar = barLength(downbeats)
+            val phrase = phraseLength(analysis)
+            println(
+                "automix-metric: extra clicks -> downbeatConfidence=${analysis.downbeatConfidence}, bar=$bar s, phrase=$phrase s, " +
+                    "beatConfidence=${analysis.beatConfidence}",
+            )
+            assertTrue(analysis.downbeatConfidence >= 0.5f, "downbeat confidence ${analysis.downbeatConfidence}")
+            assertTrue(abs(bar - 1.875) <= 0.02, "bar length $bar")
+            assertTrue(abs(phrase - 15.0) <= 0.6, "phrase length $phrase")
         }
 
     // ---- M9: the confidence breakdown ---------------------------------------------------------------------------
@@ -179,6 +310,37 @@ class RobustnessTest {
             println("automix-metric: EDM without a crash -> downbeatConfidence=${analysis.downbeatConfidence}")
             assertTrue(analysis.downbeatConfidence < 0.2f, "downbeat confidence ${analysis.downbeatConfidence}")
             assertTrue(abs(analysis.bpm - 128f) <= 0.5f)
+        }
+
+    @Test
+    fun aKickOnEveryBeatAloneKeepsTheBarLengthAndThePhraseGridOfTheBeats() =
+        runTest {
+            // M12: the phase is a guess, the bar length is not. 128 BPM is 1.875 s a bar, 15 s a phrase; the assumed two
+            // second bars would give 16 s phrases, the eighth of them about 8 s late.
+            val analysis = analyse(RealisticFixtures.edm(withCrash = false, seconds = 150.0, hatAmplitude = 0.06))
+            val loudHats = analyse(RealisticFixtures.edm(withCrash = false, seconds = 150.0))
+            println(
+                "automix-metric: EDM without a crash, very loud hats -> beatConfidence=${loudHats.beatConfidence}, " +
+                    "parts=${loudHats.confidenceParts}",
+            )
+            val downbeats = downbeatsSec(analysis)
+            val bar = barLength(downbeats)
+            val phrase = phraseLength(analysis)
+            // Each phrase start may be moved up to a bar towards the biggest energy change, so only the grid is compared:
+            // every start lies within a bar of a multiple of 15 s from the first. Two second bars would drift 1 s per phrase.
+            val first = analysis.phraseBoundariesMs.first() / 1000.0
+            val off = analysis.phraseBoundariesMs.map { abs((it / 1000.0 - first) - round((it / 1000.0 - first) / 15.0) * 15.0) }
+            println(
+                "automix-metric: EDM without a crash -> bar=$bar s, phrase=$phrase s, worst phrase offset=${off.max()} s, " +
+                    "downbeatConfidence=${analysis.downbeatConfidence}, hasStructure=${analysis.hasStructure}, " +
+                    "parts=${analysis.confidenceParts}",
+            )
+            assertTrue(analysis.beatConfidence >= 0.55f, "beat confidence ${analysis.beatConfidence}")
+            assertTrue(analysis.downbeatConfidence < 0.2f)
+            assertTrue(abs(bar - 1.875) <= 0.02, "bar length $bar")
+            assertTrue(analysis.phraseBoundariesMs.size >= 8, "phrases ${analysis.phraseBoundariesMs}")
+            assertTrue(off.max() <= 1.875 + 0.1, "phrase starts ${analysis.phraseBoundariesMs} are off the 15 s grid by ${off.max()} s")
+            assertTrue(analysis.hasStructure)
         }
 
     @Test

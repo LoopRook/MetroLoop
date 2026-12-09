@@ -22,13 +22,18 @@ internal class BarGrid(
     val barSec: Double,
     val audibleFirst: Int,
     val audibleLast: Int,
-    /** True when the bars come from a believable beat grid, false when they are an assumed 2 s each. */
+    /** True when the bars come from a regular beat grid (their length is real), false when they are an assumed 2 s each. */
     val trusted: Boolean,
     /**
      * How much the loudness of the audible bars varies, 0..1: (75th - 10th percentile) / 75th percentile. About 0.8 for
      * a track with quiet sections, about 0.2 for a heavily compressed master.
      */
     val dynamicRange: Double = 1.0,
+    /**
+     * True when the bar lines are believed to fall on real downbeats. A regular grid with an unknowable phase (a kick on
+     * every beat) has [trusted] bars of the right length that start on an arbitrary beat of the bar.
+     */
+    val phaseTrusted: Boolean = trusted,
 )
 
 internal class StructureResult(
@@ -59,14 +64,16 @@ internal object Structure {
     private const val SUSTAIN_BARS = 8
 
     /**
-     * [fineRms] holds one RMS value per 100 ms; [downbeatsSec] are the bar starts of a trusted beat grid, or empty,
-     * in which case bars of an assumed two seconds are used.
+     * [fineRms] holds one RMS value per 100 ms; [downbeatsSec] are the bar starts of a regular beat grid, or empty,
+     * in which case bars of an assumed two seconds are used. [phaseTrusted] says whether those starts are believed to be
+     * real downbeats; if not, the bar length is still the grid's.
      */
     fun analyse(
         fineRms: FloatArray,
         fineCount: Int,
         downbeatsSec: DoubleArray,
         durationSec: Double,
+        phaseTrusted: Boolean = true,
     ): StructureResult {
         val empty = StructureResult(0, 0, null, null, emptyList(), null)
         if (fineCount == 0) return empty
@@ -85,7 +92,7 @@ internal object Structure {
         val audibleStartMs = (audibleStart * 1000).roundToInt()
         val contentEndMs = (contentEnd * 1000).roundToInt()
 
-        val bars = buildBars(fineRms, fineCount, downbeatsSec, audibleStart, contentEnd, durationSec)
+        val bars = buildBars(fineRms, fineCount, downbeatsSec, audibleStart, contentEnd, durationSec, phaseTrusted)
         if (bars == null || bars.audibleLast - bars.audibleFirst + 1 < MIN_BARS) {
             return StructureResult(audibleStartMs, contentEndMs, null, null, emptyList(), bars)
         }
@@ -129,7 +136,17 @@ internal object Structure {
                 min(contentEnd, nextBar)
             }
 
-        val withRange = BarGrid(bars.startsSec, bars.energy, bars.barSec, bars.audibleFirst, bars.audibleLast, bars.trusted, range)
+        val withRange =
+            BarGrid(
+                bars.startsSec,
+                bars.energy,
+                bars.barSec,
+                bars.audibleFirst,
+                bars.audibleLast,
+                bars.trusted,
+                range,
+                bars.phaseTrusted,
+            )
         return StructureResult(
             audibleStartMs,
             contentEndMs,
@@ -147,6 +164,7 @@ internal object Structure {
         audibleStart: Double,
         contentEnd: Double,
         durationSec: Double,
+        phaseTrusted: Boolean,
     ): BarGrid? {
         val end = max(durationSec, fineCount * FINE_SEC)
         val trusted = downbeatsSec.size >= 3
@@ -199,7 +217,7 @@ internal object Structure {
         var lastBar = s.size - 1
         while (lastBar > firstBar && s[lastBar] + barSec / 2 > contentEnd) lastBar--
         if (firstBar >= s.size) return null
-        return BarGrid(s, energy, barSec, firstBar, lastBar, trusted)
+        return BarGrid(s, energy, barSec, firstBar, lastBar, trusted, phaseTrusted = trusted && phaseTrusted)
     }
 
     /** Every eighth bar from the first audible one, each moved up to a bar towards the largest energy change. */
