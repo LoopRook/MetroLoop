@@ -203,3 +203,159 @@ MetroLoop has its own semantic version and does not follow Metrolist's numbers.
 The shared `app_name` string (`values/strings.xml`, a Compose resource also shown on desktop) cannot read
 the file, so `androidApp/build.gradle.kts` fails the build when it differs from `displayName`. Change both
 together. Desktop packaging names (`desktopApp`) are not part of this config; the desktop app is not released.
+
+### Rebrand checklist
+
+Everything to change for a future rename, in the order that keeps the build green. Nothing here is done now;
+the owner chose to leave the remaining "Metrolist" strings until a rebrand, so upstream syncs stay cheap.
+
+1. **`metroloop.properties`**: `appId`, `displayName`, `iconResource`, `releaseApkName`, `versionCodeFloor`.
+   A new `appId` is a different app to Android: no in-place update, a separate data directory (restore from a backup),
+   and installed builds will never see the new releases. Keep `versionCodeFloor` as it is or raise it.
+2. **`app_name`** in `shared/src/commonMain/composeResources/values/strings.xml`. Must equal `displayName`; the build fails otherwise.
+3. **`metroloop_style_name`** in `shared/src/commonMain/composeResources/values/metroloop_strings.xml` ("MetroLoop style"). The user-facing
+   labels reference it, so this is a one-line edit. It is the only literal "MetroLoop" in that file.
+4. **Icon resources.** The launcher set is the file `iconResource` names (`mipmap-anydpi/ic_launcher.xml` and `mipmap-anydpi-v26/ic_launcher.xml`),
+   which point at `drawable/ic_launcher_foreground.xml`, `drawable/ic_launcher_monochrome.xml` and `drawable/app_icon_original_background.xml`.
+   The splash screen (`values/themes.xml`) reuses `ic_launcher_foreground` and the `ic_launcher_background` colour. Also replace:
+   - `mipmap-xhdpi/tv_banner.png` (Android TV banner, set by `android:banner` in the manifest);
+   - `Res.drawable.logo` (`shared/.../composeResources/drawable/logo.png`): the About screen logo, the placeholder for playlist covers
+     without artwork, and the lyrics and Wrapped share cards;
+   - `drawable/logo_foreground.xml` (shared; desktop window icon in `desktopApp/.../Main.kt`);
+   - desktop packaging icons in `desktopApp/src/desktopMain/resources/` (`logo.ico`, `logo.icns`, `logo.png`, `logo.svg`, `logo_dark.png`,
+     `installer_background.tiff`; the desktop app is not released);
+   - the in-app icon picker's themed icons (`ic_launcher_aurum_dark` and the rest) keep their own artwork; leave them or redo them as a set.
+5. **Release asset**: `releaseApkName` (item 1) drives the workflow and `BuildConfig.RELEASE_APK_NAME`. Also update the fixed names in the
+   updater's `PREFERRED_APK_NAMES` (`AppUpdateManager.kt`: `Metrolist.apk`, `Metrolist-Android-release.apk`, `nightly-Metrolist-Android-release.apk`),
+   and the `Metrolist.apk` rename in `metroloop-release.yml`'s collect step, if the new name should still accept them or drop them.
+   The updater's `User-Agent` and the downloaded file name (`Metrolist-<version>.apk`) in the same file say "Metrolist" too.
+   The release URLs name the repository (`LoopRook/MetroLoop`): update them if the repository is renamed (`RELEASES_URL`, `NIGHTLY_RELEASE_URL`, the
+   workflow, the `gh secret set` commands in this document and `docs/`).
+6. **Strings audit below**: rename the RENAME-ON-REBRAND rows in base `values/strings.xml`. Translations in the 60 `values-*` folders follow
+   (find them by string name); they are not audited here.
+7. **Anything else found by grep** (no string-resource change needed unless stated):
+   - *Manifest*: the launcher label comes from `${appLabel}` (item 1), so the manifest needs no edit. Its only literal brand text is a comment
+     (line 64). Intent data that deep links in (`metrolist.cc` host, `metrolist://` and `metrolist-auth://` schemes, the
+     `com.metrolist.music.action.*` shortcut actions) is an identifier, not a label. Renaming it breaks shared links and shortcuts; leave it.
+   - *Notification channels*: the names are `playback_notification_channel_name` ("Playback"), `updates_channel_name` ("App updates"),
+     `downloads`, `completed_downloads`, `listen_together`, `brand_lastfm`, `import_notification_*` and `widget_recognizer_channel_name`. None contains the
+     app name. Only `updates_channel_description` does (audit). The foreground notification title reads `app_name`.
+   - *Where `app_name` is shown*: the Android Auto and car browse root, the playback service notification, the About screen
+     (`androidApp/.../settings/AboutScreen.kt` and the shared one), Discord activity name, connected devices, onboarding, share cards, desktop
+     dialogs. All read the string, so item 2 covers them.
+   - *About screen links*: the repository and licence links in `shared/.../ui/screens/AboutContent.kt` point at `MetrolistGroup/Metrolist`. That is credit
+     and can stay. If the fork's own page should be linked, add it beside them rather than replacing them.
+   - *Hardcoded, user-visible*: the Discord defaults (`DiscordDefaults.kt` and `Settings.kt`: "Visit Metrolist" and the upstream URL), the clipboard
+     label "Metrolist" (`AndroidPlayerPlatformServices.kt`, `SongMenu.kt`), the public folders `Metrolist/Downloads`, `Metrolist/Cache` and
+     `Metrolist` (artist photos). **Do not rename the folders without a migration**: existing downloads and caches live there.
+   - *Hardcoded, not shown to users*: wake lock tags, trace names, HTTP `User-Agent` and `X-Title` headers, the ListenBrainz `submission_client`, log headers,
+     class names (`MetrolistCarAppService`, `Theme.Metrolist`, `MetrolistPlaylistWidget*` styles). Rename for tidiness only.
+   - *Store metadata*: `fastlane/metadata/android/*/title.txt` ("Metrolist"), upstream's; the fork does not publish there.
+   - *Desktop packaging (not released)*: `desktopApp/build.gradle.kts` (`packageName`, `description`, `copyright`, `vendor`, `dockName`, `bundleID`
+     `com.metrolist.desktop`, the Windows cache path), `DesktopUpdateManager.kt` (registry key, `Metrolist.exe`, `MetrolistManager.exe`), `Main.kt`
+     (window titles, `awt.app.id`), the tray and single-instance names, `desktopApp/.../DesktopWebViewStorage.kt` (data folders),
+     plus `aur/`, `flatpak/` and `packaging/` (winget, homebrew, nix). Only worth doing if the desktop app ships.
+   - *Do not rename*: package names (`com.metrolist.*`), preference and DataStore keys, backup entry names. They are stored data; see
+     [Names versus stored data](hooks.md#names-versus-stored-data-t19). The same rule applies to `metroloop_obsidian_master`.
+   - *Credits stay*: `docs/metroloop/NOTICE.md`, the licence line and the provenance comments naming Metrolist and Obsidian are attribution.
+
+### User-visible "Metrolist" strings (audit)
+
+Audited on `main` at T36, base `values/` only. Android has no strings of its own: `androidApp/src/main/res/values/` holds only colours, styles
+and themes, and its `R.string` is generated from the shared resources. The 60 translation folders (`values-*`) follow the base strings, so each
+rename needs the same edit in every one that has the string (or the translation falls back to the base text only where it is missing).
+Strings marked "not translated" (`translatable="false"`) exist only in the base file. Nothing in this table has been changed.
+
+82 strings in the base `values/` files mention Metrolist: 11 KEEP, 71 RENAME-ON-REBRAND.
+
+**KEEP (credit/attribution)**
+
+| String | Current text | Why it stays |
+|---|---|---|
+| `account_menu_license` | GPL-3.0 MetrolistGroup | licence line |
+| `classic_recommendations_desc` | Build Quick picks from your own listening history and play your personal YouTube up next in order, like Metrolist 13 | names a specific upstream version |
+| `classic_recommendations_desc_desktop` | Play your personal YouTube up next in order, like Metrolist 13 | names a specific upstream version |
+| `credits_creator` | Creator of Metrolist | credit |
+| `support_prompt_message` | Support Metrolist's development by supporting the developers behind it. Tap someone to open their support page. | credit: points supporters at upstream's developers |
+| `credits_license_desc` | Metrolist is licensed under GPL-3.0 | licence line |
+| `discord_button2_text_default` | Visit Metrolist | labels a link to upstream's repository (`DiscordDefaults.kt`, `Settings.kt`); change label and URL together |
+| `matugen_colors_description` | Use the wallpaper palette Matugen writes to ~/.config/metrolist/matugen.properties | file path the desktop app reads, not wording; renaming it is a code change |
+| `onboarding_migration_description` | We found a standalone Metrolist database. Migrate playlists, history, likes, and library data in place. You can recover the original database if migration fails. | names the old standalone Metrolist app the data comes from |
+| `equalizer_usage_warning` | The Metrolist team assumes no responsibility for your use of MetroEQ. | upstream team's disclaimer; reword only if MetroLoop issues its own |
+| `metroloop_option_metrolist` | Metrolist | fork file; names the stock Metrolist player style the option restores |
+
+**RENAME-ON-REBRAND**
+
+| String | Current text | Note |
+|---|---|---|
+| `playlist_cover_local` | Only in Metrolist |  |
+| `discord_listen_to_metrolist` | Listen to Metrolist |  |
+| `discord_error_connection_failed` | Could not connect to Discord. Metrolist will retry automatically. |  |
+| `settings_updates_available_description` | A new Metrolist update is available |  |
+| `settings_about_title` | About Metrolist |  |
+| `app_font_picker_desc` | Select a TTF or OTF file. Metrolist copies it to private app storage. |  |
+| `spotify_choose_playlists_supporting` | Select the playlists you want to import into Metrolist. |  |
+| `backup_restore_import_desc` | Restore a Metrolist backup. The app will restart after a successful restore. |  |
+| `automatic_backup_location` | Backups stay on this device. Mobile operating systems may defer them. Desktop backups run while Metrolist is open. |  |
+| `restore_in_progress` | Restoring your backup…\nMetrolist will restart automatically. |  |
+| `restore_database_incompatible` | This backup uses database version %1$d, but this app supports up to version %2$d. Update Metrolist and try again. |  |
+| `updates_no_updates` | Metrolist is up to date |  |
+| `updates_status_current` | Updated to Metrolist %1$s |  |
+| `updates_installing_prompt_description` | Confirm the system update prompt if shown. Metrolist will close briefly while Android applies the update. |  |
+| `updates_install_failed_notification_title` | Metrolist update failed |  |
+| `updates_version` | Metrolist version |  |
+| `updates_available_title` | Metrolist %1$s is available |  |
+| `updates_notification_title` | Metrolist %1$s is ready |  |
+| `updates_channel_description` | Notifications about new Metrolist versions |  |
+| `updates_release_notes_title` | What\u0027s new in Metrolist %1$s |  |
+| `side_menu_welcome` | Welcome to Metrolist |  |
+| `tap_to_play` | Tap to open Metrolist |  |
+| `crash_report_subject` | Metrolist crash report | not translated |
+| `onboarding_migration_complete_description` | Your account, playlists, history, likes, and library data are ready in this version of Metrolist. |  |
+| `onboarding_crash_reports_title` | Help improve Metrolist |  |
+| `onboarding_settings_hint` | Open Settings from the menu in the top right to customize Metrolist. |  |
+| `account_menu_title` | Metrolist-KMP (%1$s) | desktop account label; not translated |
+| `account_keyring_required` | Metrolist needs access to your system keyring to restore your account. Unlock the keyring. Metrolist will retry automatically. |  |
+| `account_linux_keyring_required` | Metrolist needs a system keyring to restore your account. Install libsecret-tools or your distribution's package that provides secret-tool, and make sure your keyring is running and unlocked. Metrolist will retry automatically. |  |
+| `webview_runtime_unavailable` | The embedded browser could not start. Install or repair Microsoft Edge WebView2 Runtime, then restart Metrolist. |  |
+| `menu_about_metrolist` | About Metrolist |  |
+| `restore_backup_desc` | Import an Android or desktop Metrolist backup and restart |  |
+| `restoring_backup` | Restoring your backup…\nMetrolist will restart automatically. |  |
+| `onboarding_backup_picker_title` | Restore Metrolist backup |  |
+| `backup_picker_title` | Restore Metrolist backup |  |
+| `create_backup_dialog_title` | Create Metrolist backup |  |
+| `restore_replaces_data` | This replaces your current settings, credentials, accounts, and library data. Metrolist will restart automatically. |  |
+| `backup_filename_prefix` | metrolist-backup | file name of new backups; old backups keep theirs; not translated |
+| `desktop_minimize_to_tray_desc` | Closing the window will minimize Metrolist to the tray instead |  |
+| `desktop_tray_toggle_on_click_desc` | Left-clicking the tray icon will open or close the Metrolist window |  |
+| `desktop_tray_toggle_on_click_desc_mac` | Right-clicking the tray icon will open or close the Metrolist window |  |
+| `tray_quit_metrolist` | Quit Metrolist |  |
+| `discord_continue_in_browser` | Continue signing in to Discord in your browser. Return to Metrolist when you are done. |  |
+| `startup_error_title` | Metrolist startup error |  |
+| `no_compatible_devices` | No compatible Google Cast, FCast, DLNA, or Metrolist device found. | "Metrolist device" means another instance of the app; check whether the cast protocol keeps the name |
+| `play_on_app` | Play in Metrolist |  |
+| `onboarding_library_migrated_description` | Your playlists, history, likes, and library data are ready in this version of Metrolist. |  |
+| `desktop_platform_unsupported` | This operating system is not supported by Metrolist. Use Windows 10 or later, macOS, or a Linux distribution other than Omarchy. |  |
+| `desktop_omarchy_unsupported` | Metrolist does not run on Omarchy. Use another Linux distribution, Windows 10 or later, or macOS. |  |
+| `desktop_display_unavailable` | Metrolist could not connect to this session’s X display. Launch it from your desktop session with DISPLAY set. |  |
+| `download_folder_unavailable` | Could not use this folder. Choose a writable folder that your system or sandbox allows Metrolist to access. |  |
+| `discord_error_gateway_configuration` | Discord rejected the connection configuration. Update Metrolist before trying again. |  |
+| `backup_unsupported_format` | This backup format is not supported by this version of Metrolist. |  |
+| `backup_unsupported_database` | The database version in this backup is not supported by this version of Metrolist. |  |
+| `database_downgrade` | Database downgrades are never supported because they would cause data loss. Install the newer version of Metrolist again. | not translated |
+| `crash_imminent_title` | Metrolist is about to crash | not translated |
+| `crash_updates_prompt_text` | Metrolist %1$s may already fix this crash. Install it now? | not translated |
+| `crash_updates_install_failed_notification_title` | Metrolist update failed | not translated |
+| `crash_updates_installing_prompt_description` | Confirm the system update prompt if shown. Metrolist will close briefly while Android applies the update. | not translated |
+| `crash_updates_no_updates` | Metrolist is up to date | not translated |
+| `crash_updates_version` | Metrolist version | not translated |
+| `settings_supported_links_overview` | Choose which YouTube links open in Metrolist |  |
+| `settings_notification_access_summary` | Choose which notifications Android allows for Metrolist |  |
+| `settings_stop_on_close_summary` | Stop playback when Metrolist is swiped out of recent apps. On Android TV, playback also pauses when you leave the app. |  |
+| `settings_check_releases_summary` | Check GitHub for a newer Metrolist release |  |
+| `ai_setup_account_description` | OpenRouter connects Metrolist to AI models that translate lyrics. |  |
+| `wrapped` | Metrolist Wrapped |  |
+| `car_lights_auto_connect_description` | Connect to saved lights in range while Metrolist is running |  |
+| `car_lights_auto_connect_description_legacy` | Connect while Metrolist is open or playing. Android 10 and 11 restrict background scans. |  |
+| `diagnostics_report` | Metrolist: %1$s\n%2$s: %3$s\nDevice: %4$s\nAccount: %5$s\nIntegrations: Discord [%6$s], Last.fm [%7$s]\nCrashes: %8$s\nDevtools: %9$s, %10$s | first line of the pasted diagnostics; not translated |
+| `linux_audio_legacy_fallback` | Metrolist uses PipeWire for audio on Linux. PipeWire is unavailable, so playback is using the legacy audio output. PulseAudio users can keep listening or switch to PipeWire. |  |

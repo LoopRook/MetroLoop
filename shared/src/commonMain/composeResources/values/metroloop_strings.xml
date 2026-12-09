@@ -33,4 +33,14 @@
     <string name="metroloop_option_linear_glow">Linear glow</string>
     <string name="metroloop_option_off">Off</string>
     <string name="metroloop_option_crossfade">Crossfade</string>
+    <!-- Replaces disable_animated_artwork_on_mobile_data_desc on that one switch (hook in AppearanceSettingsRegistration.kt); the title stays upstream's. -->
+    <string name="metroloop_animated_artwork_mobile_data_desc">Show still artwork instead of animated covers and Canvas videos while on mobile data.</string>
+    <string name="metroloop_group_lyrics">Lyrics</string>
+    <string name="metroloop_lyrics_style">Lyrics style</string>
+    <string name="metroloop_lyrics_style_desc">Fluid, Kinetic and Timeline redraw the lyrics on the phone player in portrait. Metrolist keeps its own lyrics view, and every other screen does too. Lyrics settings that a style does not use are locked while it is on.</string>
+    <string name="metroloop_lyrics_blur">Blur unfocused lines</string>
+    <string name="metroloop_lyrics_not_used_by">Not used by the %1$s lyrics style</string>
+    <string name="metroloop_lyrics_fluid">Fluid</string>
+    <string name="metroloop_lyrics_kinetic">Kinetic</string>
+    <string name="metroloop_lyrics_timeline">Timeline</string>
 </resources>

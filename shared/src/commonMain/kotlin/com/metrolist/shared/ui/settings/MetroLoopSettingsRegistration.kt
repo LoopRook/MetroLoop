@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import com.metrolist.shared.generated.resources.*
 import com.metrolist.shared.settings.BetweenSongs
 import com.metrolist.shared.settings.MetroLoopDevice
+import com.metrolist.shared.settings.MetroLoopLyricsStyle
 import com.metrolist.shared.settings.MetroLoopOverriddenRow
 import com.metrolist.shared.settings.MetroLoopPlayerLayout
 import com.metrolist.shared.settings.MetroLoopPresets
@@ -23,6 +24,7 @@ import com.metrolist.shared.settings.ProgressBarStyle
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.settings.SongTransitionStyle
 import com.metrolist.shared.settings.applyMetroLoopStyle
+import com.metrolist.shared.settings.isLyricsRowOverridden
 import com.metrolist.shared.settings.isOverriddenByMetroLoop
 import com.metrolist.shared.settings.metroLoopBetweenSongs
 import com.metrolist.shared.settings.metroLoopShowsMatchTempo
@@ -30,6 +32,7 @@ import com.metrolist.shared.settings.metroLoopStyleOptions
 import com.metrolist.shared.settings.setMetroLoopCrossfadeSwitch
 import com.metrolist.shared.ui.LocalIsTv
 import com.metrolist.shared.ui.metroloop.layout.isMetroLoopPhone
+import com.metrolist.shared.ui.metroloop.lyrics.readyLyricsStyles
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -119,6 +122,25 @@ internal fun SettingsPageRegistryBuilder.metroLoopStyleGroup(
             selectedChoiceId = options.progress.name,
         ) { settings.metroLoopProgressBar = ProgressBarStyle.valueOf(it) }
     }
+    // The lyrics style is its own option, outside the presets: choosing a preset never changes it (plan 5.2).
+    group("metroloopLyrics", stringResource(Res.string.metroloop_group_lyrics)) {
+        val lyricsChoices = MetroLoopLyricsStyle.entries.map { SettingsChoice(it.name, lyricsStyleLabel(it)) }
+        val lyricsStyle = settings.metroLoopLyricsStyle
+        choice(
+            id = "metroloopLyricsStyle",
+            title = stringResource(Res.string.metroloop_lyrics_style),
+            description = stringResource(Res.string.metroloop_lyrics_style_desc),
+            valueLabel = lyricsChoices.first { it.id == lyricsStyle.name }.label,
+            choices = lyricsChoices,
+            selectedChoiceId = lyricsStyle.name,
+        ) { settings.metroLoopLyricsStyle = MetroLoopLyricsStyle.valueOf(it) }
+        // The per-line blur belongs to the fork styles, so it is not offered while Metrolist draws the lyrics.
+        if (lyricsStyle != MetroLoopLyricsStyle.METROLIST) {
+            toggle("metroloopLyricsBlur", Res.string.metroloop_lyrics_blur, settings.metroLoopLyricsBlur != MetroLoopToggle.OFF) {
+                settings.metroLoopLyricsBlur = it
+            }
+        }
+    }
 }
 
 /**
@@ -192,6 +214,16 @@ private fun SettingsGroupRegistryBuilder.toggle(
     }
 }
 
+/** The display name of a lyrics style, as the choice row and the lock text show it. */
+@Composable
+internal fun lyricsStyleLabel(style: MetroLoopLyricsStyle): String =
+    when (style) {
+        MetroLoopLyricsStyle.METROLIST -> stringResource(Res.string.metroloop_option_metrolist)
+        MetroLoopLyricsStyle.FLUID -> stringResource(Res.string.metroloop_lyrics_fluid)
+        MetroLoopLyricsStyle.KINETIC -> stringResource(Res.string.metroloop_lyrics_kinetic)
+        MetroLoopLyricsStyle.TIMELINE -> stringResource(Res.string.metroloop_lyrics_timeline)
+    }
+
 /** What a Metrolist row shows while a MetroLoop option overrides it. */
 internal class MetroLoopRowLock(
     val enabled: Boolean,
@@ -199,7 +231,8 @@ internal class MetroLoopRowLock(
 )
 
 /**
- * One helper for every overridden Metrolist row: disabled, with "Controlled by <style name> player" as the supporting text,
+ * One helper for every overridden Metrolist row: disabled, with "Controlled by <style name> player" (player rows) or "Not used by
+ * the <style> lyrics style" (lyrics rows) as the supporting text,
  * while the MetroLoop value wins at runtime. Otherwise the row keeps its own [description]. See [isOverriddenByMetroLoop].
  */
 @Composable
@@ -219,6 +252,16 @@ internal fun metroLoopRowLock(
             phone = isMetroLoopPhone(metroLoopLayout = true, isTv = LocalIsTv.current, smallestWidthDp = smallestWidthDp),
             portrait = windowSize.width <= windowSize.height,
         )
+    if (row.isLyricsRow) {
+        // The lyrics rows follow the lyrics style, not the player options, and ignore the device: the style is one global setting.
+        // They lock only for a style whose renderer has landed (the host's own readiness set).
+        val style = settings.metroLoopLyricsStyle
+        val locked = isLyricsRowOverridden(row, style, readyLyricsStyles(), sectionAvailable = available)
+        return MetroLoopRowLock(
+            enabled = !locked,
+            description = if (locked) stringResource(Res.string.metroloop_lyrics_not_used_by, lyricsStyleLabel(style)) else description,
+        )
+    }
     val locked = isOverriddenByMetroLoop(row, settings.metroLoopStyleOptions(), sectionAvailable = available, device = device)
     return MetroLoopRowLock(
         enabled = !locked,

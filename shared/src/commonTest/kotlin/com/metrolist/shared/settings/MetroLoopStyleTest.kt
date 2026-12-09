@@ -413,7 +413,7 @@ class MetroLoopStyleTest {
 
     @Test
     fun withTheMetroLoopPresetOnAPortraitPhoneEveryOverriddenRowIsControlled() {
-        assertEquals(MetroLoopOverriddenRow.entries.toSet(), overridden(metroLoop))
+        assertEquals(MetroLoopOverriddenRow.entries.filterNot { it.isLyricsRow }.toSet(), overridden(metroLoop))
     }
 
     @Test
