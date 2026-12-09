@@ -69,4 +69,60 @@ class InterFontFilesTest {
         assertTrue("SIL OPEN FONT LICENSE Version 1.1" in licence)
         assertTrue("The Inter Project Authors" in licence)
     }
+
+    /** The code points of the BMP in the font's (3,1) character map, read from its format 4 subtable. */
+    private fun bmpCodePoints(bytes: ByteArray): Set<Int> {
+        val buffer = ByteBuffer.wrap(bytes)
+        val cmap = table(bytes, "cmap")!!
+        val subtables = buffer.getShort(cmap + 2).toInt() and 0xFFFF
+        var subtable = -1
+        for (i in 0 until subtables) {
+            val record = cmap + 4 + i * 8
+            val platform = buffer.getShort(record).toInt() and 0xFFFF
+            val encoding = buffer.getShort(record + 2).toInt() and 0xFFFF
+            if (platform == 3 && encoding == 1) subtable = cmap + buffer.getInt(record + 4)
+        }
+        assertTrue(subtable >= 0, "has a (3,1) character map")
+        assertEquals(4, buffer.getShort(subtable).toInt() and 0xFFFF, "format 4")
+        val segments = (buffer.getShort(subtable + 6).toInt() and 0xFFFF) / 2
+        val endCodes = subtable + 14
+        val startCodes = endCodes + segments * 2 + 2
+        val deltas = startCodes + segments * 2
+        val rangeOffsets = deltas + segments * 2
+        val out = HashSet<Int>()
+        for (i in 0 until segments) {
+            val end = buffer.getShort(endCodes + i * 2).toInt() and 0xFFFF
+            val start = buffer.getShort(startCodes + i * 2).toInt() and 0xFFFF
+            val offsetAt = rangeOffsets + i * 2
+            for (code in start..end) {
+                if (code == 0xFFFF) continue
+                val rangeOffset = buffer.getShort(offsetAt).toInt() and 0xFFFF
+                val glyph =
+                    if (rangeOffset == 0) {
+                        (code + buffer.getShort(deltas + i * 2)) and 0xFFFF
+                    } else {
+                        val at = offsetAt + rangeOffset + (code - start) * 2
+                        val raw = buffer.getShort(at).toInt() and 0xFFFF
+                        if (raw == 0) 0 else (raw + buffer.getShort(deltas + i * 2)) and 0xFFFF
+                    }
+                if (glyph != 0) out += code
+            }
+        }
+        return out
+    }
+
+    @Test
+    fun theFontsCoverExactlyWhatTheFaceRuleSendsToInter() {
+        for (file in weights.keys) {
+            val covered = bmpCodePoints(File(fontDir, file).readBytes())
+            for (letter in "AZaz09éÿŁžẠỹ") assertTrue(letter.code in covered, "$file has $letter")
+            for (outside in listOf('Ж', 'Ω', '你', 'あ', '한', 'ا', 'न', 'ก')) assertTrue(outside.code !in covered, "$file has no $outside")
+            // Every letter the rule lets Inter draw is in the font.
+            for (range in LyricsTypeRules.InterSubsetRanges) {
+                for (code in range) {
+                    if (code.toChar().isLetter()) assertTrue(code in covered, "$file is missing U+${code.toString(16)}")
+                }
+            }
+        }
+    }
 }

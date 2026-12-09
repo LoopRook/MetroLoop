@@ -18,13 +18,29 @@ class LyricsRowBuilderTest {
     private fun build(
         entries: List<LyricsEntry>,
         agents: Map<String, AgentInfo> = emptyMap(),
-        offsetMs: Long = 0L,
+        offsetMs: Int = 0,
+        globalOffsetMs: Int = 0,
         trackDurationMs: Long? = null,
         minGapMs: Long = DEFAULT_MIN_GAP_MS,
         estimateWords: Boolean = false,
         weighting: WordWeighting = WordWeighting.VISUAL_WIDTH,
         placeholders: List<String> = emptyList(),
-    ): List<StyledRow> = buildStyledRows(entries, agents, offsetMs, trackDurationMs, minGapMs, estimateWords, weighting, true, placeholders)
+        respectAgents: Boolean = true,
+        trailingGap: Boolean = true,
+    ): List<StyledRow> =
+        buildStyledRows(
+            entries = entries,
+            agents = agents,
+            songOffsetMs = offsetMs,
+            globalOffsetMs = globalOffsetMs,
+            trackDurationMs = trackDurationMs,
+            minGapMs = minGapMs,
+            estimateWords = estimateWords,
+            weighting = weighting,
+            respectAgents = respectAgents,
+            placeholderTexts = placeholders,
+            trailingGap = trailingGap,
+        )
 
     private fun lines(rows: List<StyledRow>): List<StyledLine> = rows.filterIsInstance<StyledRow.Line>().map { it.line }
 
@@ -395,5 +411,168 @@ class LyricsRowBuilderTest {
         assertEquals(4000L, visual.sumOf { it.endMs - it.startMs })
         assertEquals(4000L, acoustic.sumOf { it.endMs - it.startMs })
         assertTrue(visual.first().endMs - visual.first().startMs != acoustic.first().endMs - acoustic.first().startMs)
+        assertEquals(listOf("I", "strengths"), visual.map { it.text })
+        assertTrue(visual.last().endMs - visual.last().startMs < 4000L, "the last word must not swallow the whole line")
+    }
+
+    // fix round: estimated length of unspaced scripts (H1)
+
+    private val japaneseLine = "今日は天気がいいので公園へ散歩に行って美味しいものを食べたい"
+    private val thaiLine = "สวัสดีครับวันนี้อากาศดีมากเราไปเดินเล่นที่สวนสาธารณะกันเถอะ"
+
+    @Test
+    fun longUnspacedLinesAreNotAssumedToStopAfterOneAndAHalfSeconds() {
+        for (text in listOf(japaneseLine, thaiLine)) {
+            assertTrue(graphemeCount(text) >= 30, "fixture is a long line: $text")
+            val rows = build(listOf(lineOnly(1000, text), lineOnly(7000, "next")))
+            assertTrue(gaps(rows).isEmpty(), "singing is continuous for $text: ${gaps(rows)}")
+            assertTrue(lines(rows).first().endMs >= 4000, "end was ${lines(rows).first().endMs}")
+        }
+    }
+
+    @Test
+    fun speechWordCountDoesNotDependOnTheWordBreaker() {
+        assertEquals(3, EstimatedWordTiming.speechWordCount("one two three"))
+        assertEquals(0, EstimatedWordTiming.speechWordCount("  "))
+        assertTrue(EstimatedWordTiming.speechWordCount(japaneseLine) >= graphemeCount(japaneseLine) / 2)
+        assertTrue(EstimatedWordTiming.speechWordCount("$japaneseLine hello") >= graphemeCount(japaneseLine) / 2 + 1)
+    }
+
+    // fix round: guessed rows never overlap the next line (H2)
+
+    @Test
+    fun estimatedWordsNeverRunPastTheNextLine() {
+        val ten = "one two three four five six seven eight nine ten"
+        val rows = build(listOf(lineOnly(10_000, ten), lineOnly(10_900, "next line here")), estimateWords = true)
+        val first = lines(rows).first()
+        assertEquals(LineTiming.ESTIMATED, first.timing)
+        assertEquals(10, first.words.size)
+        assertEquals(10_900L, first.endMs)
+        assertEquals(10_900L, first.words.last().endMs)
+        assertTrue(first.words.all { it.endMs >= it.startMs })
+    }
+
+    @Test
+    fun noTwoGuessedRowsAreEverActiveAtOnce() {
+        val fixtures =
+            listOf(
+                listOf(lineOnly(1000, "a b c d e f g h"), lineOnly(1300, "i j k l m n"), lineOnly(1500, "o p q"), lineOnly(6000, "r s")),
+                listOf(lineOnly(5000, japaneseLine), lineOnly(5400, japaneseLine), lineOnly(9000, "end")),
+                listOf(lineOnly(0, "x"), lineOnly(1, "y z"), lineOnly(2, "w"), lineOnly(500, "v u t s r q")),
+            )
+        for (entries in fixtures) {
+            for (estimate in listOf(false, true)) {
+                val all = lines(build(entries, estimateWords = estimate))
+                all.zipWithNext { a, b ->
+                    assertTrue(a.endMs <= b.startMs, "estimate=$estimate: line ending ${a.endMs} overlaps the next starting ${b.startMs}")
+                }
+                for (line in all) {
+                    assertTrue(line.words.all { it.startMs >= line.startMs && it.endMs <= line.endMs }, "words inside the line: $line")
+                }
+            }
+        }
+    }
+
+    @Test
+    fun anEstimatedBackingLineStaysBeforeTheNextMainLine() {
+        val entry = LyricsEntry(10_000, "Main line here", endTime = 14_000, backgroundText = "one two three four five six")
+        val rows = build(listOf(entry, lineOnly(10_500, "next")), estimateWords = true)
+        val backing = assertNotNull(lines(rows).first().backing)
+        assertTrue(backing.endMs <= 10_500, "backing ended at ${backing.endMs}")
+        assertTrue(backing.words.all { it.endMs <= 10_500 })
+    }
+
+    // fix round: trailing gap (M1)
+
+    @Test
+    fun trailingGapCanBeLeftOut() {
+        val entries = listOf(lineOnly(1000, "A", endTime = 2000), lineOnly(3000, "B", endTime = 8000))
+        assertEquals(StyledRow.Gap(8000, 60_000), build(entries, trackDurationMs = 60_000).last())
+        val kinetic = build(entries, trackDurationMs = 60_000, trailingGap = false)
+        assertTrue(kinetic.last() is StyledRow.Line)
+        assertTrue(gaps(kinetic).isEmpty())
+        val leading = build(listOf(lineOnly(9000, "A", endTime = 9500), lineOnly(9600, "B")), trackDurationMs = 90_000, trailingGap = false)
+        assertEquals(StyledRow.Gap(0, 9000), leading.first())
+    }
+
+    // fix round: the parser-fill check (M2, M3)
+
+    @Test
+    fun anEndFilledFromABackgroundEntryIsStillAFill() {
+        // The parser filled 25 000, the time of the background entry, not of the next main line (30 000).
+        val main = lineOnly(10_000, "Hello there", endTime = 25_000)
+        val background = LyricsEntry(time = 25_000, text = "(ooh)", endTime = 26_000, isBackground = true)
+        val rows = build(listOf(main, background, lineOnly(30_000, "Next line")))
+        assertEquals(11_500L, lines(rows).first().endMs)
+        assertTrue(StyledRow.Gap(11_500, 25_000) in gaps(rows), "gaps: ${gaps(rows)}")
+    }
+
+    @Test
+    fun anEndFilledFromAWordSyncedLineThatStartsEarlyIsStillAFill() {
+        val first = lineOnly(10_000, "Hello there", endTime = 12_000)
+        val second = LyricsEntry(12_000, "Next", words = listOf(word("Next", 11.8, 12.6, space = false)), endTime = 12_600)
+        val all = lines(build(listOf(first, second)))
+        assertTrue(all[0].endMs <= all[1].startMs, "first ends ${all[0].endMs}, next starts ${all[1].startMs}")
+        assertEquals(11_500L, all[0].endMs)
+    }
+
+    @Test
+    fun aGenuineEndIsKept() {
+        val rows = build(listOf(lineOnly(10_000, "Hello there", endTime = 12_300), lineOnly(30_000, "Next")))
+        assertEquals(12_300L, lines(rows).first().endMs)
+    }
+
+    @Test
+    fun theTenSecondFillIsRecognisedEvenWhenAPositiveOffsetClampsTheStart() {
+        // Last line at 2000 with the parser's +10 s fill (12 000); a +3000 offset clamps its start to 0.
+        val entry = lineOnly(2000, "Only line", endTime = 12_000)
+        val line = lines(build(listOf(entry), offsetMs = 3000)).single()
+        assertEquals(0L, line.startMs)
+        assertEquals(1500L, line.endMs, "the fill is not a sung end")
+        val withGlobal = lines(build(listOf(entry), offsetMs = 1000, globalOffsetMs = 2000)).single()
+        assertEquals(1500L, withGlobal.endMs)
+    }
+
+    // fix round: alignment with the lanes off (M5)
+
+    @Test
+    fun withLanesOffNoLineIsCentredOrMoved() {
+        val duet =
+            listOf(
+                lineOnly(1000, "a", endTime = 1800, agent = "v2"),
+                lineOnly(2000, "b", endTime = 2800, agent = "v1"),
+                lineOnly(3000, "c", endTime = 3800, agent = "v1000"),
+                lineOnly(4000, "d", endTime = 4800),
+            )
+        assertTrue(lines(build(duet, agents, respectAgents = false)).all { it.align == LineAlign.START })
+        assertEquals(LineAlign.CENTER, lines(build(duet, agents, respectAgents = true))[2].align)
+    }
+
+    // fix round: both offsets (M6)
+
+    @Test
+    fun theSongOffsetAndTheGlobalOffsetAreCombined() {
+        val entry = lineOnly(10_000, "Hello", endTime = 11_000)
+        val next = lineOnly(20_000, "Next")
+
+        fun startWith(
+            song: Int,
+            global: Int,
+        ) = lines(build(listOf(entry, next), offsetMs = song, globalOffsetMs = global)).first().startMs
+        assertEquals(10_000L, startWith(0, 0))
+        assertEquals(9_700L, startWith(300, 0))
+        assertEquals(9_800L, startWith(0, 200))
+        assertEquals(9_500L, startWith(300, 200))
+        assertEquals(10_500L, startWith(-300, -200))
+    }
+
+    // fix round: a background entry's own translation (L1)
+
+    @Test
+    fun aBackgroundEntrysOwnTranslationReachesTheBackingLine() {
+        val main = lineOnly(1000, "Main", endTime = 3000)
+        val background = LyricsEntry(1500, "(echo)", endTime = 2500, isBackground = true, translatedText = "eco")
+        val first = lines(build(listOf(main, background, lineOnly(9000, "Next")))).first()
+        assertEquals("eco", first.backing?.translation)
     }
 }

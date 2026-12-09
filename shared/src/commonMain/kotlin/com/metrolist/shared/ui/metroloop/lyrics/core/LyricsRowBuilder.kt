@@ -10,6 +10,7 @@
 
 package com.metrolist.shared.ui.metroloop.lyrics.core
 
+import com.metrolist.shared.api.lyrics.LyricsUtils
 import com.metrolist.shared.api.lyrics.lyricsTimingKind
 import com.metrolist.shared.model.AgentInfo
 import com.metrolist.shared.model.AgentType
@@ -61,45 +62,58 @@ internal fun isPlaceholderLyrics(
 /**
  * Turns Metrolist's lyric entries into the rows a style draws.
  *
- * - All times become milliseconds on the playback clock: the entry time minus [offsetMs] (Metrolist's lyric
- *   position is playback plus offset). The offset is applied here once and nowhere else.
+ * - All times become milliseconds on the playback clock: the entry time minus the combined offset
+ *   (Metrolist's lyric position is playback plus offset). The offset is applied here once and nowhere else.
+ *   Pass the **two** offsets, [songOffsetMs] (the per-song one, `uiState.lyricsOffsetMs`) and [globalOffsetMs]
+ *   (`Settings.shared.globalLyricsOffsetMs`); they are combined here with `LyricsUtils.combinedLyricsOffsetMs`,
+ *   as Metrolist's own `LyricsView` does, so neither can be forgotten.
  * - Returns an empty list when the lyrics are not time-synced, empty or a placeholder. The caller then uses
  *   Metrolist's own view; a style never draws half a song.
  * - A line with real word times is [LineTiming.WORD]. A line with only a time is [LineTiming.LINE] with no
  *   words, or [LineTiming.ESTIMATED] with guessed words when [estimateWords] is set (weighted by [weighting]).
- *   Nothing is invented for [LineTiming.LINE].
- * - Gaps: a [StyledRow.Gap] is added where no line is sung for [minGapMs] or more, at the start of the song,
- *   between lines, and after the last line up to [trackDurationMs] when that is known.
+ *   Nothing is invented for [LineTiming.LINE]. An ESTIMATED row never ends after the next line starts, and its
+ *   words are squeezed to fit (below 90 ms each if they must be), so two guessed rows are never active at once.
+ *   Ends the provider gave are kept as given.
+ * - Gaps: a [StyledRow.Gap] is added where no line is sung for [minGapMs] or more, at the start of the song and
+ *   between lines. After the last line one is added up to [trackDurationMs] only when [trailingGap] is on and the
+ *   duration is known (Timeline wants it, Kinetic does not).
  * - Background vocals (separate entries, inline text, or background-flagged words) are attached to the main
  *   line before them as [StyledLine.backing]. One that starts a gap or more after the line ends, or has no
  *   line before it, stands alone with [StyledLine.isBackground] set.
  * - Duets: [StyledLine.align] follows the singer of each line (see [assignLineAligns]).
+ * - [StyledWord] and [StyledLine] times can be equal (`endMs == startMs`) when a positive offset pushes a word
+ *   before the start of the song, so a style must guard a division by the word length.
+ * - The entries must be in time order, as the parser returns them.
  */
 fun buildStyledRows(
     entries: List<LyricsEntry>,
     agents: Map<String, AgentInfo>,
-    offsetMs: Long,
+    songOffsetMs: Int,
+    globalOffsetMs: Int,
     trackDurationMs: Long?,
     minGapMs: Long = DEFAULT_MIN_GAP_MS,
     estimateWords: Boolean = false,
     weighting: WordWeighting = WordWeighting.VISUAL_WIDTH,
     respectAgents: Boolean = true,
     placeholderTexts: Collection<String> = emptyList(),
+    trailingGap: Boolean = true,
 ): List<StyledRow> {
     if (entries.isEmpty() || isPlaceholderLyrics(entries, placeholderTexts)) return emptyList()
     if (lyricsTimingKind(entries) == LyricsTimingKind.UNSYNCED) return emptyList()
+    val offsetMs = LyricsUtils.combinedLyricsOffsetMs(songOffsetMs, globalOffsetMs).toLong()
     val lines =
         RowBuilder(offsetMs, minGapMs, estimateWords, weighting)
             .buildLines(entries)
             .let { assignLineAligns(it, agents, respectAgents) }
-    return insertGaps(lines, minGapMs, trackDurationMs)
+    return insertGaps(lines, minGapMs, trackDurationMs.takeIf { trailingGap })
 }
 
 /**
  * Lanes for duets, the same rules as Metrolist's own alignment but without a Compose type: a group is
  * centred, a person sits on one side and the side flips when the singer changes, and a song that would
  * sit almost entirely on the right is mirrored. Lines with no singer are [LineAlign.START]. With
- * [respectAgents] off only groups stay centred.
+ * [respectAgents] off every line is [LineAlign.START], groups included: Fluid is start-aligned and the setting
+ * that turns lanes off must not leave centred lines behind. (Metrolist's own view still centres groups then.)
  */
 internal fun assignLineAligns(
     lines: List<StyledLine>,
@@ -128,12 +142,12 @@ internal fun assignLineAligns(
                             else -> AgentType.PERSON
                         }
                     when {
-                        type == AgentType.GROUP -> {
-                            LineAlign.CENTER
-                        }
-
                         !respectAgents -> {
                             LineAlign.START
+                        }
+
+                        type == AgentType.GROUP -> {
+                            LineAlign.CENTER
                         }
 
                         else -> {
@@ -242,14 +256,14 @@ private class RowBuilder(
                 else -> (mains.lastOrNull()?.background ?: leading).add(BackgroundSource(index, entry))
             }
         }
+        nextGreaterRaw = nextGreaterTimes(entries)
         val mainStarts = mains.map { startOf(it.entry, false) }
+        val nextStarts = nextGreaterStarts(mainStarts)
         val lines = ArrayList<StyledLine>()
         val orphans = ArrayList<BackgroundSource>()
 
         mains.forEachIndexed { position, main ->
-            val start = mainStarts[position]
-            val nextStart = (position + 1 until mains.size).map { mainStarts[it] }.firstOrNull { it > start }
-            val line = buildMainLine(main, start, nextStart, orphans)
+            val line = buildMainLine(main, mainStarts[position], nextStarts[position], orphans)
             if (line != null) lines += line
         }
         // A background entry before the first line that repeats that line's own inline background is a duplicate.
@@ -260,10 +274,48 @@ private class RowBuilder(
                     normalizeForCompare(backgroundTextOf(source.entry)) == normalizeForCompare(firstInline)
             if (!duplicate) orphans += source
         }
+        val standaloneNextStart = standaloneNextStarts(entries)
         for (source in orphans) {
-            buildStandaloneBackground(source, entries)?.let { lines += it }
+            buildStandaloneBackground(source, standaloneNextStart(source)).let { line -> if (line != null) lines += line }
         }
         return lines.sortedBy { it.startMs }
+    }
+
+    /** The raw time of the next entry that starts later than this one: what the parser fills a missing end with. */
+    private var nextGreaterRaw = LongArray(0)
+
+    private fun nextGreaterTimes(entries: List<LyricsEntry>): LongArray {
+        val out = LongArray(entries.size) { NO_TIME }
+        for (i in entries.size - 2 downTo 0) {
+            out[i] = if (entries[i + 1].time > entries[i].time) entries[i + 1].time else out[i + 1]
+        }
+        return out
+    }
+
+    /** For each start, the first later start that is greater (null for none). One reverse pass; starts are in order. */
+    private fun nextGreaterStarts(starts: List<Long>): List<Long?> {
+        val out = arrayOfNulls<Long>(starts.size)
+        for (i in starts.size - 2 downTo 0) {
+            out[i] = if (starts[i + 1] > starts[i]) starts[i + 1] else out[i + 1]
+        }
+        return out.asList()
+    }
+
+    /** The start of the next main line after a standalone background entry, for the end of that entry. */
+    private fun standaloneNextStarts(entries: List<LyricsEntry>): (BackgroundSource) -> Long? {
+        val mainStartAt = LongArray(entries.size) { NO_TIME }
+        entries.forEachIndexed { i, e -> if (!e.isBackground) mainStartAt[i] = startOf(e, false) }
+        return { source ->
+            val start = startOf(source.entry, null)
+            var next: Long? = null
+            for (i in source.index + 1 until entries.size) {
+                if (mainStartAt[i] != NO_TIME && mainStartAt[i] > start) {
+                    next = mainStartAt[i]
+                    break
+                }
+            }
+            next
+        }
     }
 
     private fun inlineBackgroundText(entry: LyricsEntry): String? {
@@ -288,10 +340,11 @@ private class RowBuilder(
 
     private fun cleanBackground(text: String): String = text.trim().trim('(', ')', '[', ']').trim()
 
+    /** 320 ms a word and 40 ms a grapheme, 1500 to 4500 ms. Unspaced scripts count words by segment (see [EstimatedWordTiming.speechWordCount]). */
     private fun estimatedSungMs(text: String): Long {
         val trimmed = text.trim()
-        val wordCount = trimmed.split(Regex("\\s+")).count { it.isNotEmpty() }
-        return (wordCount * WORD_MS + trimmed.length * CHAR_MS).coerceIn(MIN_SUNG_MS, MAX_SUNG_MS)
+        val wordCount = EstimatedWordTiming.speechWordCount(trimmed)
+        return (wordCount * WORD_MS + graphemeCount(trimmed) * CHAR_MS).coerceIn(MIN_SUNG_MS, MAX_SUNG_MS)
     }
 
     private fun styledWords(
@@ -336,19 +389,20 @@ private class RowBuilder(
             timing = LineTiming.WORD
         } else {
             text = entry.text.trim()
-            end = lineOnlyEnd(entry, start, nextStart, text)
+            end = lineOnlyEnd(entry, main.index, start, nextStart, text)
             words = emptyList()
             timing = LineTiming.LINE
         }
-        val backing = buildBacking(main, start, end, orphans)
+        val backing = buildBacking(main, start, end, nextStart, orphans)
         if (text.isBlank()) {
             // A line with only background content is drawn as that background line.
             return backing
         }
         val lineTiming: LineTiming
         if (timing == LineTiming.LINE && estimateWords) {
-            words = EstimatedWordTiming.estimate(text, start, maxOf(end, start), weighting)
-            end = maxOf(end, words.lastOrNull()?.endMs ?: end)
+            // Guessed words never run past the next line, so two guessed rows are never active at once.
+            end = cappedAt(end, nextStart, start)
+            words = EstimatedWordTiming.estimate(text, start, end, weighting, ceilingMs = end)
             lineTiming = LineTiming.ESTIMATED
         } else {
             lineTiming = timing
@@ -369,20 +423,33 @@ private class RowBuilder(
         )
     }
 
+    /** [end] limited to [ceiling] when there is one, but never before [start]. */
+    private fun cappedAt(
+        end: Long,
+        ceiling: Long?,
+        start: Long,
+    ): Long = maxOf(start, if (ceiling != null) minOf(end, ceiling) else end)
+
     /**
-     * The end of a line with no word times. Metrolist's parser fills a missing end with the next line's start
-     * (or ten seconds after the last), so that value says nothing about when singing stops. Only an end that
-     * differs from both counts; otherwise the end is a guess from the text length, never past the next line.
+     * The end of a line with no word times. Metrolist's parser fills a missing end with the time of the next
+     * entry that starts later (any entry, background ones included), or with ten seconds after the entry's own
+     * time when there is none, so that value says nothing about when singing stops. The test is on the raw
+     * entry values, before any offset or clamping, so it holds for every offset. Only an end that is not such a
+     * fill counts; otherwise the end is a guess from the text, never past the next main line.
      */
     private fun lineOnlyEnd(
         entry: LyricsEntry,
+        entryIndex: Int,
         start: Long,
         nextStart: Long?,
         text: String,
     ): Long {
-        val given = entry.endTime?.let(::entryTimeMs)
-        val parserFill = given != null && (given == nextStart || given == start + PARSER_DEFAULT_END_MS)
-        if (given != null && given > start && !parserFill) return given
+        val given = entry.endTime
+        val parserFill = given != null && (given == nextGreaterRaw[entryIndex] || given == entry.time + PARSER_DEFAULT_END_MS)
+        if (given != null && !parserFill) {
+            val end = entryTimeMs(given)
+            if (end > start) return end
+        }
         val guess = start + estimatedSungMs(text)
         return if (nextStart != null) minOf(nextStart, guess) else guess
     }
@@ -391,6 +458,7 @@ private class RowBuilder(
         main: MainSource,
         mainStart: Long,
         mainEnd: Long,
+        nextMainStart: Long?,
         orphans: MutableList<BackgroundSource>,
     ): StyledLine? {
         val attached = ArrayList<BackgroundSource>()
@@ -418,7 +486,8 @@ private class RowBuilder(
             end = attached.mapNotNull { it.entry.endTime?.let(::entryTimeMs) }.maxOrNull()?.takeIf { it > start } ?: mainEnd
         }
         val estimated = words.isEmpty() && estimateWords
-        val finalWords = if (estimated) EstimatedWordTiming.estimate(text, start, maxOf(end, start), weighting) else words
+        val finalEnd = if (estimated) cappedAt(end, nextMainStart, start) else maxOf(end, start)
+        val finalWords = if (estimated) EstimatedWordTiming.estimate(text, start, finalEnd, weighting, ceilingMs = finalEnd) else words
         val timing =
             when {
                 words.isNotEmpty() -> LineTiming.WORD
@@ -428,7 +497,7 @@ private class RowBuilder(
         return StyledLine(
             index = attached.firstOrNull()?.index ?: main.index,
             startMs = start,
-            endMs = maxOf(end, finalWords.lastOrNull()?.endMs ?: end, start),
+            endMs = finalEnd,
             text = text,
             words = finalWords,
             timing = timing,
@@ -436,14 +505,17 @@ private class RowBuilder(
             align = LineAlign.START,
             isBackground = true,
             backing = null,
-            translation = entry.backgroundTranslatedText?.trim()?.takeIf { it.isNotEmpty() },
+            translation =
+                (entry.backgroundTranslatedText ?: attached.firstNotNullOfOrNull { it.entry.translatedText })
+                    ?.trim()
+                    ?.takeIf { it.isNotEmpty() },
             romanized = null,
         )
     }
 
     private fun buildStandaloneBackground(
         source: BackgroundSource,
-        entries: List<LyricsEntry>,
+        nextStart: Long?,
     ): StyledLine? {
         val entry = source.entry
         val start = startOf(entry, null)
@@ -452,20 +524,14 @@ private class RowBuilder(
         val text = if (words.isNotEmpty()) joinWords(words) else backgroundTextOf(entry)
         if (text.isBlank()) return null
         val rawEnd = entry.endTime?.let(::entryTimeMs)
-        val nextStart =
-            entries
-                .asSequence()
-                .drop(source.index + 1)
-                .filter { !it.isBackground }
-                .map { startOf(it, false) }
-                .firstOrNull { it > start }
         val end =
             when {
                 words.isNotEmpty() -> maxOf(words.maxOf { it.endMs }, rawEnd ?: 0L)
-                else -> lineOnlyEnd(entry, start, nextStart, text)
+                else -> lineOnlyEnd(entry, source.index, start, nextStart, text)
             }
         val estimated = words.isEmpty() && estimateWords
-        val finalWords = if (estimated) EstimatedWordTiming.estimate(text, start, maxOf(end, start), weighting) else words
+        val finalEnd = if (estimated) cappedAt(end, nextStart, start) else maxOf(end, start)
+        val finalWords = if (estimated) EstimatedWordTiming.estimate(text, start, finalEnd, weighting, ceilingMs = finalEnd) else words
         val timing =
             when {
                 words.isNotEmpty() -> LineTiming.WORD
@@ -475,7 +541,7 @@ private class RowBuilder(
         return StyledLine(
             index = source.index,
             startMs = start,
-            endMs = maxOf(end, finalWords.lastOrNull()?.endMs ?: end, start),
+            endMs = finalEnd,
             text = text,
             words = finalWords,
             timing = timing,
@@ -494,5 +560,6 @@ private class RowBuilder(
         const val MIN_SUNG_MS = 1500L
         const val MAX_SUNG_MS = 4500L
         const val PARSER_DEFAULT_END_MS = 10_000L
+        const val NO_TIME = Long.MIN_VALUE
     }
 }

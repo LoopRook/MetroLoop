@@ -73,9 +73,13 @@ object UnspacedSegmenter {
     /** Splits [token], or returns it whole when it does not need splitting. Never returns an empty list for a non-empty token. */
     fun segment(token: String): List<String> {
         if (!needsSegmentation(token)) return listOf(token)
-        val pieces = attachOrphanPunctuation(platformWordSegments(token, languageTagFor(token)))
+        val language = languageTagFor(token)
+        val pieces = attachOrphanPunctuation(platformWordSegments(token, language))
         if (pieces.isEmpty()) return listOf(token)
-        return if (pieces.size >= MANY_SINGLES && pieces.all { graphemeCount(it) == 1 }) {
+        // A word breaker that returns single characters for Chinese or Japanese has not found words, so pair them.
+        // Thai, Lao, Myanmar and Khmer words are often one grapheme, so those are left as the breaker gave them.
+        val perCharacter = language == "zh" || language == "ja"
+        return if (perCharacter && pieces.size >= MANY_SINGLES && pieces.all { graphemeCount(it) == 1 }) {
             chunkGraphemes(token, CHUNK_SIZE)
         } else {
             pieces

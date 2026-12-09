@@ -152,4 +152,30 @@ class EstimatedWordTimingTest {
         assertEquals(text, words.joinToString("") { it.text })
         assertTiles(words, 0, 4000)
     }
+
+    @Test
+    fun aCeilingStopsTheStretchRule() {
+        val words = EstimatedWordTiming.estimate("a b c d e f g h i j", 10_000, 10_900, WordWeighting.VISUAL_WIDTH, ceilingMs = 10_900)
+        assertEquals(10, words.size)
+        assertEquals(10_900L, words.last().endMs)
+        assertTiles(words, 10_000, 10_900)
+        assertTrue(words.all { it.endMs > it.startMs })
+    }
+
+    @Test
+    fun aCeilingTooTightForTheMinimumSharesEvenly() {
+        val words = EstimatedWordTiming.estimate("a b c d e f", 0, 300, WordWeighting.VISUAL_WIDTH, ceilingMs = 300)
+        assertEquals(300L, words.last().endMs)
+        assertTrue(words.all { it.endMs - it.startMs >= 50 }, words.toString())
+        val none = EstimatedWordTiming.estimate("a b", 500, 500, WordWeighting.VISUAL_WIDTH, ceilingMs = 500)
+        assertTrue(none.all { it.endMs == 500L })
+    }
+
+    @Test
+    fun aRoomyCeilingChangesNothing() {
+        assertEquals(
+            estimate("I love you baby"),
+            EstimatedWordTiming.estimate("I love you baby", 1000, 5000, WordWeighting.VISUAL_WIDTH, ceilingMs = 9000),
+        )
+    }
 }

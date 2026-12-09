@@ -45,15 +45,7 @@ object EstimatedWordTiming {
      * and stray punctuation is joined to the neighbouring word. Blank text gives an empty list.
      */
     fun tokenize(text: String): List<Token> {
-        val whitespaceTokens = ArrayList<Token>()
-        var i = 0
-        while (i < text.length) {
-            while (i < text.length && text[i].isWhitespace()) i++
-            if (i >= text.length) break
-            val start = i
-            while (i < text.length && !text[i].isWhitespace()) i++
-            whitespaceTokens += Token(text.substring(start, i), trailingSpace = i < text.length)
-        }
+        val whitespaceTokens = splitOnWhitespace(text)
         val tokens = ArrayList<Token>()
         for (token in whitespaceTokens) {
             val pieces = UnspacedSegmenter.segment(token.text)
@@ -63,6 +55,33 @@ object EstimatedWordTiming {
         }
         return attachOrphans(tokens)
     }
+
+    private fun splitOnWhitespace(text: String): List<Token> {
+        val out = ArrayList<Token>()
+        var i = 0
+        while (i < text.length) {
+            while (i < text.length && text[i].isWhitespace()) i++
+            if (i >= text.length) break
+            val start = i
+            while (i < text.length && !text[i].isWhitespace()) i++
+            out += Token(text.substring(start, i), trailingSpace = i < text.length)
+        }
+        return out
+    }
+
+    /**
+     * How many words a line has to sing, for guessing how long it lasts. A spaced token is one word. A long
+     * unspaced token (CJK, Thai, ...) counts one word per segment, but at least one per two graphemes, so the
+     * answer does not depend on what the platform's word breaker returns (iOS has none).
+     */
+    fun speechWordCount(text: String): Int =
+        splitOnWhitespace(text).sumOf { token ->
+            if (UnspacedSegmenter.needsSegmentation(token.text)) {
+                maxOf(UnspacedSegmenter.segment(token.text).size, (graphemeCount(token.text) + 1) / 2)
+            } else {
+                1
+            }
+        }
 
     // A token with no letter or digit ("-", "...", "&") joins the word before it, or after it at the start.
     private fun attachOrphans(tokens: List<Token>): List<Token> {
@@ -124,17 +143,23 @@ object EstimatedWordTiming {
      * Gives every word of [text] a start and end inside [startMs]..[endMs]. The line gets at least
      * 120 ms per word, so a very short line is stretched; each word gets at least 90 ms; the shares follow
      * [weighting]; the last word takes the remainder, so the words always tile the span with no gap.
+     *
+     * With a [ceilingMs] the words never end after it, whatever the stretch rule says. When the room left is
+     * too small for 90 ms a word, every word gets an equal minimum of what fits instead (possibly 0 ms).
      */
     fun estimate(
         text: String,
         startMs: Long,
         endMs: Long,
         weighting: WordWeighting,
+        ceilingMs: Long? = null,
     ): List<StyledWord> {
         val tokens = tokenize(text)
         if (tokens.isEmpty()) return emptyList()
-        val total = maxOf(endMs - startMs, tokens.size * MIN_BUDGET_PER_WORD_MS)
-        val durations = allocate(IntArray(tokens.size) { weightOf(tokens[it].text, weighting) }, total)
+        val stretched = maxOf(endMs - startMs, tokens.size * MIN_BUDGET_PER_WORD_MS)
+        val total = if (ceilingMs != null) minOf(stretched, maxOf(ceilingMs - startMs, 0L)) else stretched
+        val floor = minOf(MIN_WORD_MS, total / tokens.size)
+        val durations = allocate(IntArray(tokens.size) { weightOf(tokens[it].text, weighting) }, total, floor)
         var cursor = startMs
         return tokens.mapIndexed { index, token ->
             val end = cursor + durations[index]
@@ -143,13 +168,14 @@ object EstimatedWordTiming {
     }
 
     /**
-     * Shares [totalMs] by [weights]. Each share is at least [MIN_WORD_MS], and all but the last are capped so
+     * Shares [totalMs] by [weights]. Each share is at least [minMs], and all but the last are capped so
      * the rest can still reach their minimum. The last share is the remainder. Needs
-     * `totalMs >= weights.size * MIN_WORD_MS`.
+     * `totalMs >= weights.size * minMs`.
      */
     internal fun allocate(
         weights: IntArray,
         totalMs: Long,
+        minMs: Long = MIN_WORD_MS,
     ): LongArray {
         val count = weights.size
         val out = LongArray(count)
@@ -161,8 +187,8 @@ object EstimatedWordTiming {
                 break
             }
             val ideal = (totalMs * weights[i] + sum / 2) / sum
-            val ceiling = remaining - MIN_WORD_MS * (count - 1 - i)
-            out[i] = ideal.coerceAtLeast(MIN_WORD_MS).coerceAtMost(ceiling)
+            val ceiling = remaining - minMs * (count - 1 - i)
+            out[i] = ideal.coerceAtLeast(minMs).coerceAtMost(ceiling)
             remaining -= out[i]
         }
         return out
