@@ -18,9 +18,6 @@ import kotlin.math.abs
 /** How far back an earlier line can still be lit by an overlap. A held line more than this many rows back is not considered. */
 internal const val FLUID_ACTIVE_LOOKBACK = 8
 
-/** Rows farther than this from the lit line are not blurred: they are rarely on screen, and each blur costs a render pass. */
-internal const val FLUID_BLUR_MAX_DISTANCE = 6
-
 /** The index of the row that started last at [positionMs], or -1 before the first row. Rows are in time order. */
 internal fun fluidLatestStarted(
     rows: List<StyledRow>,
@@ -131,8 +128,9 @@ internal fun fluidVisualDistance(
 ): Int = if (active) 0 else abs(index - primaryIndex)
 
 /**
- * The blur radius of a row in dp. Zero when blur is off, the platform cannot blur, the user is browsing, the row is lit or the row
- * is beyond [FLUID_BLUR_MAX_DISTANCE]. The steps come from the recorded falloff.
+ * The blur radius of a row in dp. Zero when blur is off, the platform cannot blur, the user is browsing or the row is lit.
+ * Every other row is blurred, however far it is: the list only composes the rows on screen, and a sharp far row would stand out.
+ * The steps come from the recorded falloff.
  */
 internal fun fluidBlurDp(
     distance: Int,
@@ -141,7 +139,7 @@ internal fun fluidBlurDp(
     browsing: Boolean,
     platformBlur: Boolean,
 ): Float {
-    if (!platformBlur || distance > FLUID_BLUR_MAX_DISTANCE) return 0f
+    if (!platformBlur) return 0f
     return FluidFalloff.blurDp(distance = distance, synced = true, blurEnabled = blurEnabled, browsing = browsing, active = active)
 }
 
