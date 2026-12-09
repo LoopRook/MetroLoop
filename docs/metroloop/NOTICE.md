@@ -93,6 +93,7 @@ Where Obsidian fakes a behaviour, MetroLoop does not copy it: Obsidian invents p
 | `S/ui/metroloop/lyrics/core/ScriptProfile.kt`, `UnspacedSegmenter.kt` (+ `.jvm.kt`, `.ios.kt`) | Obsidian's script classes and `BreakIterator` use | The Unicode ranges and the width weights (1.85, 1.32, 1), as numbers; the system word-break service on Android and desktop. Re-implemented; no source copied. |
 | `S/ui/metroloop/lyrics/core/LineFalloff.kt`, `LyricsMotionTokens.kt` | the alpha, blur and scale falloff and the motion curves of the Apple-style and Kinetic lyric views | Tables and cubic-bezier numbers (which are plain numbers) and durations. Re-implemented; no source copied. |
 | `S/ui/metroloop/lyrics/core/LyricsTypeface.kt` | Obsidian's SF Pro Display typeface | Not reused. SF Pro cannot be embedded under Apple's font licence, so the file loads Inter. |
+| `S/ui/metroloop/lyrics/timeline/*.kt` (planner, interpolator, world layout, camera, metrics, palette) | the Timeline lyric style of Obsidian | The recorded numbers only: the 4000 ms instrumental threshold, three dot words, the 1800 ms and 1600 ms connector rules, the 0.72 word fraction, the instrumental window, the four layout presets, 96 and 118 dp node widths, the camera follow shares (0.04, 0.62, 0.45 to 0.88) and the palette scoring and hue separations. Re-implemented; no Obsidian source copied. The ring path, the seek-safe camera follower, long-line cutting and the wash tint are new design. |
 
 ### Inter (typeface)
 
