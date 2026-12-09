@@ -4,6 +4,7 @@ package com.metrolist.shared.ui.metroloop.lyrics.kinetic
 
 import com.metrolist.shared.model.LyricsEntry
 import com.metrolist.shared.model.WordTimestamp
+import com.metrolist.shared.ui.metroloop.lyrics.core.EstimatedWordTiming
 import com.metrolist.shared.ui.metroloop.lyrics.core.LineAlign
 import com.metrolist.shared.ui.metroloop.lyrics.core.LineTiming
 import com.metrolist.shared.ui.metroloop.lyrics.core.ScriptProfile
@@ -180,7 +181,7 @@ class KineticPlannerTest {
                 val block = planOne(text, seed)
                 assertTrue(block.tokens.count { it.role == KineticRole.DISPLAY_BOXED } <= 1, "$text seed $seed")
                 assertTrue(block.tokens.count { it.role == KineticRole.DISPLAY_OUTLINED } <= 1, "$text seed $seed")
-                assertTrue(block.tokens.any { it.role == KineticRole.DISPLAY_SOLID } || block.tokens.size > 1, "$text seed $seed")
+                assertTrue(block.tokens.any { it.role == KineticRole.DISPLAY_SOLID }, "$text seed $seed has no solid word")
                 assertNotEquals(KineticRole.CONNECTOR_ITALIC, block.tokens.first().role)
                 assertNotEquals(KineticRole.CONNECTOR_ITALIC, block.tokens.last().role)
             }
@@ -586,5 +587,191 @@ class KineticPlannerTest {
         val entries = (0 until 30).map { entry(1000L + it * 3500L, "line number $it goes here") }
         val starts = planKineticFromEntries(entries, emptyMap(), 0, 0).filter { !it.isBackground }.map { it.startMs }
         assertEquals(starts.sorted(), starts)
+    }
+
+    // review fixes
+
+    @Test
+    fun aSeparateBackgroundEntryIsLinkedToItsLineByParentBlockIndex() {
+        // The provider sends the backing vocal as its own entry (index 1). Its block carries that entry's index, not the line's.
+        val entries =
+            listOf(
+                entry(1000, "main line"),
+                LyricsEntry(time = 1500, text = "ooh aah", endTime = 2400, isBackground = true),
+                entry(9000, "next line"),
+            )
+        val blocks = planKineticFromEntries(entries, emptyMap(), 0, 0)
+        val lyric = blocks.filter { !it.isInstrumental }
+        assertEquals(3, lyric.size)
+        val main = lyric[0]
+        val backing = lyric[1]
+        assertTrue(backing.isBackground)
+        assertEquals(0, main.sourceIndex)
+        assertEquals(1, backing.sourceIndex, "the backing block keeps the background entry's index")
+        assertEquals(main.index, backing.parentBlockIndex)
+        assertEquals(KineticBlock.NO_PARENT, main.parentBlockIndex)
+        assertEquals(KineticBlock.NO_PARENT, lyric[2].parentBlockIndex)
+        assertEquals(blocks[backing.parentBlockIndex].sourceIndex, main.sourceIndex)
+    }
+
+    @Test
+    fun aBackingVocalOfAnInlineLineAlsoPointsAtItsLine() {
+        val backing = wordLine(1, 1500, "ooh ooh", isBackground = true)
+        val blocks = KineticPlanner.plan(listOf(row(wordLine(0, 1000, "main words", backing = backing)), row(wordLine(2, 6000, "next"))))
+        assertEquals(listOf(KineticBlock.NO_PARENT, 0, KineticBlock.NO_PARENT), blocks.map { it.parentBlockIndex })
+    }
+
+    @Test
+    fun parentBlockIndexCountsInstrumentalBlocksBeforeIt() {
+        val backing = wordLine(1, 5500, "ooh", isBackground = true)
+        val blocks = KineticPlanner.plan(listOf(StyledRow.Gap(0, 5000), row(wordLine(0, 5000, "main words", backing = backing))))
+        assertEquals(listOf(true, false, false), blocks.map { it.isInstrumental })
+        assertEquals(1, blocks[2].parentBlockIndex)
+        assertEquals(blocks[1].index, blocks[2].parentBlockIndex)
+    }
+
+    @Test
+    fun aWordTooLongForTheRowIsFlaggedAndToldHowToFit() {
+        val block = planOne("hello ${"x".repeat(40)} bye")
+        val wide = block.rows[1]
+        assertTrue(wide.isOverwide)
+        assertEquals(1, wide.tokens.size)
+        assertEquals(40 - 15, wide.overflowUnits)
+        assertEquals(15, wide.capacityUnits)
+        assertEquals(KineticRowFit.MIN_SCALE, wide.fit.scale, 1e-6f)
+        assertEquals(2, wide.fit.lines, "40 cells at 55% is 22 cells: two rows of 15")
+        assertTrue(wide.fit.scale * wide.widthUnits <= wide.fit.lines * wide.capacityUnits, "it fits when wrapped")
+        for (other in listOf(block.rows[0], block.rows[2])) {
+            assertEquals(KineticRowFit(1f, 1), other.fit)
+            assertEquals(0, other.overflowUnits)
+        }
+    }
+
+    @Test
+    fun aSlightlyWideWordOnlyShrinksAndAHugeOneWrapsOverSeveralLines() {
+        val slight = KineticRowFit.of(widthUnits = 20, capacityUnits = 16)
+        assertEquals(0.8f, slight.scale, 1e-6f)
+        assertEquals(1, slight.lines)
+        val huge = KineticRowFit.of(widthUnits = 300, capacityUnits = 16)
+        assertEquals(KineticRowFit.MIN_SCALE, huge.scale, 1e-6f)
+        assertEquals(11, huge.lines) // 165 cells over rows of 16
+        assertEquals(KineticRowFit(1f, 1), KineticRowFit.of(16, 16))
+        assertEquals(KineticRowFit(1f, 1), KineticRowFit.of(5, 0))
+    }
+
+    @Test
+    fun noRowOverflowsUnlessItIsASingleWord() {
+        val text = (1..40).joinToString(" ") { "w".repeat(1 + it % 25) }
+        val block = planOne(text)
+        for (r in block.rows) {
+            assertTrue(!r.isOverwide || r.tokens.size == 1, "row ${r.rowIndex} is wide with ${r.tokens.size} words")
+        }
+    }
+
+    @Test
+    fun maxCharsFromTheMetricsReachesTheRows() {
+        val lines = listOf(row(wordLine(0, 0, "one two three four five six seven eight nine ten")))
+        for ((w, h) in listOf(360f to 800f, 900f to 600f, 800f to 360f)) {
+            val metrics = resolveKineticMetrics(w, h)
+            val block = KineticPlanner.plan(lines, metrics.maxCharsPerRow).single()
+            assertTrue(block.rows.all { it.capacityUnits == metrics.maxCharsPerRow }, "preset ${metrics.preset}")
+        }
+    }
+
+    @Test
+    fun rawTextIsTheLineAsSungNotTheWordsJoinedWithSpaces() {
+        val text = "ありがとうございます"
+        val syllables =
+            text.mapIndexed {
+                i,
+                c,
+                ->
+                StyledWord(c.toString(), 1000L + i * 100, 1100L + i * 100, trailingSpace = false, estimated = false)
+            }
+        val line = wordLine(0, 1000, text).copy(words = syllables, endMs = 2000)
+        val block = KineticPlanner.plan(listOf(row(line))).single()
+        assertEquals(text, block.rawText)
+        assertTrue(block.tokens.size > 1)
+        // A line with no usable text falls back to the words.
+        val blankText = wordLine(0, 1000, "two words").copy(text = "")
+        assertEquals("two words", KineticPlanner.plan(listOf(row(blankText))).single().rawText)
+    }
+
+    @Test
+    fun thaiSyllablesAreJoinedInPairsToo() {
+        val text = "สวัสดีครับพี่น้อง"
+        val parts = listOf("ส", "วัส", "ดี", "ค", "รับ", "พี่", "น้อง")
+        var t = 1000L
+        val syllables = parts.map { p -> StyledWord(p, t, t + 150, trailingSpace = false, estimated = false).also { t += 150 } }
+        val line = wordLine(0, 1000, text).copy(words = syllables, endMs = t)
+        val block = KineticPlanner.plan(listOf(row(line))).single()
+        assertEquals(text, block.tokens.joinToString("") { it.rawText })
+        assertTrue(block.tokens.all { it.rawText.isNotEmpty() })
+        assertTrue(block.tokens.size in 2..4, "pieces: ${block.tokens.map { it.rawText }}")
+        assertEquals(1000L, block.tokens.first().startMs)
+        assertEquals(t, block.tokens.last().endMs)
+    }
+
+    @Test
+    fun aZeroLengthWordInsideAMultiWordLineDoesNotBreakTheBlock() {
+        val line =
+            wordLine(0, 1000, "one two three").copy(
+                words =
+                    listOf(
+                        StyledWord("one", 1000, 1400, true, false),
+                        StyledWord("two", 1400, 1400, true, false),
+                        StyledWord("three", 1400, 2000, false, false),
+                    ),
+                endMs = 2000,
+            )
+        val block = KineticPlanner.plan(listOf(row(line))).single()
+        assertEquals(3, block.tokens.size)
+        for (p in listOf(900L, 1400L, 1500L, 2500L)) {
+            for (tok in block.tokens) {
+                assertTrue(KineticProgress.wordProgress(block, tok, p).isFinite())
+                assertTrue(KineticProgress.fillProgress(block, tok, p).isFinite())
+            }
+            assertTrue(KineticProgress.cursorProgress(block, p) in 0f..1f)
+        }
+    }
+
+    @Test
+    fun noWordIsBoxedWhenNoLaterWordQualifies() {
+        val block = planOne("hello xxxxxxxxxxxx yyyyyyyyyyyy")
+        assertTrue(block.tokens.none { it.role == KineticRole.DISPLAY_BOXED })
+    }
+
+    @Test
+    fun blockEndIsTheLatestWordEndEvenIfWordsAreOutOfOrder() {
+        val line =
+            wordLine(0, 1000, "one two three").copy(
+                words =
+                    listOf(
+                        StyledWord("one", 1000, 3000, true, false),
+                        StyledWord("two", 1500, 2000, true, false),
+                        StyledWord("three", 2000, 2500, false, false),
+                    ),
+                endMs = 2500,
+            )
+        assertEquals(3000L, KineticPlanner.plan(listOf(row(line))).single().endMs)
+    }
+
+    @Test
+    fun twoLinesWithTheSameStartDoNotBothGetTheLongGuess() {
+        val rows = listOf(row(lineOnly(0, 1000, 6000, "first of the pair")), row(lineOnly(1, 1000, 6000, "second of the pair")))
+        val blocks = KineticPlanner.plan(rows)
+        val first = blocks[0]
+        assertTrue(first.tokens.last().endMs <= 1000L + 4 * EstimatedWordTiming.MIN_WORD_MS, "ends at ${first.tokens.last().endMs}")
+        assertEquals(first.tokens.last().endMs, first.endMs)
+        assertEquals(6000L, blocks[1].tokens.last().endMs, "the later one keeps the whole span")
+    }
+
+    @Test
+    fun theGapThresholdIsNeverBelowOneSecond() {
+        val entries = listOf(entry(1500, "Hi"), entry(1500 + 1500 + 600, "There"), entry(1500 + 1500 + 600 + 5000, "Again"))
+        val tiny = planKineticFromEntries(entries, emptyMap(), 0, 0, minGapMs = 0)
+        assertEquals(0, tiny.count { it.isInstrumental && it.durationMs < 1000 }, "no break shorter than a second")
+        assertTrue(tiny.none { it.isInstrumental && it.endMs == 3600L }, "the 600 ms silence before the second line is not a break")
+        assertTrue(tiny.any { it.isInstrumental && it.endMs == 8600L }, "the 3.5 s silence is one, since the threshold is 1 s")
     }
 }

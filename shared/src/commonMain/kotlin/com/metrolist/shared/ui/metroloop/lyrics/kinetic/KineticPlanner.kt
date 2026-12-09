@@ -36,6 +36,14 @@ import com.metrolist.shared.ui.metroloop.lyrics.core.visualWidthUnits
  * [songOffsetMs] is `uiState.lyricsOffsetMs` and [globalOffsetMs] is `Settings.shared.globalLyricsOffsetMs`;
  * the offset is applied once, here. An empty result means "not drawable" (unsynced, empty or placeholder
  * lyrics): the host then shows Metrolist's own view.
+ *
+ * [agents] is accepted so the call site matches the other styles, but **Kinetic ignores it**: it has no duet lanes.
+ * [minGapMs] is raised to at least [MIN_ALLOWED_GAP_MS], so a stray 0 cannot turn the stage into a column of breaks.
+ *
+ * **This builds every token, row and width, so build it once.** In Compose, `remember(entries, songOffsetMs,
+ * globalOffsetMs, maxCharsPerRow, placeholderTexts)` (`maxCharsPerRow` must be a key, or a rotation keeps the old
+ * row breaks), then `remember(blocks) { KineticTimeline(blocks) }`. Per frame only the cheap lookups of
+ * [KineticTimeline] and [KineticProgress] run.
  */
 fun planKineticFromEntries(
     entries: List<LyricsEntry>,
@@ -54,7 +62,7 @@ fun planKineticFromEntries(
                 songOffsetMs = songOffsetMs,
                 globalOffsetMs = globalOffsetMs,
                 trackDurationMs = null,
-                minGapMs = minGapMs,
+                minGapMs = minGapMs.coerceAtLeast(MIN_ALLOWED_GAP_MS),
                 estimateWords = true,
                 weighting = WordWeighting.VISUAL_WIDTH,
                 respectAgents = false,
@@ -63,6 +71,9 @@ fun planKineticFromEntries(
             ),
         maxCharsPerRow = maxCharsPerRow,
     )
+
+/** The shortest instrumental-break threshold [planKineticFromEntries] accepts. */
+const val MIN_ALLOWED_GAP_MS = 1000L
 
 /** Turns styled rows into Kinetic blocks. Pure and deterministic: the same rows always give the same roles. */
 object KineticPlanner {
@@ -154,7 +165,7 @@ object KineticPlanner {
                     }
                     val backing = row.line.backing?.let { buildBlock(it, seed, maxChars, isBackground = true, ceilingMs = null) }
                     if (backing != null) {
-                        out += backing
+                        out += backing.copy(parentBlockIndex = if (main != null) out.lastIndex else KineticBlock.NO_PARENT)
                         seed++
                     }
                 }
@@ -165,14 +176,14 @@ object KineticPlanner {
         return out.mapIndexed { index, block -> block.copy(index = index) }
     }
 
-    /** For each row, the start of the next main line after it (null when none, or when it does not start later). */
+    /** For each row, the start of the next main line after it (null when none, or when it starts earlier; equal is kept). */
     private fun nextLineStarts(rows: List<StyledRow>): Array<Long?> {
         val result = arrayOfNulls<Long>(rows.size)
         var next: Long? = null
         for (i in rows.indices.reversed()) {
             val row = rows[i]
             if (row is StyledRow.Line && !row.line.isBackground) {
-                result[i] = next?.takeIf { it > row.line.startMs }
+                result[i] = next?.takeIf { it >= row.line.startMs }
                 next = row.line.startMs
             }
         }
@@ -183,6 +194,7 @@ object KineticPlanner {
         KineticBlock(
             index = 0,
             sourceIndex = -1,
+            parentBlockIndex = KineticBlock.NO_PARENT,
             startMs = gap.startMs,
             endMs = gap.endMs,
             rawText = "",
@@ -204,8 +216,9 @@ object KineticPlanner {
         val words = wordsOf(line, ceilingMs)
         if (words.isEmpty()) return null
         val estimated = words.any { it.estimated }
-        val text = words.joinToString(" ") { it.text.trim() }
-        val script = classifyScript(line.text.ifBlank { text })
+        val spaced = words.joinToString(" ") { it.text.trim() }
+        val text = line.text.trim().ifBlank { spaced }
+        val script = classifyScript(text)
         val raw = words.map { it.text.trim() }
         val roles = assignRoles(raw, script, seed)
         val latinBlock = script == ScriptProfile.LATIN
@@ -229,10 +242,13 @@ object KineticPlanner {
                 )
             }
         val start = line.startMs
-        val end = maxOf(line.endMs, tokens.last().endMs, start)
+        val lastTokenEnd = tokens.maxOf { it.endMs }
+        val lineEnd = if (estimated && ceilingMs != null) minOf(line.endMs, maxOf(ceilingMs, lastTokenEnd)) else line.endMs
+        val end = maxOf(lineEnd, lastTokenEnd, start)
         return KineticBlock(
             index = 0,
             sourceIndex = line.index,
+            parentBlockIndex = KineticBlock.NO_PARENT,
             startMs = start,
             endMs = end,
             rawText = text,
@@ -241,7 +257,7 @@ object KineticPlanner {
             isInstrumental = false,
             timing = if (estimated) LineTiming.ESTIMATED else LineTiming.WORD,
             script = script,
-            isRtl = isRtlDominant(line.text.ifBlank { text }),
+            isRtl = isRtlDominant(text),
         )
     }
 
@@ -253,12 +269,29 @@ object KineticPlanner {
         val usable = line.words.filter { it.text.isNotBlank() }
         return when {
             usable.isEmpty() -> {
+                val own = line.endMs
+                // A line that starts together with the next one (some duets) gets the shortest span the words allow.
+                val cap =
+                    when {
+                        ceilingMs == null -> {
+                            own
+                        }
+
+                        ceilingMs <= line.startMs -> {
+                            line.startMs +
+                                EstimatedWordTiming.tokenize(line.text).size * EstimatedWordTiming.MIN_WORD_MS
+                        }
+
+                        else -> {
+                            minOf(own, ceilingMs)
+                        }
+                    }
                 EstimatedWordTiming.estimate(
                     text = line.text,
                     startMs = line.startMs,
                     endMs = line.endMs,
                     weighting = WordWeighting.VISUAL_WIDTH,
-                    ceilingMs = if (ceilingMs != null) minOf(line.endMs, ceilingMs) else line.endMs,
+                    ceilingMs = cap,
                 )
             }
 
@@ -373,7 +406,7 @@ object KineticPlanner {
      * 2. Latin, three or more words: an inside word from [ConnectorWords] is a connector, unless the word before it
      *    already is one (so connectors are never next to each other, and never first or last).
      * 3. Among the other (solid) words: with three or more, leave out the first and box the word at
-     *    `seed mod count` of those with 2 to 11 letters. With exactly two, an even seed boxes the second and an odd
+     *    `seed mod count` of those with 2 to 11 letters (none if no word qualifies). With exactly two, an even seed boxes the second and an odd
      *    seed the first. **Change:** the recorded rule can box a word of any length in the two-word case; here a word
      *    outside 2..11 letters is not boxed (the other one is tried, else none), so a 30-letter word is never put in a box.
      * 4. Latin, three or more solid words left over: the first word after the boxed one with 4 to 10 letters is
@@ -405,7 +438,7 @@ object KineticPlanner {
             when {
                 solids.size >= MIN_SOLIDS_FOR_PICK -> {
                     val candidates = solids.drop(1).filter(::boxable)
-                    if (candidates.isEmpty()) solids.first().takeIf(::boxable) else candidates[safeSeed % candidates.size]
+                    if (candidates.isEmpty()) null else candidates[safeSeed % candidates.size]
                 }
 
                 solids.size == 2 -> {
@@ -468,7 +501,7 @@ object KineticPlanner {
 
         fun flush() {
             if (current.isEmpty()) return
-            rows += KineticRow(rows.size, current, current.first().startMs, current.maxOf { it.endMs })
+            rows += KineticRow(rows.size, current, current.first().startMs, current.maxOf { it.endMs }, capacityUnits = maxChars)
             current = ArrayList()
             width = 0
         }

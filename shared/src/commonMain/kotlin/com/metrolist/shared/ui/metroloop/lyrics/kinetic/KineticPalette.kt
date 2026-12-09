@@ -73,14 +73,13 @@ object KineticPaletteResolver {
             } else {
                 hslToColor(hue, saturation.coerceIn(0.62f, 0.96f), lightness.coerceIn(0.56f, 0.72f))
             }
-        val accentHue = hsl(accent)[0]
         val secondHsl = hsl(second)
         val secondHue = secondHsl[0]
         val secondSaturation = secondHsl[1]
         val secondLightness = secondHsl[2]
         val glow =
             hslToColor(
-                if (secondSaturation < 0.06f) accentHue else secondHue,
+                if (secondSaturation < 0.06f) hue else secondHue,
                 (secondSaturation * 0.9f).coerceAtMost(0.85f),
                 secondLightness.coerceIn(0.24f, 0.42f),
             )
@@ -88,13 +87,7 @@ object KineticPaletteResolver {
         // lightness (a quarter of it), so a bright cover gets a slightly lighter wash. This is a design choice.
         val tint =
             hslToColor(
-                if (saturation <
-                    GREY_BELOW_SATURATION
-                ) {
-                    accentHue
-                } else {
-                    hue
-                },
+                hue,
                 saturation.coerceAtMost(0.6f),
                 (lightness * 0.25f).coerceIn(0.05f, 0.13f),
             )

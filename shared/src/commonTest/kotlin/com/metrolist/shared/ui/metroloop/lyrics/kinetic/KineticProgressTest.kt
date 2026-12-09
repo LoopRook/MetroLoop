@@ -9,6 +9,7 @@ import com.metrolist.shared.ui.metroloop.lyrics.core.StyledRow
 import com.metrolist.shared.ui.metroloop.lyrics.core.StyledWord
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class KineticProgressTest {
@@ -125,17 +126,46 @@ class KineticProgressTest {
     }
 
     @Test
-    fun theCursorOfARealLineSwellsAtTheEndAndNeverGoesBackwards() {
+    fun theCursorOfARealLineMovesSmoothlyFromStartToEnd() {
         near(0f, KineticProgress.cursorProgress(real, 500))
-        assertTrue(KineticProgress.cursorProgress(real, 2500) < 0.3f)
+        near(0f, KineticProgress.cursorProgress(real, 1000))
+        near(0.5f, KineticProgress.cursorProgress(real, 2500)) // halfway through the line, halfway along the pill
         near(1f, KineticProgress.cursorProgress(real, 4000))
+        near(1f, KineticProgress.cursorProgress(real, 9000))
         var previous = 0f
-        for (position in 900L..4500L step 50L) {
+        var windowStart = 0f
+        for (position in 1000L..4000L step 50L) {
             val value = KineticProgress.cursorProgress(real, position)
             assertTrue(value >= previous - 1e-6f, "dips at $position")
-            assertTrue(value in 0f..1f)
+            assertTrue(value - previous <= 0.04f, "jumps ${value - previous} at $position")
+            if ((position - 1000L) % 500L == 0L) {
+                if (position > 1000L) assertTrue(value - windowStart >= 0.1f, "stalls before $position")
+                windowStart = value
+            }
             previous = value
         }
+    }
+
+    @Test
+    fun wordFlowCountsFinishedWordsPlusThePartOfTheCurrentOne() {
+        near(0f, KineticProgress.wordFlow(real, 999))
+        near(0f, KineticProgress.wordFlow(real, 1000))
+        near(1f / 6f, KineticProgress.wordFlow(real, 1500))
+        near(1f / 3f, KineticProgress.wordFlow(real, 2000))
+        near(5f / 6f, KineticProgress.wordFlow(real, 3500))
+        near(1f, KineticProgress.wordFlow(real, 5000))
+    }
+
+    @Test
+    fun theRecordedWordLookThresholdsAreExposed() {
+        assertTrue(KineticProgress.boxedTextOnAccent(0.36f, 0.43f))
+        assertFalse(KineticProgress.boxedTextOnAccent(0.35f, 0.9f))
+        assertFalse(KineticProgress.boxedTextOnAccent(0.9f, 0.42f))
+        assertTrue(KineticProgress.outlineLit(0.21f, 0.16f))
+        assertFalse(KineticProgress.outlineLit(0.2f, 0.9f))
+        assertFalse(KineticProgress.outlineLit(0.9f, 0.15f))
+        assertEquals(160, KineticProgress.HIGHLIGHT_EXIT_ACTIVE_MS)
+        assertEquals(360, KineticProgress.HIGHLIGHT_EXIT_IDLE_MS)
     }
 
     @Test

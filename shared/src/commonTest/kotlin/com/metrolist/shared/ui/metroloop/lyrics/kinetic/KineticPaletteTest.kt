@@ -114,4 +114,15 @@ class KineticPaletteTest {
     fun colourChangesAreAnimatedOver720Milliseconds() {
         assertEquals(720, KineticPaletteResolver.COLOR_ANIM_MS)
     }
+
+    @Test
+    fun aBluishGreyCoverKeepsItsHueInTheWashAndTheGlow() {
+        val bluishGrey = hslToColor(210f, 0.07f, 0.6f)
+        val palette = KineticPaletteResolver.resolve(listOf(bluishGrey, bluishGrey))
+        assertTrue(hsl(palette.accent)[1] < 0.08f, "the accent is neutral")
+        val tint = hsl(palette.backdropTint)
+        val glow = hsl(palette.secondaryGlow)
+        assertEquals(210f, tint[0], 25f) // 8-bit rounding of a very dark, barely tinted colour moves the hue a little
+        assertEquals(210f, glow[0], 25f)
+    }
 }

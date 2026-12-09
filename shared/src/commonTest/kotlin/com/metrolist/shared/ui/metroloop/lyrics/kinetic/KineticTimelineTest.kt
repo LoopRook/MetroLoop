@@ -133,4 +133,67 @@ class KineticTimelineTest {
         assertEquals(KineticTimeline.NONE, empty.scrollTargetIndex(5000))
         assertFalse(empty.isActive(0, 0))
     }
+
+    // review fixes
+
+    @Test
+    fun focusAtGivesTheSameAnswerAsTheSingleLookups() {
+        for (p in listOf(0L, 999L, 1000L, 4999L, 5000L, 6000L, 7000L, 12_000L, 99_999L)) {
+            val focus = timeline.focusAt(p)
+            assertEquals(timeline.activeBlockIndex(p), focus.active)
+            assertEquals(timeline.focusIndex(p), focus.focus)
+            for (i in blocks.indices) assertEquals(timeline.stateOf(i, p), timeline.stateOf(i, focus, p), "block $i at $p")
+        }
+    }
+
+    @Test
+    fun aLitBackingVocalIsNeverUpcoming() {
+        val state = timeline.stateOf(2, 6000)
+        assertTrue(state.active)
+        assertFalse(state.upcoming, "it comes after the focus line but it is lit")
+        assertEquals(1, state.distance)
+        // Before it is sung it is upcoming and unlit.
+        val before = timeline.stateOf(2, 5200)
+        assertFalse(before.active)
+        assertTrue(before.upcoming)
+        // No block is ever both.
+        for (p in 0L..15_000L step 250L) {
+            for (i in blocks.indices) {
+                val s = timeline.stateOf(i, p)
+                assertFalse(s.active && s.upcoming, "block $i at $p")
+            }
+        }
+    }
+
+    @Test
+    fun aLeadingInstrumentalBlockIsTheFocusBeforeTheFirstLine() {
+        val tl =
+            KineticTimeline(
+                KineticPlanner.plan(listOf(StyledRow.Gap(0, 6000), StyledRow.Line(line(0, 6000, 8000, "late start here")))),
+            )
+        assertEquals(0, tl.activeBlockIndex(0), "the gap starts at 0")
+        assertEquals(0, tl.focusIndex(0))
+        assertEquals(1, tl.activeBlockIndex(6000))
+        assertEquals(1, tl.scrollTargetIndex(5700), "scrolls to the line a lead before it starts")
+    }
+
+    @Test
+    fun aPlanOfOnlyBackgroundBlocksHasNoFocus() {
+        val onlyBackground =
+            KineticTimeline(
+                KineticPlanner.plan(listOf(StyledRow.Line(line(0, 1000, 2000, "ooh ooh", isBackground = true)))),
+            )
+        assertEquals(1, onlyBackground.blocks.size)
+        assertEquals(KineticTimeline.NONE, onlyBackground.focusIndex(1500))
+        assertEquals(KineticTimeline.NONE, onlyBackground.scrollTarget(1500).index)
+        assertTrue(onlyBackground.isActive(0, 1500))
+    }
+
+    @Test
+    fun scrollTargetGivesTheIndexAndTheLeadTogether() {
+        assertEquals(KineticScrollTarget(0, 600), timeline.scrollTarget(4300))
+        assertEquals(KineticScrollTarget(1, 600), timeline.scrollTarget(4400))
+        assertEquals(KineticScrollTarget(3, 460), timeline.scrollTarget(6600))
+        assertEquals(KineticScrollTarget(0, 460), timeline.scrollTarget(0))
+    }
 }
