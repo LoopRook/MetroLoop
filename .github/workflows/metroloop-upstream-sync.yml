@@ -129,6 +129,8 @@ jobs:
           ./gradlew \
             :shared:desktopTest \
             --tests 'com.metrolist.shared.ui.metroloop.*' \
+            --tests 'com.metrolist.shared.settings.MetroLoop*' \
+            --tests 'com.metrolist.shared.update.MetroLoop*' \
             --tests 'com.metrolist.shared.playback.automix.*' \
             :shared:ktlintCheck \
             :androidApp:ktlintCheck \

@@ -12,7 +12,9 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class MetroLoopStoredValuesTest {
-    // The owner's phone after the T16 migration: layout OBSIDIAN, transition SKETCH_WAVE, progress OBSIDIAN_LINEAR, toggles ON.
+    // The values the T19 brief described for the owner's phone after the T16 migration: layout 2 (was OBSIDIAN), transition 3
+    // (SKETCH_WAVE), progress 3 (was OBSIDIAN_LINEAR), toggles ON. The phone's DataStore actually had progress 2 (was OBSIDIAN_SQUIGGLY)
+    // when it was pulled on 2026-12-09, so both ordinals are tested below.
     private fun ownersPhone() =
         MapSettings().apply {
             putInt("metroloop_player_layout", 2)
