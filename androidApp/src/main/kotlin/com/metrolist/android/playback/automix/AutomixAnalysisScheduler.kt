@@ -267,6 +267,7 @@ class AutomixAnalysisScheduler(
         useCache: Boolean = true,
     ): AnalysisOutcome {
         val input = openInput(resource) ?: return AnalysisOutcome.Unsupported
+        Timber.tag(TAG).d("start id=%s kind=%s src=%s", trackId, label, input.kind)
         if (input.isNetwork && !isUnmetered()) {
             input.release()
             return AnalysisOutcome.Metered
@@ -348,6 +349,8 @@ class AutomixAnalysisScheduler(
                 throw e
             }
         val openedAt = System.nanoTime()
+        val openMs = (openedAt - wallStart) / NANOS_PER_MS
+        Timber.tag(TAG).d("opened id=%s src=%s fmt=%s rate=%dHz openMs=%d", trackId, input.kind, source.mime, source.sampleRate, openMs)
         try {
             val analysis = analyzer.analyze(trackId, GateSource(source) { isEnabled() }, durationMs)
             val wallNanos = System.nanoTime() - wallStart
