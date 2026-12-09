@@ -77,7 +77,8 @@ object AutomixPlanner {
 
     /**
      * Plans the transition from [current] into [next] (null when the queue has no next item). Never throws: an unexpected
-     * failure is logged once and answered with a short timed fade, so the playback service cannot be taken down by a plan.
+     * failure is logged (once per failing call) and answered with a short timed fade, so the playback service cannot be
+     * taken down by a plan.
      * A plan is only meaningful for this pair: it carries [AutomixPlan.nextTrackId], and the caller re-plans on queue edits.
      */
     fun plan(
@@ -378,7 +379,7 @@ object AutomixPlanner {
         val startMs = max(start, contentEnd - leadLimit).roundToLong()
         val endMs = anchor.roundToLong()
         val fadeMs = endMs - startMs
-        if (startMs < 0L || fadeMs < fadeFloor(anchor, nextDuration) || endMs > duration) return null
+        if (startMs < 0L || fadeMs < max(C.MIN_VALID_WINDOW_MS, fadeFloor(anchor, nextDuration)) || endMs > duration) return null
 
         // The incoming track begins early enough that its mix-in point lands inside the fade, but never before it is audible.
         val incomingStart = if (distinctMixIn) max(audible, cue - fadeMs) else cue
@@ -466,7 +467,7 @@ object AutomixPlanner {
         val wanted = max(overlapMs(out, inc), lead + C.INTRO_FADE_SHARE * minFade)
 
         val reach = max(min(minFade, maxFade), fadeFloor(endMs.toDouble(), nextDuration).toDouble())
-        var count = beatCount(wanted, beat, reach, maxFade, perBar)
+        var count = beatCount(wanted, beat, reach, maxFade, perBar, nextDuration / 2)
 
         // The mix may not open earlier than max(fade + 4 s, 18 s) before the end of the music.
         fun opensTooEarly(n: Int) = beats[endIndex - n] < contentEnd - max(n * beat + C.LEAD_EXTRA_MS, C.MIN_LEAD_MS.toDouble())
@@ -474,7 +475,8 @@ object AutomixPlanner {
         if (endIndex - count < 0) return null
         val startMs = beats[endIndex - count].toLong()
         val fadeMs = endMs - startMs
-        if (fadeMs < fadeFloor(endMs.toDouble(), nextDuration)) return null
+        // Whole beats can land one beat short of the floor when the incoming track is short; below 1 s nothing is a mix.
+        if (fadeMs < max(C.MIN_VALID_WINDOW_MS, fadeFloor(endMs.toDouble(), nextDuration) - beat.toLong())) return null
 
         val incomingStart = if (distinctMixIn) max(audible, cue - fadeMs) else cue
         val cueMs = beatCue(inc, incomingStart, latest)
@@ -504,6 +506,7 @@ object AutomixPlanner {
         minFade: Double,
         maxFade: Double,
         perBar: Int?,
+        halfIncomingMs: Long,
     ): Int {
         val bar = perBar?.takeIf { it in C.MIN_BEATS_PER_BAR..C.MAX_BEATS_PER_BAR }
         val unit = bar ?: 1
@@ -515,10 +518,33 @@ object AutomixPlanner {
         if (n * beat < minFade) {
             val reaching = listOf(short, long).firstOrNull { it <= fits && it * beat >= minFade }
             val inBars = ceil(minFade / beat / unit).toInt() * unit
-            // Last resort: the fewest whole beats that reach the floor, which may overshoot the ceiling by less than a beat.
-            n = reaching ?: if (inBars <= fits) inBars else ceil(minFade / beat).toInt()
+            n = reaching ?: lastResortCount(minFade, beat, unit, fits, inBars, max(1, (halfIncomingMs / beat).toInt()))
         }
         return n
+    }
+
+    /**
+     * The fewest whole beats that reach [minFade] when no 8/16 run does: whole bars if they fit under [fits] or [cap], else
+     * the whole bars below that when they are within a beat of the floor, else plain beats. Never more than the larger of
+     * [fits] and [cap] (half the incoming track), even if that leaves it up to a beat short of the floor.
+     */
+    private fun lastResortCount(
+        minFade: Double,
+        beat: Double,
+        unit: Int,
+        fits: Int,
+        inBars: Int,
+        cap: Int,
+    ): Int {
+        val top = max(fits, cap)
+        if (inBars <= top) return inBars
+        val needed = ceil(minFade / beat).toInt()
+        val limit = min(needed, top)
+        if (unit > 1) {
+            val barred = limit / unit * unit
+            if (barred >= unit && barred * beat >= minFade - beat) return barred
+        }
+        return limit
     }
 
     /**
@@ -688,7 +714,8 @@ object AutomixPlanner {
         val phrases = a.phraseBoundariesMs
         if (phrases.size > 1 && phrases[1] > C.MIN_FADE_MS) return within(latest, downbeats, phrases[1].toLong())
         if (downbeats.isNotEmpty()) {
-            // The eighth downbeat, or the last one when the grid is shorter (Obsidian's min(8, size - 1)).
+            // The eighth downbeat, or the last one when the grid is shorter (Obsidian's min(8, size - 1)). With fewer than eight
+            // downbeats, Obsidian's own chain falls through to the anchor instead; keeping the cue on a downbeat is our choice.
             val index = min(C.BARS_PER_PHRASE_FALLBACK_INDEX, downbeats.size - 1)
             return within(latest, downbeats, downbeats[index].toLong())
         }

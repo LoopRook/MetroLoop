@@ -19,6 +19,9 @@ object PlannerConstants {
     /** Longest analysed fade without pair traits and without the advanced switch (phase A): Obsidian's 8 s cap. */
     const val MAX_FADE_NO_TRAITS_MS = 8_000L
 
+    /** An analysed window shorter than this is not a mix: the plan falls back to the rescue fade (a content end under ~2 s). */
+    const val MIN_VALID_WINDOW_MS = 1_000L
+
     /** Longest fade the user can ask for when dynamic analysis is off. */
     const val MAX_MANUAL_FADE_MS = 30_000L
 

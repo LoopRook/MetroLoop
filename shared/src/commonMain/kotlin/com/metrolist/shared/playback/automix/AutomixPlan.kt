@@ -83,9 +83,11 @@ data class AutomixPlan(
     /** Id of the track this plan leaves; the mix window belongs to it. */
     val trackId: String,
     /**
-     * True when the position is inside the window `[transitionStartMs, transitionEndMs)` (and past the start-of-track
-     * guard), so the engine should begin the transition now. False at and after the window end, in trailing silence, and
-     * for every plan without an overlap. This is the whole start condition: callers must not add `position >= start`.
+     * True when the position handed to the planner is inside the window `[transitionStartMs, transitionEndMs)` and past
+     * the start-of-track guard. It is fixed when the plan is made, so a plan made at prepare time (position 0) says false
+     * for the whole window. A caller that does not re-plan on every tick tests each tick against the plan itself:
+     * `position > min(1_000, transitionStartMs) && position in transitionStartMs until transitionEndMs`, and re-plans
+     * after a seek. Either way the window end is part of the test, so trailing silence never starts a mix.
      */
     val shouldStart: Boolean,
     val transitionStartMs: Long,
@@ -100,7 +102,10 @@ data class AutomixPlan(
     val blocked: Boolean = false,
     /** Whether the progress bar should draw the window. */
     val markerVisible: Boolean = true,
-    /** True when the two tracks really overlap as a mix. False for gapless, blocked and equal-power (live) plans. */
+    /**
+     * True when the two tracks overlap as a mix. False for gapless and blocked plans and for the live plan (style
+     * [PlanStyle.EQUAL_POWER]). Says nothing about the gain curve: every phase-A plan uses an equal-power curve.
+     */
     val isRealMix: Boolean = true,
     /** Id of the track this plan leads into, so a consumer can reject a plan made before the queue was edited. */
     val nextTrackId: String = "",
@@ -142,5 +147,6 @@ fun AutomixPlan.toPlannedMixWindow(): PlannedMixWindow? {
         incomingCueMs = incomingCueMs,
         isRealMix = isRealMix,
         reason = reason,
+        nextTrackId = nextTrackId,
     )
 }
