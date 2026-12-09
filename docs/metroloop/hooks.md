@@ -161,6 +161,8 @@ One hook in `LyricsViewWithPosition`, placed first in the function (find it with
 
 The host file is `shared/src/commonMain/kotlin/com/metrolist/shared/ui/metroloop/lyrics/MetroLoopLyricsHost.kt`.
 
+T25 (Fluid) adds no hook and no edit to an upstream file. `FluidLyricsReady` is now `true`, so choosing Fluid on the portrait phone draws `FluidLyricsView` and the eight lyrics row locks start to apply for it. Fluid calls two upstream functions, so a signature change shows up as a compile error in `FluidLyricsView.kt` or `FluidLineItem.kt`: `WordLevelLyrics` (the word wipe) and `rememberSmoothLyricsPositionState`, plus `resolveLyricsTextColor`, `LyricsViewWithPosition` (the empty-rows safety net) and `isLocalLyricsProvider`.
+
 Merge note: the hook passes the parameters of `LyricsViewWithPosition` by position into `MetroLoopLyricsHost`, which copies them into `LyricsHostParams`. If upstream adds a parameter **with a default** to `LyricsViewWithPosition`, nothing fails to compile and a fork style would not receive it. Add it to the hook call, `MetroLoopLyricsHost` and `LyricsHostParams` when a style needs it. A parameter without a default, or a renamed one, fails to compile in the hook.
 
 ### `shared/src/commonMain/kotlin/com/metrolist/shared/ui/player/PlayerPlatform.kt` (T12, T14b)

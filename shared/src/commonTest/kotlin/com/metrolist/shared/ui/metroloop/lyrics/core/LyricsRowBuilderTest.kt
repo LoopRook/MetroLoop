@@ -536,7 +536,7 @@ class LyricsRowBuilderTest {
     // fix round: alignment with the lanes off (M5)
 
     @Test
-    fun withLanesOffNoLineIsCentredOrMoved() {
+    fun withLanesOffPeopleStayOnTheStartLaneButAGroupIsStillCentred() {
         val duet =
             listOf(
                 lineOnly(1000, "a", endTime = 1800, agent = "v2"),
@@ -544,8 +544,25 @@ class LyricsRowBuilderTest {
                 lineOnly(3000, "c", endTime = 3800, agent = "v1000"),
                 lineOnly(4000, "d", endTime = 4800),
             )
-        assertTrue(lines(build(duet, agents, respectAgents = false)).all { it.align == LineAlign.START })
+        val off = lines(build(duet, agents, respectAgents = false)).map { it.align }
+        assertEquals(listOf(LineAlign.START, LineAlign.START, LineAlign.CENTER, LineAlign.START), off)
         assertEquals(LineAlign.CENTER, lines(build(duet, agents, respectAgents = true))[2].align)
+    }
+
+    @Test
+    fun withLanesOffAlignmentMatchesMetrolistsOwnForTheSameSetting() {
+        // The owner's rule (T25): switching the lyrics style must not change which lines are centred.
+        val duet =
+            listOf(
+                lineOnly(1000, "a", endTime = 1800, agent = "v2"),
+                lineOnly(2000, "b", endTime = 2800, agent = "v1"),
+                lineOnly(3000, "c", endTime = 3800, agent = "v1000"),
+                lineOnly(4000, "d", endTime = 4800, agent = "v2"),
+                lineOnly(5000, "e", endTime = 5800),
+            )
+        val metrolist = LyricsUtils.assignLineAlignments(duet, agents, respectAgentPositioning = false, lyricsTextPosition = "LEFT")
+        val expected = duet.indices.map { if (metrolist.getValue(it) == TextAlign.Center) LineAlign.CENTER else LineAlign.START }
+        assertEquals(expected, lines(build(duet, agents, respectAgents = false)).map { it.align })
     }
 
     // fix round: both offsets (M6)

@@ -54,7 +54,7 @@ The player look and motion in MetroLoop are modelled on **Obsidian Music v3.5.1 
 | `S/settings/MetroLoopSettingEnums.kt` | Obsidian style settings model | Re-implemented; no source copied. |
 | `S/ui/settings/MetroLoopSettingsRegistration.kt` | Obsidian style settings UI | Re-implemented; no source copied. |
 | `S/ui/metroloop/lyrics/MetroLoopLyricsHost.kt`, `LyricsHostGate.kt`, `LyricsStyleTraits.kt` (T22) | the lyrics style choice (Fluid, Kinetic, Timeline) | Re-implemented from recorded behaviour; no source copied. |
-| `S/ui/metroloop/lyrics/FluidLyricsView.kt`, `KineticLyricsView.kt`, `TimelineLyricsView.kt` (T22 stubs) | the three lyrics styles | Stubs that draw Metrolist's own lyrics view; each style task replaces its file and updates this row. |
+| `S/ui/metroloop/lyrics/KineticLyricsView.kt`, `TimelineLyricsView.kt` (T22 stubs) | the Kinetic and Timeline lyrics styles | Stubs that draw Metrolist's own lyrics view; each style task replaces its file and updates this row. |
 | `S/playback/automix/PlannedMixWindow.kt` (T12) | the transition window Obsidian shows on the progress bar | Window semantics re-implemented from recorded behaviour; no source copied. |
 
 ## Automix analysis
@@ -93,6 +93,7 @@ Where Obsidian fakes a behaviour, MetroLoop does not copy it: Obsidian invents p
 | `S/ui/metroloop/lyrics/core/ScriptProfile.kt`, `UnspacedSegmenter.kt` (+ `.jvm.kt`, `.ios.kt`) | Obsidian's script classes and `BreakIterator` use | The Unicode ranges and the width weights (1.85, 1.32, 1), as numbers; the system word-break service on Android and desktop. Re-implemented; no source copied. |
 | `S/ui/metroloop/lyrics/core/LineFalloff.kt`, `LyricsMotionTokens.kt` | the alpha, blur and scale falloff and the motion curves of the Apple-style and Kinetic lyric views | Tables and cubic-bezier numbers (which are plain numbers) and durations. Re-implemented; no source copied. |
 | `S/ui/metroloop/lyrics/core/LyricsTypeface.kt` | Obsidian's SF Pro Display typeface | Not reused. SF Pro cannot be embedded under Apple's font licence, so the file loads Inter. |
+| `S/ui/metroloop/lyrics/FluidLyricsView.kt`, `FluidLineItem.kt`, `FluidGapRow.kt`, `FluidBackingVocals.kt`, `FluidScroll.kt`, `FluidFocus.kt`, `FluidSpec.kt` (T25) | the Fluid lyrics style (Obsidian's default list style) | The layout, the falloff steps, the instrumental dots, the backing-vocal window, the duet lanes and the scroll lead as recorded numbers and behaviour. The word wipe is Metrolist's own (`WordLevelLyrics`). The system sans-serif is used, not SF Pro. Re-implemented; no source copied. |
 
 ### Inter (typeface)
 

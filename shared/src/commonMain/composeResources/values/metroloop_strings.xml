@@ -43,4 +43,5 @@
     <string name="metroloop_lyrics_fluid">Fluid</string>
     <string name="metroloop_lyrics_kinetic">Kinetic</string>
     <string name="metroloop_lyrics_timeline">Timeline</string>
+    <string name="metroloop_lyrics_instrumental_break">Instrumental break</string>
 </resources>

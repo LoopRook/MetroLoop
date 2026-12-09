@@ -112,8 +112,9 @@ fun buildStyledRows(
  * Lanes for duets, the same rules as Metrolist's own alignment but without a Compose type: a group is
  * centred, a person sits on one side and the side flips when the singer changes, and a song that would
  * sit almost entirely on the right is mirrored. Lines with no singer are [LineAlign.START]. With
- * [respectAgents] off every line is [LineAlign.START], groups included: Fluid is start-aligned and the setting
- * that turns lanes off must not leave centred lines behind. (Metrolist's own view still centres groups then.)
+ * [respectAgents] off the lanes are gone (every person is [LineAlign.START], no mirroring) but a group is still
+ * [LineAlign.CENTER], exactly as Metrolist's own view does for the same setting, so switching the lyrics style does
+ * not change which lines are centred (T25).
  */
 internal fun assignLineAligns(
     lines: List<StyledLine>,
@@ -142,12 +143,12 @@ internal fun assignLineAligns(
                             else -> AgentType.PERSON
                         }
                     when {
-                        !respectAgents -> {
-                            LineAlign.START
-                        }
-
                         type == AgentType.GROUP -> {
                             LineAlign.CENTER
+                        }
+
+                        !respectAgents -> {
+                            LineAlign.START
                         }
 
                         else -> {
