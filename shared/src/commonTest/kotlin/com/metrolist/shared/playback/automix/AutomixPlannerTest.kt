@@ -151,10 +151,10 @@ class AutomixPlannerTest {
         val dur = 200_000L
         val wrongId = analysis("someone-else", dur)
         val p1 = plan(track("a", dur), track("b", dur), wrongId, analysis("b", dur))
-        assertEquals("automix-planned-low-confidence", p1.reason)
+        assertEquals("automix-planned", p1.reason)
         val wrongLength = analysis("a", dur + 6_000L)
         val p2 = plan(track("a", dur), track("b", dur), wrongLength, analysis("b", dur))
-        assertEquals("automix-planned-low-confidence", p2.reason)
+        assertEquals("automix-planned", p2.reason)
         val within = analysis("a", dur + 4_000L)
         assertEquals("smart-duration", plan(track("a", dur), track("b", dur), within, analysis("b", dur)).reason)
     }
@@ -383,14 +383,41 @@ class AutomixPlannerTest {
     }
 
     @Test
-    fun theStartSnapsToAPhraseWhenBarsAreTrustedAndToABeatWhenNot() {
-        val phrases = listOf(235_000)
-        val trusted = analysis("a", a4min, phrases = phrases, downbeatConfidence = 0.8f)
-        val untrusted = analysis("a", a4min, phrases = phrases, downbeatConfidence = 0.1f)
-        val p1 = plan(track("a", a4min), track("b", a4min), trusted, analysis("b", a4min))
-        val p2 = plan(track("a", a4min), track("b", a4min), untrusted, analysis("b", a4min))
-        assertEquals(235_000L, p1.transitionStartMs, "a phrase boundary within 4 beats wins")
-        assertEquals(236_000L, p2.transitionStartMs, "untrusted bars: snap to a beat")
+    fun theStartSnapsToAPhraseBoundaryWithinFourBeats() {
+        val cur = analysis("a", a4min, phrases = listOf(235_000))
+        val p = plan(track("a", a4min), track("b", a4min), cur, analysis("b", a4min))
+        assertEquals(235_000L, p.transitionStartMs, "a phrase boundary within 4 beats wins over the downbeat at 236 s")
+    }
+
+    @Test
+    fun aLowDownbeatConfidenceIsNotATrustedGrid() {
+        val dur = 180_000L
+        // Steady beats but a guessed bar phase (four-on-the-floor): the start would land off the phrase.
+        val guessed = analysis("a", dur, downbeatConfidence = 0.1f)
+        val p = plan(track("a", dur), track("b", dur), guessed, analysis("b", dur))
+        println("automix-metric: downbeat confidence 0.1 -> ${p.reason}, fade ${p.fadeDurationMs}")
+        assertEquals("automix-planned-low-confidence", p.reason)
+        assertEquals(8_000L, p.fadeDurationMs)
+        assertEquals(450L, p.incomingCueMs)
+        // The incoming track's bars count as well.
+        val q = plan(track("a", dur), track("b", dur), analysis("a", dur), analysis("b", dur, downbeatConfidence = 0.19f))
+        assertEquals("automix-planned-low-confidence", q.reason)
+        // Exactly at the gate the grid is trusted.
+        val at = plan(track("a", dur), track("b", dur), analysis("a", dur, downbeatConfidence = 0.2f), analysis("b", dur))
+        assertEquals("smart-duration", at.reason)
+    }
+
+    @Test
+    fun aZeroContentEndMeansUnknownAndIsTreatedAsNoAnalysis() {
+        val dur = 180_000L
+        val unknown = analysis("a", dur, contentEndMs = 0)
+        val p = plan(track("a", dur), track("b", dur), unknown, analysis("b", dur))
+        assertEquals("automix-planned", p.reason)
+        assertEquals(dur, p.transitionEndMs, "0 is not a position: the window still ends at the track end")
+        assertEquals(dur - 8_000L, p.transitionStartMs)
+        val q = plan(track("a", dur), track("b", dur), analysis("a", dur), analysis("b", dur, contentEndMs = 0))
+        assertEquals("automix-planned", q.reason)
+        assertEquals(450L, q.incomingCueMs, "an unknown analysis does not set the cue")
     }
 
     @Test

@@ -109,11 +109,15 @@ object AutomixPlanner {
             return timed(current.id, duration, position, duration, fade, 0L, REASON_MANUAL, C.MIN_START_POSITION_MS)
         }
 
-        val out = currentAnalysis?.takeIf { it.matches(current.id, duration) }
-        val inc = nextAnalysis?.takeIf { it.matches(next.id, nextDuration) }
-        if (out == null || inc == null || !out.isPlannable() || !inc.isPlannable()) {
-            val reason = if (currentAnalysis == null || nextAnalysis == null) REASON_PLANNED else REASON_LOW_CONFIDENCE
-            return fallbackMix(current.id, duration, position, nextDuration, out, inc, reason)
+        // An analysis that is stale, foreign, empty or incomplete counts as no analysis at all; one that is whole but whose
+        // beat or bar grid cannot be trusted still gives the same timed fade, with its own reason.
+        val out = knownAnalysis(currentAnalysis, current.id, duration)
+        val inc = knownAnalysis(nextAnalysis, next.id, nextDuration)
+        if (out == null || inc == null) {
+            return fallbackMix(current.id, duration, position, nextDuration, out, inc, REASON_PLANNED)
+        }
+        if (!out.gridTrusted() || !inc.gridTrusted()) {
+            return fallbackMix(current.id, duration, position, nextDuration, out, inc, REASON_LOW_CONFIDENCE)
         }
 
         val mix = smartMix(current.id, duration, position, nextDuration, out, inc)
@@ -484,8 +488,8 @@ object AutomixPlanner {
 
     /**
      * Moves the start onto a phrase boundary (within max(1 s, 4 beats)) or else a downbeat (within max(0.75 s, 2 beats)).
-     * With a grid whose bars are not trusted it snaps to the nearest beat instead. [preferEarlier] looks at or before
-     * the target only. The result stays inside `[minimum, maximum]`.
+     * Only called with a trusted grid, so the bars can be believed. [preferEarlier] looks at or before the target only.
+     * The result stays inside `[minimum, maximum]`.
      */
     private fun alignedStart(
         a: TrackAnalysis,
@@ -495,17 +499,11 @@ object AutomixPlanner {
         preferEarlier: Boolean,
     ): Double {
         val beat = beatMs(a)
+        val phraseTolerance = max(C.PHRASE_SNAP_MIN_MS, C.PHRASE_SNAP_BEATS * beat)
+        val downbeatTolerance = max(C.DOWNBEAT_SNAP_MIN_MS, C.DOWNBEAT_SNAP_BEATS * beat)
         val snapped =
-            if (a.downbeatConfidence >= C.MIN_DOWNBEAT_CONFIDENCE) {
-                val phraseTolerance = max(C.PHRASE_SNAP_MIN_MS, C.PHRASE_SNAP_BEATS * beat)
-                val downbeatTolerance = max(C.DOWNBEAT_SNAP_MIN_MS, C.DOWNBEAT_SNAP_BEATS * beat)
-                pick(a.phraseBoundariesMs.toIntArray(), target, phraseTolerance, minimum, preferEarlier)
-                    ?: pick(a.downbeatTimesMs(), target, downbeatTolerance, minimum, preferEarlier)
-            } else if (beat > 0.0) {
-                pick(a.beatTimesMs(), target, beat / 2, minimum, preferEarlier)
-            } else {
-                null
-            }
+            pick(a.phraseBoundariesMs.toIntArray(), target, phraseTolerance, minimum, preferEarlier)
+                ?: pick(a.downbeatTimesMs(), target, downbeatTolerance, minimum, preferEarlier)
         return max(minimum, min(maximum, snapped ?: target))
     }
 
@@ -576,15 +574,29 @@ object AutomixPlanner {
 
     private fun itemText(track: PlannerTrack): String = "${track.title} ${track.artist} ${track.album}"
 
-    /** The analysis belongs to this track and was made from the same audio length (within the cache's 5 s rule). */
-    private fun TrackAnalysis.matches(
+    /**
+     * The analysis if it can be believed at all, else null (which the planner treats as "no analysis"): it belongs to this
+     * track, was made from the same audio length (the cache's 5 s rule), and has a measured content end (0 means unknown).
+     * The analysis core is adding a `complete` flag; an incomplete analysis must return null here too.
+     */
+    private fun knownAnalysis(
+        analysis: TrackAnalysis?,
         trackId: String,
         durationMs: Long,
-    ): Boolean {
-        if (trackId.isNotBlank() && this.trackId != trackId) return false
-        return this.durationMs <= 0L || durationMs <= 0L || abs(this.durationMs - durationMs) <= C.MAX_DURATION_MISMATCH_MS
+    ): TrackAnalysis? {
+        if (analysis == null || analysis.contentEndMs <= 0) return null
+        if (trackId.isNotBlank() && analysis.trackId != trackId) return null
+        val sameLength =
+            analysis.durationMs <= 0L || durationMs <= 0L || abs(analysis.durationMs - durationMs) <= C.MAX_DURATION_MISMATCH_MS
+        return analysis.takeIf { sameLength }
     }
 
-    /** A beat grid that can be trusted and a content end: the minimum for planning on the analysis. */
-    private fun TrackAnalysis.isPlannable(): Boolean = hasBeatGrid && beatConfidence >= C.MIN_BEAT_CONFIDENCE && contentEndMs > 0
+    /**
+     * Whether the beat and bar grid can be planned on: a tempo, and both the beat and the downbeat confidence above their
+     * gates. A grid whose beats are steady but whose bar phase is a guess (four-on-the-floor) is not trusted, because the
+     * start would land off the phrase. This is the one place the confidence fields are read: when the analysis core
+     * exposes its breakdown (tempo, beat alignment, stability, downbeat), the decision belongs here and nowhere else.
+     */
+    private fun TrackAnalysis.gridTrusted(): Boolean =
+        hasBeatGrid && beatConfidence >= C.MIN_BEAT_CONFIDENCE && downbeatConfidence >= C.MIN_DOWNBEAT_CONFIDENCE
 }

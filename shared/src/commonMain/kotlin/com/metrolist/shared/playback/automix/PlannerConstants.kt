@@ -142,8 +142,8 @@ object PlannerConstants {
     /** Below this the beat grid is noise (A1-4 report: noise 0.06-0.08, steady clicks 0.99). */
     const val MIN_BEAT_CONFIDENCE = 0.2f
 
-    /** Below this bar and phrase boundaries are not trusted; the start snaps to beats instead. */
-    const val MIN_DOWNBEAT_CONFIDENCE = 0.3f
+    /** Below this the bar phase is a guess (A1-4 review M4: about 0.2; clean clicks 0.74-0.78, noise 0.11), so the grid is not trusted. */
+    const val MIN_DOWNBEAT_CONFIDENCE = 0.2f
 
     /** An analysis whose duration differs from the track's by more than this is stale (same rule as the cache). */
     const val MAX_DURATION_MISMATCH_MS = 5_000L
