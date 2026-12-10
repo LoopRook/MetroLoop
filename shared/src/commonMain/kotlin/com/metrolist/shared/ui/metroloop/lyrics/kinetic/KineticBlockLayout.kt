@@ -19,6 +19,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -335,6 +336,10 @@ private val OutlineRest = Color.White.copy(alpha = KineticViewSpec.OUTLINE_REST_
  * (round joins) is white at 0.72 until the word is 20% in and the box 15% full, then the outline colour. In a live block each word
  * pops: it scales 0.95 -> 1.02 over the first 35% of its progress, about its own centre. The cursor is a 3 dp-cornered bar that
  * grows from the left of its box.
+ *
+ * T34 (a deliberate difference from the recording): on a line with real word times every word is drawn at a share of that ink
+ * ([kineticWordLevel]: dimmer before it is sung, full while it is the current word, in between after), and the current word has a
+ * soft white glow ([kineticWordGlow]). A line with guessed words keeps one level.
  */
 internal fun DrawScope.drawKineticBlock(
     layout: KineticBlockLayout,
@@ -350,6 +355,8 @@ internal fun DrawScope.drawKineticBlock(
     val corner = CornerRadius(layout.boxCornerPx)
     val dip = KineticViewSpec.PRE_BEAT_DIP_SYNCED
     val words = layout.words
+    val tokenCount = block.tokens.size
+    val glowRadius = KineticFocusSpec.GLOW_RADIUS_DP * density
     for (i in words.indices) {
         val word = words[i]
         val token = word.token
@@ -357,7 +364,17 @@ internal fun DrawScope.drawKineticBlock(
         val fill = kineticWordFill(block, token, positionMs, active, done)
         val connector = token.role == KineticRole.CONNECTOR_ITALIC
         val pop = kineticPopAmount(progress, live, dip)
-        val alpha = kineticPopAlpha(pop)
+        val tokenIndex = token.indexInBlock
+        val focused = tokenIndex in 0 until tokenCount
+        val level = if (focused) kineticWordLevel(block, tokenIndex, positionMs) else 1f
+        val glow = if (focused) kineticWordGlow(block, tokenIndex, positionMs) else 0f
+        val alpha = kineticPopAlpha(pop) * level
+        val shadow =
+            if (glow > 0.01f) {
+                Shadow(Color.White.copy(alpha = KineticFocusSpec.GLOW_ALPHA * glow), Offset.Zero, glowRadius)
+            } else {
+                null
+            }
         val scale = kineticPopScale(progress, live)
         val rise = kineticPopRiseDp(pop, connector) * density
         val pivot = Offset((word.boxLeft + word.boxRight) / 2f, (word.boxTop + word.boxBottom) / 2f)
@@ -380,24 +397,32 @@ internal fun DrawScope.drawKineticBlock(
                         )
                     }
                     val onAccent = KineticProgress.boxedTextOnAccent(progress, fill)
+                    // The box itself marks a boxed word, so its text takes no glow.
                     drawText(word.text, color = if (onAccent) palette.onAccent else Ink, topLeft = topLeft, alpha = alpha)
                 }
 
                 KineticRole.DISPLAY_OUTLINED -> {
                     val color = if (KineticProgress.outlineLit(progress, fill)) palette.outlineStroke else OutlineRest
                     if (word.strokeOutline) {
-                        drawText(word.text, color = color, topLeft = topLeft, alpha = alpha, drawStyle = layout.outlineStroke)
+                        drawText(
+                            word.text,
+                            color = color,
+                            topLeft = topLeft,
+                            alpha = alpha,
+                            shadow = shadow,
+                            drawStyle = layout.outlineStroke,
+                        )
                     } else {
-                        drawText(word.text, color = color, topLeft = topLeft, alpha = alpha)
+                        drawText(word.text, color = color, topLeft = topLeft, alpha = alpha, shadow = shadow)
                     }
                 }
 
                 KineticRole.CONNECTOR_ITALIC -> {
-                    drawText(word.text, color = ConnectorInk, topLeft = topLeft, alpha = alpha)
+                    drawText(word.text, color = ConnectorInk, topLeft = topLeft, alpha = alpha, shadow = shadow)
                 }
 
                 KineticRole.DISPLAY_SOLID -> {
-                    drawText(word.text, color = Ink, topLeft = topLeft, alpha = alpha)
+                    drawText(word.text, color = Ink, topLeft = topLeft, alpha = alpha, shadow = shadow)
                 }
             }
         }
