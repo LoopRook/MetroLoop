@@ -17,7 +17,10 @@ internal object FluidSpec {
     /** Space under the last line, as a fraction of the list height, so the last line can reach the focus position. */
     const val BOTTOM_PADDING_FRACTION = 0.75f
 
-    /** A line's start inset is 24 dp: 14 dp on the list and 10 dp of room for the glow and the blur to spill into. */
+    /**
+     * A line's start inset is 24 dp: 14 dp on the list and 10 dp of room for the glow and the blur to spill into. Every line also has that
+     * room above and below its text, so the text of two neighbours is 10 + 4 + 10 = 24 dp apart.
+     */
     const val LIST_START_PADDING_DP = 14
     const val LIST_END_PADDING_DP = 14
     const val GLOW_ROOM_DP = 10
@@ -53,6 +56,7 @@ internal object FluidSpec {
     const val GAP_CLOSE_MS = 350
     const val GAP_REST_SCALE = 0.76f
 
-    /** The soft top and bottom edge of the list, in dp. */
-    const val FADE_DP = 64
+    /** The soft edges of the list: opaque from [FADE_TOP_END] to [FADE_BOTTOM_START] of its height, clear at both ends. */
+    const val FADE_TOP_END = 0.12f
+    const val FADE_BOTTOM_START = 0.86f
 }

@@ -3,24 +3,33 @@
  * Licensed under GPL-3.0 | See git history for contributors
  *
  * MetroLoop (Metrolist fork), GPL-3.0. Lyric styles after Obsidian Music v3.5.1
- * by Varun (github.com/Varun7009): the Timeline style's own backdrop and its colours. The original backdrop was not
- * recovered, so this is a new design: the artwork blurred under two dark washes and two soft accent glows. Colours come from
- * the Live Background's artwork palette (MeshPaletteCache) through TimelinePaletteResolver; no Obsidian source copied.
+ * by Varun (github.com/Varun7009): the Timeline style's own backdrop and its colours, re-implemented from the original's
+ * numbers (the artwork blurred 38 px at 72% and scaled 1.12, a three-stop wash, one halo). Colours come from the Live
+ * Background's artwork palette (MeshPaletteCache) through TimelinePaletteResolver; no Obsidian source copied.
  */
 
 @file:Suppress("FunctionName")
 
 package com.metrolist.shared.ui.metroloop.lyrics.timeline
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -28,14 +37,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.dp
 import coil3.compose.LocalPlatformContext
 import com.metrolist.shared.settings.MetroLoopLyricsStyle
 import com.metrolist.shared.ui.components.BlurredArtworkBackground
@@ -44,6 +50,7 @@ import com.metrolist.shared.ui.metroloop.background.MeshPaletteCache
 import com.metrolist.shared.ui.metroloop.background.extractMeshPalette
 import com.metrolist.shared.ui.metroloop.motionEnabled
 import com.metrolist.shared.ui.theme.rememberReducedMotion
+import com.metrolist.shared.ui.utils.supportsNativeBlur
 
 /** The Timeline palette of the artwork's Live Background colours, or the default palette while there are none. */
 internal fun timelinePaletteOf(mesh: MeshPalette?): TimelinePalette =
@@ -72,6 +79,8 @@ internal class TimelinePaletteBlend(
     private val t: Float get() = progress.value
 
     fun phraseColor(index: Int): Color = lerp(from.phraseColor(index), to.phraseColor(index), t)
+
+    fun wordAccent(index: Int): Color = lerp(from.wordAccent(index), to.wordAccent(index), t)
 
     val nodeRing: Color get() = lerp(from.nodeRing, to.nodeRing, t)
     val nodeCore: Color get() = lerp(from.nodeCore, to.nodeCore, t)
@@ -133,23 +142,43 @@ internal fun rememberTimelinePalette(artworkUrl: String?): TimelinePaletteBlend 
 }
 
 /**
- * Which fork lyrics style wants to draw its own backdrop behind the player right now, or null. The style's view sets it while
- * it draws and the lyrics are open ([request], released when the view leaves), and the player's Live Background helper
- * ([MetroLoopLyricsBackdropSwap]) reads it. A snapshot state, so the backdrop follows without any other wiring.
+ * Which fork lyrics style wants to draw its own backdrop behind the player right now, or null, and whether a player backdrop
+ * slot that can show it ([MetroLoopLyricsBackdropSwap]) is on screen. A style's view requests it while it draws and the lyrics
+ * are open and releases it when it leaves; every requester is kept, so one leaving never clears another's request (the most
+ * recent one shows). Snapshot state, so the backdrop follows without any other wiring.
  */
 internal object LyricsBackdropSignal {
-    var style: MetroLoopLyricsStyle? by mutableStateOf(null)
-        private set
-    private var owners = 0
+    private val owners = mutableStateListOf<MetroLoopLyricsStyle>()
+    private var hostCount by mutableIntStateOf(0)
+
+    /** The style whose backdrop shows: the most recent requester still holding a request. */
+    val style: MetroLoopLyricsStyle? get() = owners.lastOrNull()
+
+    /** True while a player backdrop slot that swaps to the style's backdrop is composed. */
+    val hostPresent: Boolean get() = hostCount > 0
 
     fun request(owner: MetroLoopLyricsStyle) {
-        owners++
-        style = owner
+        owners.add(owner)
     }
 
-    fun release() {
-        owners = (owners - 1).coerceAtLeast(0)
-        if (owners == 0) style = null
+    /** Drops one request of [owner] (a release with no matching request does nothing). */
+    fun release(owner: MetroLoopLyricsStyle) {
+        val at = owners.lastIndexOf(owner)
+        if (at >= 0) owners.removeAt(at)
+    }
+
+    fun hostEntered() {
+        hostCount++
+    }
+
+    fun hostLeft() {
+        hostCount = (hostCount - 1).coerceAtLeast(0)
+    }
+
+    /** Test hook: forget every request and host. */
+    internal fun resetForTest() {
+        owners.clear()
+        hostCount = 0
     }
 }
 
@@ -165,6 +194,10 @@ internal fun MetroLoopLyricsBackdropSwap(
     artworkUrl: String?,
     mesh: @Composable () -> Unit,
 ) {
+    DisposableEffect(Unit) {
+        LyricsBackdropSignal.hostEntered()
+        onDispose { LyricsBackdropSignal.hostLeft() }
+    }
     val requested = LyricsBackdropSignal.style == MetroLoopLyricsStyle.TIMELINE
     val scale = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
     val motionOn = motionEnabled(scale, rememberReducedMotion())
@@ -183,9 +216,43 @@ internal fun MetroLoopLyricsBackdropSwap(
     }
 }
 
+/** The recorded numbers of the original backdrop (the spec test pins them). */
+internal object TimelineBackdropSpec {
+    /** The artwork with a native blur: 38 px (pixels, not dp), 72% alpha, scaled 1.12. */
+    const val BLUR_PX = 38f
+    const val BLURRED_ALPHA = 0.72f
+    const val BLURRED_SCALE = 1.12f
+
+    /** The artwork where there is no native blur: unblurred, 44% alpha, scaled 1.08. */
+    const val PLAIN_ALPHA = 0.44f
+    const val PLAIN_SCALE = 1.08f
+
+    /** The wash: the top wash colour at 62%, this fixed near-black at 48% down at 42%, the bottom wash colour at 74%. */
+    const val WASH_TOP_ALPHA = 0.62f
+    const val WASH_MIDDLE = 0xFF07090F
+    const val WASH_MIDDLE_STOP = 0.48f
+    const val WASH_MIDDLE_ALPHA = 0.42f
+    const val WASH_BOTTOM_ALPHA = 0.74f
+
+    /** The halo: the halo colour at 16% to the start accent at 7% to clear, centred at (0.5, 0.48), radius 0.72 x the longer side. */
+    const val HALO_ALPHA = 0.16f
+    const val HALO_ACCENT_ALPHA = 0.07f
+    const val HALO_X = 0.5f
+    const val HALO_Y = 0.48f
+    const val HALO_RADIUS = 0.72f
+
+    /** A new artwork fades in over 680 ms while the old one fades out over 520 ms. */
+    const val ART_FADE_IN_MS = 680
+    const val ART_FADE_OUT_MS = 520
+
+    /** Under everything, an opaque base (chosen: the original's body is not recovered; the wash's middle colour). */
+    const val BASE = 0xFF07090F
+}
+
 /**
- * The Timeline backdrop, opaque and full size: a dark wash in the artwork's colours, the artwork itself blurred and faint on
- * top, and two soft accent glows. Static: it only redraws while its palette fades to a new song.
+ * The Timeline backdrop, opaque and full size, as the original: the artwork (blurred where the platform blurs natively, else
+ * plain and fainter), the three-stop wash over it and one soft halo. Static: it only redraws while its palette fades to a new
+ * song or a new artwork fades in.
  */
 @Composable
 internal fun TimelineBackdrop(
@@ -193,51 +260,61 @@ internal fun TimelineBackdrop(
     modifier: Modifier = Modifier,
 ) {
     val palette = rememberTimelinePalette(artworkUrl)
-    val blurPx = with(LocalDensity.current) { BACKDROP_BLUR_DP.dp.toPx() }
-    Box(
-        modifier.drawBehind {
-            drawRect(
-                Brush.verticalGradient(
-                    0f to palette.washTop,
-                    1f to palette.washBottom,
-                ),
-            )
-        },
-    ) {
-        if (artworkUrl != null) {
-            BlurredArtworkBackground(
-                url = artworkUrl,
-                modifier = Modifier.fillMaxSize().graphicsLayer { alpha = BACKDROP_ART_ALPHA },
-                blurRadiusPx = blurPx,
-            )
+    val blur = supportsNativeBlur()
+    val scale = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
+    val motionOn = motionEnabled(scale, rememberReducedMotion())
+    Box(modifier.background(Color(TimelineBackdropSpec.BASE))) {
+        AnimatedContent(
+            targetState = artworkUrl,
+            transitionSpec = {
+                if (motionOn) {
+                    fadeIn(tween(TimelineBackdropSpec.ART_FADE_IN_MS, easing = FastOutSlowInEasing)) togetherWith
+                        fadeOut(tween(TimelineBackdropSpec.ART_FADE_OUT_MS, easing = FastOutSlowInEasing))
+                } else {
+                    fadeIn(snap()) togetherWith fadeOut(snap())
+                }
+            },
+            modifier = Modifier.fillMaxSize(),
+            label = "timelineArtwork",
+        ) { url ->
+            if (url != null) {
+                BlurredArtworkBackground(
+                    url = url,
+                    modifier =
+                        Modifier.fillMaxSize().graphicsLayer {
+                            val s = if (blur) TimelineBackdropSpec.BLURRED_SCALE else TimelineBackdropSpec.PLAIN_SCALE
+                            scaleX = s
+                            scaleY = s
+                            alpha = if (blur) TimelineBackdropSpec.BLURRED_ALPHA else TimelineBackdropSpec.PLAIN_ALPHA
+                        },
+                    blurRadiusPx = if (blur) TimelineBackdropSpec.BLUR_PX else 0f,
+                )
+            } else {
+                Box(Modifier.fillMaxSize())
+            }
         }
         Box(
-            Modifier.fillMaxSize().drawWithCache {
-                val radius = size.maxDimension * 0.7f
-                val topLeft = Offset(size.width * 0.12f, size.height * 0.18f)
-                val bottomRight = Offset(size.width * 0.9f, size.height * 0.82f)
-                val start = palette.accentStart
-                val end = palette.accentEnd
-                val top = palette.washTop
-                val bottom = palette.washBottom
-                val glowA = Brush.radialGradient(listOf(start.copy(alpha = GLOW_ALPHA), Color.Transparent), topLeft, radius)
-                val glowB = Brush.radialGradient(listOf(end.copy(alpha = GLOW_ALPHA * 0.8f), Color.Transparent), bottomRight, radius)
-                val veil =
+            Modifier.fillMaxSize().drawBehind {
+                drawRect(
                     Brush.verticalGradient(
-                        0f to top.copy(alpha = 0.55f),
-                        0.45f to Color.Transparent,
-                        1f to bottom.copy(alpha = 0.8f),
-                    )
-                onDrawBehind {
-                    drawRect(veil)
-                    drawRect(glowA)
-                    drawRect(glowB)
-                }
+                        0f to palette.washTop.copy(alpha = TimelineBackdropSpec.WASH_TOP_ALPHA),
+                        TimelineBackdropSpec.WASH_MIDDLE_STOP to
+                            Color(TimelineBackdropSpec.WASH_MIDDLE).copy(alpha = TimelineBackdropSpec.WASH_MIDDLE_ALPHA),
+                        1f to palette.washBottom.copy(alpha = TimelineBackdropSpec.WASH_BOTTOM_ALPHA),
+                    ),
+                )
+                drawRect(
+                    Brush.radialGradient(
+                        listOf(
+                            palette.haloGlow.copy(alpha = TimelineBackdropSpec.HALO_ALPHA),
+                            palette.accentStart.copy(alpha = TimelineBackdropSpec.HALO_ACCENT_ALPHA),
+                            Color.Transparent,
+                        ),
+                        center = Offset(size.width * TimelineBackdropSpec.HALO_X, size.height * TimelineBackdropSpec.HALO_Y),
+                        radius = TimelineBackdropSpec.HALO_RADIUS * size.maxDimension,
+                    ),
+                )
             },
         )
     }
 }
-
-private const val BACKDROP_BLUR_DP = 38f
-private const val BACKDROP_ART_ALPHA = 0.3f
-private const val GLOW_ALPHA = 0.16f

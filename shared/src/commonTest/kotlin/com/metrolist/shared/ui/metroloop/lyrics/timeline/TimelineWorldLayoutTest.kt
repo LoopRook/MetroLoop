@@ -9,7 +9,6 @@ import kotlin.test.assertTrue
 
 class TimelineWorldLayoutTest {
     private val m = PhoneMetrics
-    private val g = 1.0 + TimelineWorldLayout.ACTIVE_GROWTH
 
     private fun world(
         plan: TimelinePlan,
@@ -20,26 +19,36 @@ class TimelineWorldLayoutTest {
     fun aPhraseIsAsWideAsItsWordsPlusSpacingPlusPadding() {
         val plan = planOf(lyric(0, 0, 3000, wordCount = 3))
         val node = world(plan, 60f).nodes[0]
-        assertEquals(3 * 60.0 * g + 2 * m.wordSpacingDp + 24.0, node.widthDp, 1e-4)
+        assertEquals(3 * 60.0 + 2 * m.wordSpacingDp + 24.0, node.widthDp, 1e-4)
         assertEquals(0.0, node.entryX)
         assertEquals(node.widthDp, node.exitX, 1e-9)
     }
 
     @Test
-    fun aShortPhraseIsAtLeast96DpWideAndItsWordsAreCentred() {
+    fun aShortPhraseIsAtLeast96DpWideAndItsWordsStartAtThePadding() {
+        // As the original: the words start 12 dp from the entry and the spare room is left on the exit side.
         val plan = planOf(lyric(0, 0, 1000, wordCount = 1))
         val node = world(plan, 20f).nodes[0]
         assertEquals(96.0, node.widthDp, 1e-9)
-        assertEquals(48.0, node.slots[0].centerX, 1e-9)
+        assertEquals(12.0, node.slots[0].leftX, 1e-9)
+        assertEquals(22.0, node.slots[0].centerX, 1e-9)
+    }
+
+    @Test
+    fun aShortRightToLeftPhraseStartsAtThePaddingFromItsEntryToo() {
+        val plan = planOf(lyric(0, 0, 1000, wordCount = 1, rtl = true))
+        val node = world(plan, 20f).nodes[0]
+        assertEquals(96.0, node.widthDp, 1e-9)
+        assertEquals(node.entryX - 22.0, node.slots[0].centerX, 1e-9)
     }
 
     @Test
     fun theWordsSitLeftToRightWithTheSpacingBetweenThem() {
         val plan = planOf(lyric(0, 0, 3000, wordCount = 3))
         val slots = world(plan, 60f).nodes[0].slots
-        assertEquals(slots[0].centerX + 60 * g + m.wordSpacingDp, slots[1].centerX, 1e-6)
-        assertEquals(slots[1].centerX + 60 * g + m.wordSpacingDp, slots[2].centerX, 1e-6)
-        assertEquals(slots[0].centerX - 30 * g, slots[0].leftX, 1e-9)
+        assertEquals(slots[0].centerX + 60 + m.wordSpacingDp, slots[1].centerX, 1e-6)
+        assertEquals(slots[1].centerX + 60 + m.wordSpacingDp, slots[2].centerX, 1e-6)
+        assertEquals(slots[0].centerX - 30, slots[0].leftX, 1e-9)
         assertEquals(12.0, slots[0].leftX, 1e-9)
     }
 
@@ -171,12 +180,12 @@ class TimelineWorldLayoutTest {
         val n = 20_000
         val plan = TimelinePlan((0 until n).map { lyric(it, it * 2000L, it * 2000L + 1800, wordCount = 2) })
         val w = world(plan, 50f)
-        val width = 2 * 50.0 * g + m.wordSpacingDp + 24.0
+        val width = 2 * 50.0 + m.wordSpacingDp + 24.0
         val last = w.nodes[n - 1]
         // x grows linearly; doubles keep it exact enough for sub-pixel placement even 1.7 million dp away
         assertEquals((n - 1) * (width + m.connectorSpanDp), last.entryX, 1e-4)
         val slot = last.slots[1]
-        assertEquals(last.entryX + 12 + 50 * g + m.wordSpacingDp + 25 * g, slot.centerX, 1e-4)
+        assertEquals(last.entryX + 12 + 50 + m.wordSpacingDp + 25, slot.centerX, 1e-4)
         assertTrue(abs(slot.centerX - last.midX) < 100.0)
         val range = w.visibleRange(last.midX, last.y, 390.0, 844.0, 500.0)
         assertTrue(range.count() < 40)
@@ -192,10 +201,10 @@ class TimelineWorldLayoutTest {
     }
 
     @Test
-    fun theSlotsReserveTheGrowthOfTheActiveWord() {
+    fun theSlotsAreTheMeasuredWidthWithNoRoomReservedForGrowth() {
         val plan = planOf(lyric(0, 0, 1000, wordCount = 1))
         val slot = world(plan, 200f).nodes[0].slots[0]
-        assertEquals(200 * g, slot.widthDp, 1e-9)
+        assertEquals(200.0, slot.widthDp, 1e-9)
         assertEquals(1.0, slot.scale)
     }
 
@@ -209,7 +218,7 @@ class TimelineWorldLayoutTest {
         val fit = stage * TimelineWorldLayout.MAX_WORD_STAGE_SHARE
         assertTrue(slots[1].scale < 1.0 && slots[1].scale >= TimelineWorldLayout.MIN_FIT_SCALE)
         assertEquals(fit, slots[1].widthDp, 1e-6, "the slot is the fitted width, not the full 480 dp")
-        assertEquals(480 * g * slots[1].scale, slots[1].widthDp, 1e-6)
+        assertEquals(480 * slots[1].scale, slots[1].widthDp, 1e-6)
     }
 
     @Test

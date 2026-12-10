@@ -26,7 +26,7 @@ internal data class FluidLineTexts(
     val translation: String?,
 )
 
-private fun List<WordTimestamp>.joinedSyllables(): String = joinToString("") { romanizedSyllableText(it) }.trim()
+internal fun List<WordTimestamp>.joinedSyllables(): String = joinToString("") { romanizedSyllableText(it) }.trim()
 
 internal fun fluidLineTexts(
     entry: LyricsEntry?,

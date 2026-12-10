@@ -22,98 +22,134 @@ class TimelineViewMathTest {
 
     private fun worldOf(plan: TimelinePlan): TimelineWorld = TimelineWorldLayout.build(plan, widthsOf(plan), PhoneMetrics, 390.0)
 
-    // ---- Focus ---------------------------------------------------------------------------------------------------------
+    // ---- Phrase scale and alpha ---------------------------------------------------------------------------------------
 
     @Test
-    fun focusScaleIsFullAtTheFocusAndFallsSmoothlyToTheFloor() {
-        assertEquals(1f, timelineFocusScale(0f))
-        assertEquals(TimelineViewSpec.FOCUS_SCALE_NEAR, timelineFocusScale(1f), 1e-6f)
-        assertEquals(TimelineViewSpec.FOCUS_SCALE_FAR, timelineFocusScale(2f), 1e-6f)
-        assertEquals(TimelineViewSpec.FOCUS_SCALE_FAR, timelineFocusScale(7f), 1e-6f)
-        var previous = timelineFocusScale(0f)
-        var d = 0f
-        while (d <= 4f) {
-            val s = timelineFocusScale(d)
-            assertTrue(s <= previous + 1e-6f, "scale must not grow with distance (d=$d)")
-            assertTrue(abs(s - previous) < 0.01f, "scale must be continuous (d=$d)")
-            previous = s
-            d += 0.01f
+    fun thePhraseScaleIsTheOriginalsFocusTable() {
+        assertEquals(1f, timelinePhraseScale(3, 3, 3, 0f, browsing = false))
+        assertEquals(0.88f, timelinePhraseScale(4, 3, 3, 0f, browsing = false))
+        assertEquals(0.88f, timelinePhraseScale(2, 3, 3, 0f, browsing = false))
+        assertEquals(0.8f, timelinePhraseScale(5, 3, 3, 0f, browsing = false))
+        assertEquals(0.8f, timelinePhraseScale(0, 3, 3, 0f, browsing = false))
+    }
+
+    @Test
+    fun onAConnectorTheTwoPhrasesTradeScale() {
+        assertEquals(0.94f, timelinePhraseScale(3, 3, 3, 0.5f, browsing = false), 1e-6f)
+        assertEquals(0.94f, timelinePhraseScale(4, 3, 3, 0.5f, browsing = false), 1e-6f)
+        assertEquals(0.88f, timelinePhraseScale(3, 3, 3, 1f, browsing = false), 1e-6f)
+        assertEquals(1f, timelinePhraseScale(4, 3, 3, 1f, browsing = false), 1e-6f)
+    }
+
+    @Test
+    fun whileBrowsingOnlyThePhraseUnderTheCameraIsFullSize() {
+        assertEquals(1f, timelinePhraseScale(6, 6, 3, 0.5f, browsing = true))
+        assertEquals(0.94f, timelinePhraseScale(3, 6, 3, 0.5f, browsing = true))
+        assertEquals(0.94f, timelinePhraseScale(20, 6, 3, 0f, browsing = true))
+    }
+
+    @Test
+    fun thePhraseAlphaIsOneExceptForTheTwoPhrasesOfAConnector() {
+        for (i in 0..6) assertEquals(1f, timelinePhraseAlpha(i, 3, 0f, onConnector = false, browsing = false))
+        assertEquals(0.56f, timelinePhraseAlpha(3, 3, 1f, onConnector = true, browsing = false), 1e-6f)
+        assertEquals(1f, timelinePhraseAlpha(4, 3, 1f, onConnector = true, browsing = false), 1e-6f)
+        assertEquals(0.78f, timelinePhraseAlpha(3, 3, 0.5f, onConnector = true, browsing = false), 1e-6f)
+        assertEquals(0.78f, timelinePhraseAlpha(4, 3, 0.5f, onConnector = true, browsing = false), 1e-6f)
+        assertEquals(1f, timelinePhraseAlpha(5, 3, 0.5f, onConnector = true, browsing = false))
+        assertEquals(1f, timelinePhraseAlpha(3, 3, 0.5f, onConnector = true, browsing = true))
+    }
+
+    // ---- Reveal --------------------------------------------------------------------------------------------------------
+
+    @Test
+    fun theWordsOfARevealingPhraseComeInOneAfterAnother() {
+        val n = 4
+        assertEquals(0f, timelineWordReveal(0.38f, 0, n))
+        assertEquals(1f, timelineWordReveal(0.998f, 3, n))
+        for (r in listOf(0.5f, 0.6f, 0.7f, 0.8f, 0.9f)) {
+            for (k in 1 until n) {
+                assertTrue(
+                    timelineWordReveal(r, k, n) <= timelineWordReveal(r, k - 1, n),
+                    "word $k ahead of ${k - 1} at $r",
+                )
+            }
         }
+        // word k starts at 0.38 + 0.42 k / (n + 1)
+        val start = 0.38f + 0.42f * 2 / 5
+        assertEquals(0f, timelineWordReveal(start, 2, n))
+        assertTrue(timelineWordReveal(start + 0.05f, 2, n) > 0f)
     }
 
     @Test
-    fun focusAlphaFallsWithDistanceAndNeverReachesZero() {
-        var previous = timelineFocusAlpha(0f)
-        assertEquals(TimelineViewSpec.ALPHA_ACTIVE, previous)
-        var d = 0f
-        while (d <= 6f) {
-            val a = timelineFocusAlpha(d)
-            assertTrue(a <= previous + 1e-6f)
-            assertTrue(a >= TimelineViewSpec.ALPHA_FAR - 1e-6f)
-            assertTrue(abs(a - previous) < 0.01f)
-            previous = a
-            d += 0.01f
-        }
-        assertTrue(timelineTrackAlpha(10f) > timelineFocusAlpha(10f), "tracks stay more visible than far words")
+    fun theDotsStartSlightlyBeforeTheWords() {
+        assertEquals(0f, timelineDotReveal(0.36f, 0, 3))
+        assertTrue(timelineDotReveal(0.37f, 0, 3) > 0f)
+        // dot 1 starts at 0.36 + 0.42 / 4, word 1 at 0.38 + 0.42 / 4
+        assertTrue(timelineDotReveal(0.475f, 1, 3) > 0f)
+        assertEquals(0f, timelineWordReveal(0.475f, 1, 3))
+        assertEquals(1f, timelineDotReveal(0.998f, 2, 3))
     }
 
     @Test
-    fun focusMovesToTheNextPhraseAsTheRingCrossesTheConnector() {
-        assertEquals(0f, timelineFocusDistance(3, 3, 0f))
-        assertEquals(1f, timelineFocusDistance(4, 3, 0f))
-        assertEquals(0f, timelineFocusDistance(4, 3, 1f), 1e-6f)
-        assertEquals(0.5f, timelineFocusDistance(4, 3, 0.5f), 1e-6f)
-        assertEquals(timelineFocusDistance(3, 3, 0.5f), timelineFocusDistance(4, 3, 0.5f), 1e-6f)
-        // Out-of-range connector shares are clamped.
-        assertEquals(0f, timelineFocusDistance(4, 3, 3f), 1e-6f)
-    }
-
-    // ---- Word growth and light -----------------------------------------------------------------------------------------
-
-    @Test
-    fun aWordGrowsInsideItsTimeAndSettlesAfterIt() {
-        assertEquals(0f, timelineWordGrowth(999.0, 1000, 2000, snap = false))
-        assertEquals(1f, timelineWordGrowth(1500.0, 1000, 2000, snap = false), 1e-6f)
-        assertEquals(0f, timelineWordGrowth(2000.0 + TimelineViewSpec.GROW_OUT_MS, 1000, 2000, snap = false), 1e-6f)
-        var previous = 0f
-        var t = 900.0
-        while (t < 2600.0) {
-            val g = timelineWordGrowth(t, 1000, 2000, snap = false)
-            assertTrue(g in 0f..1f)
-            assertTrue(abs(g - previous) < 0.03f, "growth must ease, not jump (t=$t)")
-            previous = g
-            t += 1.0
-        }
+    fun theConnectorDrawsFirstThenTheTrack() {
+        assertEquals(0f, timelineConnectorReveal(0f))
+        assertEquals(1f, timelineConnectorReveal(0.42f), 1e-6f)
+        assertEquals(0f, timelineTrackReveal(0.36f))
+        assertTrue(timelineTrackReveal(0.6f) in 0.01f..0.99f)
+        assertEquals(1f, timelineTrackReveal(0.999f))
+        assertEquals(0f, timelineRevealAlpha(0f))
+        assertEquals(0.5f, timelineRevealAlpha(0.14f), 1e-6f)
+        assertEquals(1f, timelineRevealAlpha(0.28f))
+        assertEquals(1f, timelineRevealAlpha(0.9f))
     }
 
     @Test
-    fun reducedMotionGrowthIsAStepInsideTheWord() {
-        assertEquals(0f, timelineWordGrowth(999.0, 1000, 2000, snap = true))
-        assertEquals(1f, timelineWordGrowth(1000.0, 1000, 2000, snap = true))
-        assertEquals(1f, timelineWordGrowth(1999.0, 1000, 2000, snap = true))
-        assertEquals(0f, timelineWordGrowth(2000.0, 1000, 2000, snap = true))
+    fun theCometShinesOnlyWhileTheConnectorIsRevealing() {
+        assertEquals(0f, timelineCometStrength(0.03f))
+        assertEquals(1f, timelineCometStrength(0.5f), 1e-6f)
+        assertEquals(0f, timelineCometStrength(0.97f))
+        assertTrue(timelineCometStrength(0.2f) in 0.5f..0.7f)
     }
 
     @Test
-    fun aZeroLengthWordStillShowsItsGrowth() {
-        assertTrue(timelineWordGrowth(1000.0 + TimelineViewSpec.GROW_IN_MS, 1000, 1000, snap = false) > 0.99f)
-        assertEquals(1f, timelineWordGrowth(1010.0, 1000, 1000, snap = true))
+    fun theInstrumentalPulseIsASineThatRipplesAlongTheDots() {
+        for (t in listOf(0.0, 0.3, 1.7, 9.99, 12_345.6)) for (k in 0..4) assertTrue(timelinePulse(t, k) in 0f..1f)
+        assertEquals(0.5f, timelinePulse(0.0, 0), 1e-6f)
+        assertTrue(timelinePulse(0.2, 0) != timelinePulse(0.2, 1))
+        // a period of 2 pi / 4.523894 s, about 1.39 s
+        val period = 2 * kotlin.math.PI / TimelineViewSpec.PULSE_RATE
+        assertEquals(timelinePulse(0.4, 2), timelinePulse(0.4 + period, 2), 1e-4f)
     }
 
     @Test
-    fun aWordLightsFromItsStartAndStaysLit() {
-        assertEquals(0f, timelineWordLight(999.0, 1000, snap = false))
-        assertEquals(1f, timelineWordLight(1000.0 + TimelineViewSpec.LIGHT_IN_MS, 1000, snap = false), 1e-6f)
-        assertEquals(1f, timelineWordLight(90_000.0, 1000, snap = false), 1e-6f)
-        assertEquals(1f, timelineWordLight(1000.0, 1000, snap = true))
-        var previous = 0f
-        var t = 990.0
-        while (t < 1300.0) {
-            val l = timelineWordLight(t, 1000, snap = false)
-            assertTrue(l >= previous)
-            previous = l
-            t += 1.0
-        }
+    fun aValueApproachesItsTargetAndSnapsAtTheEnds() {
+        val v = timelineApproach(0f, 1f, 18f, 0.016)
+        assertEquals((1 - kotlin.math.exp(-18 * 0.016)).toFloat(), v, 1e-6f)
+        assertEquals(1f, timelineApproach(0.999f, 1f, 18f, 0.016))
+        assertEquals(0f, timelineApproach(0.001f, 0f, 4.8f, 0.016))
+    }
+
+    // ---- Stage geometry ------------------------------------------------------------------------------------------------
+
+    @Test
+    fun theAnchorIsTheOriginalsFormula() {
+        assertEquals(300f, timelineAnchorYDp(600f, 0f, 0f))
+        assertEquals(300f + 0.35f * (120f - 100f), timelineAnchorYDp(600f, 120f, 100f), 1e-4f)
+    }
+
+    @Test
+    fun theEdgeFadeStopsAreTheOriginals() {
+        // a 400 x 800 px stage at density 2 (200 x 400 dp), edge padding 30 dp, no insets or clearances
+        val s = timelineEdgeFadeStops(400f, 800f, 2f, 30f, 0f, 0f, 0f, 0f)
+        assertEquals(0.045f, s[0], 1e-6f) // 0.65 * 60 / 400 = 0.0975, capped at 0.045
+        assertEquals(36f / 800f, s[1], 1e-6f) // (0 + 18 dp) / h
+        assertEquals(36f / 800f + 0.02f, s[2], 1e-6f) // 10 dp is less than the previous stop + 0.02
+        assertEquals(0.92f, s[3], 1e-6f) // 1 - 12 / 800 capped at 0.92
+        assertEquals(1f - 32f / 800f, s[4], 1e-6f) // 1 - (0 + 16 dp) / h
+        for (k in 2..4) assertTrue(s[k] > s[k - 1])
+        // a tiny stage never inverts the stops
+        val t = timelineEdgeFadeStops(10f, 10f, 3f, 30f, 40f, 90f, 90f, 40f)
+        for (k in 2..4) assertTrue(t[k] > t[k - 1])
     }
 
     // ---- Estimated (line-only) ring --------------------------------------------------------------------------------------
@@ -236,11 +272,12 @@ class TimelineViewMathTest {
         val plan = planOf(lyric(0, 0, 3000, wordCount = 3), lyric(1, 3500, 6000, wordCount = 2))
         val world = worldOf(plan)
         val node = world.nodes[1]
-        val textAbove = node.y - PhoneMetrics.railOffsetDp - 10.0
-        val hit = timelineHitTest(world, node.slots[1].centerX, textAbove, 0, 1, 30.0, PhoneMetrics.railOffsetDp.toDouble(), 12.0)
+        // As the original, the words hang below their track.
+        val onText = node.y + PhoneMetrics.railOffsetDp + 10.0
+        val hit = timelineHitTest(world, node.slots[1].centerX, onText, 0, 1, 30.0, PhoneMetrics.railOffsetDp.toDouble(), 12.0)
         assertEquals(1, timelineHitPhrase(hit))
         assertEquals(1, timelineHitWord(hit))
-        // On the track itself (below the words) it is still that phrase and word.
+        // On the track itself (above the words) it is still that phrase and word.
         val onTrack = timelineHitTest(world, node.slots[0].centerX, node.y, 0, 1, 30.0, PhoneMetrics.railOffsetDp.toDouble(), 12.0)
         assertEquals(timelineHit(1, 0), onTrack)
     }
@@ -251,11 +288,12 @@ class TimelineViewMathTest {
         val world = worldOf(plan)
         val node = world.nodes[0]
         val rail = PhoneMetrics.railOffsetDp.toDouble()
-        // The phrase is at least 96 dp wide, so a 60 dp word leaves padding at the entry.
-        val padding = timelineHitTest(world, node.minX + 1.0, node.y - rail - 5.0, 0, 0, 30.0, rail, 12.0)
+        // The phrase is at least 96 dp wide, so a 60 dp word leaves room at the exit side.
+        val padding = timelineHitTest(world, node.maxX - 1.0, node.y + rail + 5.0, 0, 0, 30.0, rail, 12.0)
         assertEquals(timelineHit(0, -1), padding)
         assertEquals(TIMELINE_NO_HIT, timelineHitTest(world, node.maxX + 200.0, node.y, 0, 0, 30.0, rail, 12.0))
-        assertEquals(TIMELINE_NO_HIT, timelineHitTest(world, node.midX, node.y - rail - 200.0, 0, 0, 30.0, rail, 12.0))
+        assertEquals(TIMELINE_NO_HIT, timelineHitTest(world, node.midX, node.y + rail + 200.0, 0, 0, 30.0, rail, 12.0))
+        assertEquals(TIMELINE_NO_HIT, timelineHitTest(world, node.midX, node.y - 60.0, 0, 0, 30.0, rail, 12.0))
         // Only the phrases asked for are searched.
         assertEquals(TIMELINE_NO_HIT, timelineHitTest(world, node.midX, node.y, 1, 3, 30.0, rail, 12.0))
     }
@@ -343,33 +381,6 @@ class TimelineViewMathTest {
         assertEquals(0, timelineNearestPhrase(world, -1e9, hint = 1))
     }
 
-    // ---- Small curves --------------------------------------------------------------------------------------------------
-
-    @Test
-    fun aCutFadesBackIn() {
-        assertEquals(TimelineViewSpec.CUT_FADE_FROM, timelineCutFadeAlpha(0.0), 1e-6f)
-        assertEquals(1f, timelineCutFadeAlpha(TimelineViewSpec.CUT_FADE_MS))
-        assertEquals(1f, timelineCutFadeAlpha(Double.POSITIVE_INFINITY))
-        var previous = 0f
-        var t = 0.0
-        while (t <= TimelineViewSpec.CUT_FADE_MS) {
-            val a = timelineCutFadeAlpha(t)
-            assertTrue(a >= previous)
-            previous = a
-            t += 5.0
-        }
-    }
-
-    @Test
-    fun theGlowBreathesOnlyWithMotion() {
-        for (ms in listOf(0.0, 450.0, 900.0, 1234.5, 99_999.0)) {
-            assertEquals(1f, timelineGlowBreath(ms, motion = false))
-            val b = timelineGlowBreath(ms, motion = true)
-            assertTrue(b in 1f..(1f + TimelineViewSpec.GLOW_BREATH + 1e-6f))
-        }
-        assertFalse(timelineGlowBreath(0.0, motion = true) == timelineGlowBreath(TimelineViewSpec.GLOW_PERIOD_MS / 2.0, motion = true))
-    }
-
     // ---- The stage, frame by frame ---------------------------------------------------------------------------------------
 
     private fun songPlan(): TimelinePlan =
@@ -384,7 +395,7 @@ class TimelineViewMathTest {
 
     private fun boundStage(plan: TimelinePlan): TimelineStage {
         val stage = TimelineStage()
-        stage.bind(plan, worldOf(plan), 390.0, 560.0, 560.0 * TimelineViewSpec.ANCHOR_Y_FRACTION, 0L)
+        stage.bind(plan, worldOf(plan), 390.0, 560.0, timelineAnchorYDp(560f, 0f, 0f).toDouble(), 0L)
         return stage
     }
 
@@ -401,15 +412,14 @@ class TimelineViewMathTest {
             t += 16.666667
             stage.step(nanos, t.toLong(), playing = true, speed = 1f)
             if (!lastX.isNaN()) {
-                // A jump (a cut) moves hundreds of dp. The fastest honest move here is the 100 ms connector from the RTL phrase 4
-                // to phrase 5, which T28 compresses into the last word (about 63 dp in one frame at 60 fps).
+                // A jump (a cut) moves hundreds of dp. The fastest connector here (RTL phrase 4 into phrase 5) moves the raw target
+                // about 63 dp in one frame; the original's smoothed camera spreads that over the following frames.
                 val move = hypot(stage.cameraX - lastX, stage.cameraY - lastY)
-                assertTrue(move < 100.0, "camera moved $move dp in one frame at $t ms")
+                assertTrue(move < 16.0, "camera moved $move dp in one frame at $t ms")
             }
-            assertTrue(stage.ringOnStage(), "ring off stage at $t ms")
+            if (t > 300.0) assertTrue(stage.ringOnStage(), "ring off stage at $t ms")
             val active = stage.sample.activePhraseIndex
             assertTrue(active in stage.visibleFirst..stage.visibleLast, "active phrase culled at $t ms")
-            assertTrue(stage.cutAlpha == 1f, "steady playback never cuts ($t ms)")
             lastX = stage.cameraX
             lastY = stage.cameraY
         }
@@ -421,7 +431,8 @@ class TimelineViewMathTest {
         val stage = boundStage(plan)
         var nanos = 1_000_000_000L
         val position = 2_000L
-        repeat(10) {
+        // let the exponential camera settle on the ring first
+        repeat(150) {
             nanos += 16_666_667L
             stage.step(nanos, position, playing = false, speed = 1f)
         }
@@ -457,7 +468,7 @@ class TimelineViewMathTest {
     }
 
     @Test
-    fun aFarSeekCutsAndFadesBackIn() {
+    fun aFarSeekCutsTheCameraToTheRing() {
         val stage = boundStage(songPlan())
         var nanos = 1_000_000_000L
         var t = 1_000L
@@ -468,27 +479,84 @@ class TimelineViewMathTest {
         }
         nanos += 16_666_667L
         stage.step(nanos, 18_000L, playing = true, speed = 1f)
-        assertTrue(stage.cutAlpha < 1f, "a seek across the song is a cut, drawn with a short fade")
-        repeat(30) {
-            nanos += 16_666_667L
-            stage.step(nanos, 18_000L + it * 17L, playing = true, speed = 1f)
-        }
-        assertEquals(1f, stage.cutAlpha)
+        assertTrue(stage.ringOnStage(), "after a seek across the song the ring is on the stage at once")
+        assertEquals(5, stage.sample.activePhraseIndex)
+        // the phrases around it are revealed at once too
+        assertEquals(1f, stage.revealEased[5])
     }
 
     @Test
-    fun reducedMotionNeverFadesAndSnapsTheCamera() {
+    fun reducedMotionSnapsTheCameraAndTheGlows() {
         val stage = boundStage(songPlan())
         stage.setMotion(false)
         var nanos = 1_000_000_000L
         stage.step(nanos, 2_000L, playing = true, speed = 1f)
         nanos += 16_666_667L
         stage.step(nanos, 18_000L, playing = true, speed = 1f)
-        assertEquals(1f, stage.cutAlpha)
         val target = stage.cameraX
         nanos += 16_666_667L
         stage.step(nanos, 18_017L, playing = true, speed = 1f)
         assertTrue(abs(stage.cameraX - target) < 10.0)
+        for (v in stage.dotGlow) assertTrue(v == 0f || v == 1f)
+        for (v in stage.wordGlow) assertTrue(v == 0f || v == 1f)
+    }
+
+    @Test
+    fun aShorterRebuiltPlanNeverLeavesTheStageIndexingPastIt() {
+        // Review part 1, H1: an offset change can rebuild the plan with fewer phrases; the bind must re-cull at once.
+        val long = songPlan()
+        val stage = boundStage(long)
+        var nanos = 1_000_000_000L
+        repeat(10) {
+            nanos += 16_666_667L
+            stage.step(nanos, 18_000L, playing = false, speed = 1f)
+        }
+        val short = planOf(lyric(0, 1000, 3000), lyric(1, 3200, 5000))
+        assertTrue(stage.bind(short, worldOf(short), 390.0, 560.0, timelineAnchorYDp(560f, 0f, 0f).toDouble(), 18_000L))
+        assertTrue(stage.visibleLast <= 1 && stage.visibleFirst <= stage.visibleLast)
+        assertEquals(2, stage.revealEased.size)
+        assertTrue(stage.sample.activePhraseIndex <= 1)
+        // binding the same thing again changes nothing, so it does not wake the frame loop
+        assertFalse(stage.bind(short, stage.world!!, 390.0, 560.0, timelineAnchorYDp(560f, 0f, 0f).toDouble(), 18_000L))
+    }
+
+    @Test
+    fun aLineOnlyPhraseNeverGlowsAWordAndItsDotsFillEvenly() {
+        val plan = songPlan()
+        val stage = boundStage(plan)
+        var nanos = 1_000_000_000L
+        var t = 11_000.0
+        val offset = stage.wordOffset[3]
+        var lastSung = 0f
+        while (t < 13_900.0) {
+            nanos += 16_666_667L
+            t += 16.666667
+            stage.step(nanos, t.toLong(), playing = true, speed = 1f)
+            for (k in 0 until 4) {
+                assertEquals(0f, stage.wordGlow[offset + k], "no word of a line-only phrase glows ($t ms)")
+                assertEquals(0f, stage.dotGlow[offset + k], "no dot of a line-only phrase takes the glow ($t ms)")
+            }
+            val sung = (0 until 4).sumOf { stage.dotSung[offset + it].toDouble() }.toFloat()
+            assertTrue(sung >= lastSung - 1e-4f, "the dots fill in order")
+            lastSung = sung
+        }
+        assertTrue(stage.activeIsEstimated)
+        assertTrue(lastSung > 2.5f, "the ring has passed most dots by the end of the line")
+    }
+
+    @Test
+    fun aTimedPhraseGlowsItsCurrentWord() {
+        val stage = boundStage(songPlan())
+        var nanos = 1_000_000_000L
+        var t = 1_000.0
+        while (t < 1_400.0) {
+            nanos += 16_666_667L
+            t += 16.666667
+            stage.step(nanos, t.toLong(), playing = true, speed = 1f)
+        }
+        assertTrue(stage.wordGlow[0] > 0.9f, "the first word glows (${stage.wordGlow[0]})")
+        assertTrue(stage.dotGlow[0] > 0.9f)
+        assertEquals(0f, stage.wordGlow[1])
     }
 
     @Test
@@ -504,7 +572,7 @@ class TimelineViewMathTest {
         val node = world.nodes[0]
         val slot = node.slots[1]
         val x = stage.screenXDp(slot.centerX)
-        val y = stage.screenYDp(node.y - PhoneMetrics.railOffsetDp - 8.0)
+        val y = stage.screenYDp(node.y + PhoneMetrics.railOffsetDp + 8.0)
         assertEquals(timelineHit(0, 1), stage.hitTest(x, y, 30.0))
     }
 }

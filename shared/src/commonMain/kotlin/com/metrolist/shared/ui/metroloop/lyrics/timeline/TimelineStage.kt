@@ -3,8 +3,8 @@
  * Licensed under GPL-3.0 | See git history for contributors
  *
  * MetroLoop (Metrolist fork), GPL-3.0. Lyric styles after Obsidian Music v3.5.1
- * by Varun (github.com/Varun7009): the per-frame state of the Timeline view. Re-implemented from recorded parameters;
- * no Obsidian source copied.
+ * by Varun (github.com/Varun7009): the per-frame state of the Timeline view (camera, the sung trail's head, the phrase
+ * reveals and the dot and word glows). Re-implemented from the original's numbers; no Obsidian source copied.
  */
 
 package com.metrolist.shared.ui.metroloop.lyrics.timeline
@@ -13,6 +13,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import com.metrolist.shared.ui.metroloop.lyrics.core.LineTiming
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
@@ -21,8 +22,16 @@ import kotlin.math.min
 /**
  * Everything one drawn frame of the Timeline needs, worked out once per frame by [step] (in the frame loop, never in
  * composition) and read by the draw code. The fields are plain values; [tick] is the only state, written once per frame, so
- * the canvas redraws every frame and nothing recomposes. One stage per song: the camera follower inside it must not live
- * across songs (TimelineCameraFollower's contract), and a new song makes a new stage.
+ * the canvas redraws every frame and nothing recomposes. One stage per song: a new song makes a new stage, whose first frame
+ * places the camera at once.
+ *
+ * As the original, the stage animates per frame:
+ * - the camera, easing toward its target ([TimelineCameraFollower]);
+ * - the head of the pale sung trail ([railX]), which follows the ribbon point exactly in a phrase and at 22 per second on a
+ *   connector;
+ * - each phrase's reveal ([revealEased]): the phrases up to the active one and the next one are drawn, later ones are hidden;
+ * - per word: the glow of its dot ([dotGlow]), how far its dot is filled as sung ([dotSung]) and the glow of the word
+ *   itself ([wordGlow]).
  */
 @Stable
 internal class TimelineStage {
@@ -37,7 +46,6 @@ internal class TimelineStage {
     var world: TimelineWorld? = null
         private set
     private var interpolator = TimelineInterpolator(emptyList())
-    private var planVersion = 0
 
     // Viewport, in dp.
     var stageWidthDp = 1.0
@@ -48,8 +56,11 @@ internal class TimelineStage {
         private set
 
     private val clock = TimelineFrameClock()
-    private var follower = TimelineCameraFollower()
-    private var motion = true
+    private val follower = TimelineCameraFollower()
+    var motion = true
+        private set
+    var playing = false
+        private set
 
     // Results of the last step.
     var frameMs = 0.0
@@ -58,27 +69,56 @@ internal class TimelineStage {
         private set
     var sample: TimelinePlaybackSample = TimelinePlaybackSample.LeadIn
         private set
+
+    /** The ribbon point for the position (the original's node point): x and y in world dp. */
     var ringX = 0.0
         private set
     var ringY = 0.0
         private set
+
+    /** How far along the active connector's S-curve the ribbon point is (0 before it, 1 after it). */
     var curveT = 0.0
+        private set
+
+    /** The head of the pale sung trail (world x). */
+    var railX = 0.0
         private set
     var cameraX = 0.0
         private set
     var cameraY = 0.0
         private set
 
-    /** The focus: the active phrase plus the eased share of the connector the ring has crossed. */
+    /** True while the ribbon point is on a connector to the next phrase; [connectorEased] is that connector, eased. */
+    var onConnector = false
+        private set
     var connectorEased = 0f
+        private set
+
+    /** The phrase the words are scaled around: the active one, or while browsing the one nearest the camera. */
+    var focusIndex = 0
+        private set
+
+    /** True when the active phrase has no word timing of its own (a line-only lyric): no word claims the glow. */
+    var activeIsEstimated = false
         private set
     var visibleFirst = 0
         private set
     var visibleLast = -1
         private set
-    private var cutAtMs = Double.NEGATIVE_INFINITY
-    var cutAlpha = 1f
+
+    // Per phrase and per word, sized when a world is bound (never per frame).
+    var revealEased = FloatArray(0)
         private set
+    private var revealLinear = FloatArray(0)
+    var wordOffset = IntArray(0)
+        private set
+    var dotGlow = FloatArray(0)
+        private set
+    var dotSung = FloatArray(0)
+        private set
+    var wordGlow = FloatArray(0)
+        private set
+    private var estimated = BooleanArray(0)
 
     // Browse.
     var browsing = false
@@ -87,7 +127,11 @@ internal class TimelineStage {
         private set
     private var browseHint = 0
 
-    /** Takes a new plan and layout (a new song, an offset change, a new size). The follower glides over the change. */
+    /**
+     * Takes a new plan and layout (a new song, an offset change, a new size) and works out the frame for it at once, so the
+     * very next draw shows the new layout with the right ring, camera and visible range (even while paused, when no frame
+     * step may come). Returns true when anything changed, so a sleeping frame loop can be woken.
+     */
     fun bind(
         plan: TimelinePlan,
         world: TimelineWorld,
@@ -95,12 +139,13 @@ internal class TimelineStage {
         stageHeightDp: Double,
         anchorYDp: Double,
         sourcePositionMs: Long,
-    ) {
+    ): Boolean {
         if (world === this.world && plan === this.plan && stageWidthDp == this.stageWidthDp && stageHeightDp == this.stageHeightDp &&
             anchorYDp == this.anchorYDp
         ) {
-            return
+            return false
         }
+        val newWorld = world !== this.world
         val first = this.world == null
         this.plan = plan
         this.world = world
@@ -108,23 +153,48 @@ internal class TimelineStage {
         this.stageWidthDp = max(stageWidthDp, 1.0)
         this.stageHeightDp = max(stageHeightDp, 1.0)
         this.anchorYDp = anchorYDp
-        planVersion++
-        if (first) {
-            // Place the first picture at once, so the first frame is already right.
-            step(frameNanos = 0L, sourcePositionMs = sourcePositionMs, playing = false, speed = 1f)
+        if (newWorld) allocate(plan, world)
+        if (world.size == 0) {
+            visibleFirst = 0
+            visibleLast = -1
+            return true
         }
+        val position = if (frameMs == 0.0 && positionMs == 0.0) sourcePositionMs.toDouble() else positionMs
+        // A rebuild of the same song (an offset change, a new size) keeps the next phrase shown; a new song reveals it.
+        compute(frameMs, position, settle = newWorld, showNext = !first)
+        tick.longValue = tick.longValue + 1
+        return true
     }
 
-    /** Reduced motion: the camera snaps instead of gliding after a jump, and no cut fade is drawn. */
+    private fun allocate(
+        plan: TimelinePlan,
+        world: TimelineWorld,
+    ) {
+        val n = world.size
+        revealEased = FloatArray(n)
+        revealLinear = FloatArray(n)
+        wordOffset = IntArray(n)
+        estimated = BooleanArray(n)
+        var total = 0
+        for (i in 0 until n) {
+            wordOffset[i] = total
+            total += world.nodes[i].slots.size
+            val phrase = plan.phrases.getOrNull(i)
+            estimated[i] = phrase != null && !phrase.isInstrumental && (phrase.timing == LineTiming.ESTIMATED || !phrase.hasGenuineWordSync)
+        }
+        dotGlow = FloatArray(total)
+        dotSung = FloatArray(total)
+        wordGlow = FloatArray(total)
+    }
+
+    /** Reduced motion: the camera, the reveals and the glows go straight to where they are heading. */
     fun setMotion(enabled: Boolean) {
-        if (enabled == motion) return
         motion = enabled
-        follower = TimelineCameraFollower(settleMs = if (enabled) TimelineCameraFollower.DEFAULT_SETTLE_MS else 0)
     }
 
     /**
-     * One frame. Returns true when anything moved (the ring, the camera, a glide or fade), so a paused view can stop asking
-     * for frames once everything has settled.
+     * One frame. Returns true when anything moved (the ring, the camera, a reveal or a glow), so a paused view can stop
+     * asking for frames once everything has settled.
      */
     fun step(
         frameNanos: Long,
@@ -134,22 +204,48 @@ internal class TimelineStage {
     ): Boolean {
         val world = world ?: return false
         if (world.size == 0) return false
+        this.playing = playing
         frameMs = frameNanos / 1_000_000.0
         val oldPosition = positionMs
         val oldCameraX = cameraX
         val oldCameraY = cameraY
-        positionMs = clock.advance(frameNanos, sourcePositionMs, playing, speed)
-        val s = interpolator.sample(positionMs)
+        val position = clock.advance(frameNanos, sourcePositionMs, playing, speed)
+        val settling = compute(frameMs, position, settle = false, showNext = false)
+        tick.longValue = frameNanos
+        return positionMs != oldPosition || abs(cameraX - oldCameraX) > 0.01 || abs(cameraY - oldCameraY) > 0.01 ||
+            follower.isReturning || settling
+    }
+
+    /**
+     * Works out the frame at [nowMs] for [position]. With [settle] every animated value is put where it is heading, as after a
+     * camera cut (the original then shows the phrases up to the active one and reveals the next one; [showNext] shows it too).
+     */
+    private fun compute(
+        nowMs: Double,
+        position: Double,
+        settle: Boolean,
+        showNext: Boolean,
+    ): Boolean {
+        val world = world ?: return false
+        positionMs = position
+        val s = interpolator.sample(position)
         sample = s
-        val index = s.activePhraseIndex.coerceIn(0, world.size - 1)
+        val last = world.size - 1
+        val index = s.activePhraseIndex.coerceIn(0, last)
         val node = world.nodes[index]
         val pose = TimelineCamera.ringPose(world, s)
         curveT = pose.curveT
-        val estimated = plan.phrases.getOrNull(index)?.timing == LineTiming.ESTIMATED
-        val ring = if (estimated && s.connectorFraction <= 0f) WorldPoint(timelineEstimatedRingX(node, s), node.y) else pose.point
+        onConnector = s.connectorFraction > 0f && !s.isLeadInBeforeStart && index < last
+        connectorEased = if (onConnector) timelineEasedConnector(s.connectorFraction) else 0f
+        activeIsEstimated = estimated.getOrElse(index) { false }
+        val ring =
+            if (activeIsEstimated && !onConnector && !s.isLeadInBeforeStart) {
+                WorldPoint(timelineEstimatedRingX(node, s), node.y)
+            } else {
+                pose.point
+            }
         ringX = ring.x
         ringY = ring.y
-        connectorEased = if (s.connectorFraction > 0f && index < world.size - 1) timelineEasedConnector(s.connectorFraction) else 0f
         val target =
             if (browsing) {
                 browseHint = timelineNearestPhrase(world, browseX, browseHint)
@@ -157,15 +253,143 @@ internal class TimelineStage {
             } else {
                 TimelineCamera.cameraTarget(world, s, ring, stageWidthDp)
             }
-        val camera = follower.step(frameMs.toLong(), positionMs, target, planVersion, stageWidthDp)
+        val camera = follower.step(nowMs, target, browsing, stageWidthDp, world.metrics.stepDropDp.toDouble(), motion)
         cameraX = camera.x
         cameraY = camera.y
-        if (follower.lastStep == TimelineCameraStep.CUT && motion) cutAtMs = frameMs
-        cutAlpha = if (motion) timelineCutFadeAlpha(frameMs - cutAtMs) else 1f
+        val dt = follower.lastDtSeconds
+        val snapped = settle || !motion || follower.lastStep == TimelineCameraStep.CUT
+        railX =
+            if (snapped || !onConnector) {
+                ring.x
+            } else {
+                railX + (ring.x - railX) * TimelineCameraFollower.followShare(TimelineCameraFollower.RAIL_RATE, dt)
+            }
+        focusIndex = if (browsing) timelineNearestPhrase(world, cameraX, browseHint) else index
+        val settling = animate(world, s, index, dt, snapped, showNext || !motion)
         cull(world)
         if (activePhraseState.intValue != index) activePhraseState.intValue = index
-        tick.longValue = frameNanos
-        return positionMs != oldPosition || cameraX != oldCameraX || cameraY != oldCameraY || follower.isGliding || cutAlpha < 1f
+        return settling
+    }
+
+    /** One frame of the reveals and glows (or, with [snap], straight to their targets). True while anything still moves. */
+    private fun animate(
+        world: TimelineWorld,
+        s: TimelinePlaybackSample,
+        index: Int,
+        dt: Double,
+        snap: Boolean,
+        showNext: Boolean,
+    ): Boolean {
+        var moving = false
+        val radius = world.metrics.drawnRingRadiusDp.toDouble()
+        val leadIn = s.isLeadInBeforeStart
+        for (i in 0 until world.size) {
+            val before = revealEased[i]
+            if (snap) {
+                val shown = browsing || i <= index || (showNext && i == index + 1)
+                revealLinear[i] = if (shown) 1f else 0f
+            } else {
+                revealLinear[i] = timelineRevealStep(revealLinear[i], i, index, browsing, dt)
+            }
+            revealEased[i] = timelineRevealEased(revealLinear[i])
+            if (abs(revealEased[i] - before) > 5e-4f) moving = true
+
+            val node = world.nodes[i]
+            val count = node.slots.size
+            if (count == 0) continue
+            val offset = wordOffset[i]
+            val est = estimated[i]
+            val lastWord = count - 1
+            val activeWord = s.activeWordIndex.coerceIn(0, lastWord)
+            // The glow hands to the next word near the end of a word, or as the ribbon point comes close to its dot.
+            var handoff = false
+            if (i == index && !est && activeWord < lastWord) {
+                val share = if (node.isInstrumental) TimelineViewSpec.HANDOFF_SHARE_INSTRUMENTAL else TimelineViewSpec.HANDOFF_SHARE
+                val nextRadius =
+                    radius * (if (!node.isInstrumental && activeWord + 1 == lastWord) TimelineViewSpec.LAST_DOT_HANDOFF_SCALE else 1f)
+                handoff =
+                    s.wordGlideFraction >= share ||
+                    abs(ringX - node.slots[activeWord + 1].centerX) <= TimelineViewSpec.HANDOFF_RADII * nextRadius
+            }
+            for (k in 0 until count) {
+                val w = offset + k
+                val centre = node.slots[k].centerX
+                val passed =
+                    if (node.direction >
+                        0
+                    ) {
+                        ringX >= centre - TimelineViewSpec.SUNG_RADII * radius
+                    } else {
+                        ringX <= centre + TimelineViewSpec.SUNG_RADII * radius
+                    }
+                val sung =
+                    when {
+                        i < index -> true
+                        i > index || leadIn -> false
+                        onConnector -> true
+                        est -> passed
+                        k <= activeWord -> true
+                        else -> passed
+                    }
+                val glow =
+                    when {
+                        est -> {
+                            false
+                        }
+
+                        i != index || leadIn || s.connectorFraction > TimelineViewSpec.OWN_DOT_UNTIL -> {
+                            i == index + 1 && k == 0 && !leadIn && s.connectorFraction >= TimelineViewSpec.NEXT_DOT_FROM
+                        }
+
+                        handoff -> {
+                            k == activeWord + 1
+                        }
+
+                        else -> {
+                            k == activeWord
+                        }
+                    }
+                val wordLit = !est && !node.isInstrumental && i == index && !leadIn && !onConnector && k == activeWord
+                // Paused before the song starts, the first dot breathes (the original's lead-in cue).
+                val breathe = !glow && !playing && leadIn && i == 0 && k == 0
+                val breath =
+                    if (breathe) {
+                        TimelineViewSpec.LEAD_IN_GLOW_BASE + TimelineViewSpec.LEAD_IN_GLOW_SPAN * timelinePulse(frameMs / 1000.0, 0)
+                    } else {
+                        0f
+                    }
+                val g0 = dotGlow[w]
+                val p0 = dotSung[w]
+                val q0 = wordGlow[w]
+                if (snap) {
+                    dotGlow[w] = if (glow) 1f else breath
+                    dotSung[w] = if (sung && !glow) 1f else 0f
+                    wordGlow[w] = if (wordLit) 1f else 0f
+                } else {
+                    dotGlow[w] =
+                        when {
+                            glow -> timelineApproach(g0, 1f, TimelineViewSpec.DOT_GLOW_RISE, dt)
+                            breathe -> timelineApproach(g0, breath, TimelineViewSpec.DOT_GLOW_RISE, dt)
+                            sung -> timelineApproach(g0, 0f, TimelineViewSpec.DOT_GLOW_FALL, dt)
+                            else -> 0f
+                        }
+                    dotSung[w] =
+                        when {
+                            !sung -> 0f
+                            glow -> timelineApproach(p0, 0f, TimelineViewSpec.SUNG_FALL, dt)
+                            else -> timelineApproach(p0, 1f, TimelineViewSpec.SUNG_RISE, dt)
+                        }
+                    wordGlow[w] =
+                        when {
+                            wordLit -> timelineApproach(q0, 1f, TimelineViewSpec.WORD_GLOW_RISE, dt)
+                            sung -> timelineApproach(q0, 0f, TimelineViewSpec.WORD_GLOW_FALL, dt)
+                            else -> 0f
+                        }
+                }
+                if (abs(dotGlow[w] - g0) > 5e-4f || abs(dotSung[w] - p0) > 5e-4f || abs(wordGlow[w] - q0) > 5e-4f) moving = true
+            }
+        }
+        return moving
     }
 
     // ---- Browse --------------------------------------------------------------------------------------------------------
@@ -176,7 +400,6 @@ internal class TimelineStage {
         if (!browsing) {
             browseHint = sample.activePhraseIndex.coerceIn(0, max(world.size - 1, 0))
             browseX = cameraX
-            follower.glideFromHere()
         }
         browsing = true
     }
@@ -212,11 +435,21 @@ internal class TimelineStage {
         browseX = timelineBrowseX(world, browseX, forwardDp, node.direction, stageWidthDp)
     }
 
-    /** Back to following the ring, gliding from the browsed picture (a far one is a cut). */
-    fun endBrowse() {
-        if (!browsing) return
+    /** Back to following the ring: the camera returns on the original's timed curve (680 ms; 460 ms after a tap). */
+    fun endBrowse(afterTap: Boolean = false) {
+        val wasBrowsing = browsing
         browsing = false
-        follower.glideFromHere()
+        if (wasBrowsing || afterTap) {
+            follower.beginReturn(
+                if (!motion) {
+                    0.0
+                } else if (afterTap) {
+                    TimelineCameraFollower.RETURN_AFTER_TAP_MS
+                } else {
+                    TimelineCameraFollower.RETURN_AFTER_BROWSE_MS
+                },
+            )
+        }
     }
 
     /** True when the ring is on the stage, so browsing may end soon (the Fluid rule). */
@@ -245,7 +478,7 @@ internal class TimelineStage {
             last = visibleLast,
             textHeightDp = textHeightDp,
             railOffsetDp = world.metrics.railOffsetDp.toDouble(),
-            belowDp = world.metrics.drawnRingRadiusDp + world.metrics.lineStrokeDp.toDouble(),
+            aboveDp = world.metrics.drawnRingRadiusDp * TimelineViewSpec.LAST_DOT_SCALE + world.metrics.lineStrokeDp.toDouble(),
         )
     }
 
@@ -288,6 +521,9 @@ internal class TimelineStage {
 
     fun screenYDp(worldY: Double): Double = worldY - cameraY + anchorYDp
 
-    /** How far phrase [index] is from the focus. */
-    fun focusDistance(index: Int): Float = timelineFocusDistance(index, sample.activePhraseIndex, connectorEased)
+    /** The scale of phrase [index]'s words; see [timelinePhraseScale]. */
+    fun phraseScale(index: Int): Float = timelinePhraseScale(index, focusIndex, sample.activePhraseIndex, connectorEased, browsing)
+
+    /** The alpha of phrase [index]'s words apart from their reveal; see [timelinePhraseAlpha]. */
+    fun phraseAlpha(index: Int): Float = timelinePhraseAlpha(index, sample.activePhraseIndex, connectorEased, onConnector, browsing)
 }

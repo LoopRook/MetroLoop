@@ -5,17 +5,20 @@
  * it. The style draws its own backdrop behind the player (see timeline/TimelineBackdrop.kt). Style design after Obsidian Music
  * v3.5.1 by Varun (github.com/Varun7009); re-implemented from recorded parameters, no source copied.
  *
- * Not drawn here, by design for v1: translation and romanization lines (plan Q6), the provider footer, the offset editor and
- * text selection. Metrolist's own view still has them (switch the style back, or use landscape).
+ * Not drawn here, by design for v1: translation lines and a second romanization line (plan Q6; "Romanize as main" is
+ * honoured), the provider footer (the original has none on this view) and text selection. The lyric offset editor stays in
+ * the player's Lyrics menu.
  */
 
 @file:Suppress("FunctionName")
 
 package com.metrolist.shared.ui.metroloop.lyrics
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationState
 import androidx.compose.animation.core.animateDecay
 import androidx.compose.animation.core.exponentialDecay
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
@@ -28,6 +31,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -53,30 +57,37 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.sp
 import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.lyrics_not_found
 import com.metrolist.shared.generated.resources.metroloop_lyrics_instrumental_break
+import com.metrolist.shared.model.LyricsEntry
 import com.metrolist.shared.playback.PlaybackSeekSource
 import com.metrolist.shared.settings.MetroLoopLyricsStyle
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.ui.components.lyrics.rememberSmoothLyricsPositionState
-import com.metrolist.shared.ui.components.lyrics.resolveLyricsTextColor
+import com.metrolist.shared.ui.components.lyrics.words.isSameLyricsText
+import com.metrolist.shared.ui.metroloop.lyrics.core.LyricsFace
 import com.metrolist.shared.ui.metroloop.lyrics.core.LyricsTypeRules
 import com.metrolist.shared.ui.metroloop.lyrics.core.rememberInterFontFamily
 import com.metrolist.shared.ui.metroloop.lyrics.timeline.LyricsBackdropSignal
 import com.metrolist.shared.ui.metroloop.lyrics.timeline.TIMELINE_NO_HIT
+import com.metrolist.shared.ui.metroloop.lyrics.timeline.TimelineBackdrop
 import com.metrolist.shared.ui.metroloop.lyrics.timeline.TimelineDrawCache
 import com.metrolist.shared.ui.metroloop.lyrics.timeline.TimelinePlan
 import com.metrolist.shared.ui.metroloop.lyrics.timeline.TimelineStage
 import com.metrolist.shared.ui.metroloop.lyrics.timeline.TimelineTextCache
 import com.metrolist.shared.ui.metroloop.lyrics.timeline.TimelineViewSpec
+import com.metrolist.shared.ui.metroloop.lyrics.timeline.TimelineWorld
 import com.metrolist.shared.ui.metroloop.lyrics.timeline.TimelineWorldLayout
 import com.metrolist.shared.ui.metroloop.lyrics.timeline.buildTimelinePlan
 import com.metrolist.shared.ui.metroloop.lyrics.timeline.drawTimelineRibbon
 import com.metrolist.shared.ui.metroloop.lyrics.timeline.drawTimelineWords
 import com.metrolist.shared.ui.metroloop.lyrics.timeline.rememberTimelinePalette
 import com.metrolist.shared.ui.metroloop.lyrics.timeline.resolveTimelineMetrics
+import com.metrolist.shared.ui.metroloop.lyrics.timeline.timelineAnchorYDp
+import com.metrolist.shared.ui.metroloop.lyrics.timeline.timelineEdgeFadeStops
 import com.metrolist.shared.ui.metroloop.lyrics.timeline.timelineHitPhrase
 import com.metrolist.shared.ui.metroloop.lyrics.timeline.timelineHitWord
 import com.metrolist.shared.ui.metroloop.lyrics.timeline.timelineSeekTargetMs
@@ -87,7 +98,6 @@ import com.metrolist.shared.ui.player.LocalPlayerPositionActive
 import com.metrolist.shared.ui.player.LyricsViewWithPosition
 import com.metrolist.shared.ui.player.collectWhilePlayerActive
 import com.metrolist.shared.ui.theme.rememberReducedMotion
-import com.metrolist.shared.ui.utils.supportsNativeBlur
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -123,10 +133,12 @@ internal fun TimelineLyricsView(params: LyricsHostParams) {
         stableOffsets = offsets
     }
     val durationMs = uiState.duration.takeIf { it > 0L }
+    val romanizeAsMain = Settings.shared.isLyricsRomanizationActive && Settings.shared.lyricsRomanizeAsMain
+    val entries = remember(params.lyrics, romanizeAsMain) { timelineMainEntries(params.lyrics, romanizeAsMain) }
     val plan =
-        remember(params.lyrics, params.agents, stableOffsets, durationMs, noLyricsText) {
+        remember(entries, params.agents, stableOffsets, durationMs, noLyricsText) {
             buildTimelinePlan(
-                entries = params.lyrics,
+                entries = entries,
                 agents = params.agents,
                 songOffsetMs = stableOffsets.first,
                 globalOffsetMs = stableOffsets.second,
@@ -159,7 +171,7 @@ internal fun TimelineLyricsView(params: LyricsHostParams) {
     val ownsBackdrop = uiState.isLyricsVisible && lyricsOwnsBackdropNow(hostIsPhonePortrait, params.lyrics, params.isLoading)
     DisposableEffect(ownsBackdrop) {
         if (ownsBackdrop) LyricsBackdropSignal.request(MetroLoopLyricsStyle.TIMELINE)
-        onDispose { if (ownsBackdrop) LyricsBackdropSignal.release() }
+        onDispose { if (ownsBackdrop) LyricsBackdropSignal.release(MetroLoopLyricsStyle.TIMELINE) }
     }
 
     val songKey = uiState.currentSong?.id
@@ -181,7 +193,6 @@ internal fun TimelineLyricsView(params: LyricsHostParams) {
     val motionScale = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
     val motion = motionEnabled(motionScale, rememberReducedMotion())
     val palette = rememberTimelinePalette(uiState.currentSong?.displayThumbnail)
-    val textColor = resolveLyricsTextColor(params.textColor)
     val seekEnabled = Settings.shared.lyricsClickToSeek
     // Long press shares the line through the same platform action Metrolist's own view uses (null where there is none).
     val shareLyrics = LocalPlayerPlatform.current.lyricsShareAction(viewModel)
@@ -197,6 +208,8 @@ internal fun TimelineLyricsView(params: LyricsHostParams) {
     val instrumentalLabel = stringResource(Res.string.metroloop_lyrics_instrumental_break)
 
     BoxWithConstraints(modifier = params.modifier.fillMaxSize()) {
+        // Where no player backdrop slot can show the style's backdrop (Live Background off), the stage draws it itself.
+        TimelineInlineBackdrop(uiState.currentSong?.displayThumbnail, motion)
         val widthDp = maxWidth.value
         val heightDp = maxHeight.value
         val metrics =
@@ -212,36 +225,67 @@ internal fun TimelineLyricsView(params: LyricsHostParams) {
                     railOffsetDp = base.railOffsetDp * grow,
                 )
             }
+        // One text cache per song and typography, so a long session does not keep every song's words.
         val textCache =
-            remember(measurer, inter, metrics.primaryTextSp, metrics.primaryLineHeightSp, localDensity) {
+            remember(measurer, inter, metrics.primaryTextSp, metrics.primaryLineHeightSp, localDensity, songKey) {
                 TimelineTextCache(
                     measurer,
                     wordStyle(inter, metrics.primaryTextSp, metrics.primaryLineHeightSp),
                     wordStyle(FontFamily.SansSerif, metrics.primaryTextSp, metrics.primaryLineHeightSp),
                 )
             }
-        val faces = remember(plan) { Array(plan.size) { LyricsTypeRules.faceFor(plan.phrases[it].text) } }
-        val world =
-            remember(plan, metrics, textCache, faces, widthDp) {
-                // Measured once per word text (the cache keeps the layouts the canvas then draws).
-                val widths =
-                    plan.phrases.mapIndexed { i, phrase ->
-                        if (phrase.isInstrumental) emptyList() else phrase.words.map { textCache.widthDp(faces[i], it.text, px) }
+        // The ribbon needs every word's width. New words are measured a few dozen per frame, so opening a long song never
+        // stalls a frame; the plan, its faces and its layout are published together once all are measured (a rebuild of
+        // words already measured lands on the next frame).
+        val built by produceState<TimelineBuilt?>(null, plan, metrics, textCache, widthDp) {
+            val faces = Array(plan.size) { LyricsTypeRules.faceFor(plan.phrases[it].text) }
+            var fresh = 0
+            val widths = ArrayList<List<Float>>(plan.size)
+            for (i in plan.phrases.indices) {
+                val phrase = plan.phrases[i]
+                if (phrase.isInstrumental) {
+                    widths.add(emptyList())
+                    continue
+                }
+                val row = ArrayList<Float>(phrase.words.size)
+                for (word in phrase.words) {
+                    if (!textCache.has(faces[i], word.text)) fresh++
+                    row.add(textCache.widthDp(faces[i], word.text, px))
+                    if (fresh >= TimelineViewSpec.MEASURE_WORDS_PER_FRAME) {
+                        fresh = 0
+                        withFrameNanos { }
                     }
-                TimelineWorldLayout.build(plan, widths, metrics, stageWidthDp = widthDp.toDouble())
+                }
+                widths.add(row)
             }
-        val anchorYDp = heightDp * TimelineViewSpec.ANCHOR_Y_FRACTION
+            value = TimelineBuilt(plan, faces, TimelineWorldLayout.build(plan, widths, metrics, stageWidthDp = widthDp.toDouble()))
+        }
+        val ready = built ?: return@BoxWithConstraints
+        // The original's anchor (`h / 2 + 0.35 (top - bottom clearance)`); the player keeps its chrome outside this slot, so
+        // both clearances are 0 here and the anchor is the middle of the slot.
+        val anchorYDp = timelineAnchorYDp(heightDp, 0f, 0f)
         val textHeightDp = (metrics.primaryLineHeightSp * fontScale).toDouble()
 
         // One stage (and so one camera follower) per song; it takes every rebuilt plan of that song and glides over it.
         val stage = remember(songKey) { TimelineStage() }
+        var awake by remember(stage) { mutableStateOf(true) }
         SideEffect {
             stage.setMotion(motion)
-            stage.bind(plan, world, widthDp.toDouble(), heightDp.toDouble(), anchorYDp.toDouble(), viewModel.currentPositionMs())
+            // A rebuild (an offset change, a new size) while paused must wake the frame loop, or the old picture would stay.
+            if (stage.bind(
+                    ready.plan,
+                    ready.world,
+                    widthDp.toDouble(),
+                    heightDp.toDouble(),
+                    anchorYDp.toDouble(),
+                    viewModel.currentPositionMs(),
+                )
+            ) {
+                awake = true
+            }
         }
 
         // Frame loop: one step per display frame while playing; while paused, only until everything has settled.
-        var awake by remember(stage) { mutableStateOf(true) }
         val currentSpeed by rememberUpdatedState(playbackSpeed)
         LaunchedEffect(stage, isVisible, playing, awake) {
             if (!isVisible || (!playing && !awake)) return@LaunchedEffect
@@ -292,7 +336,8 @@ internal fun TimelineLyricsView(params: LyricsHostParams) {
             kind: String,
         ) {
             flingJob?.cancel()
-            stage.endBrowse()
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            stage.endBrowse(afterTap = true)
             browsing = false
             awake = true
             params.onSeek(
@@ -306,9 +351,9 @@ internal fun TimelineLyricsView(params: LyricsHostParams) {
             yPx: Float,
         ): Long = stage.hitTest(xPx / px.toDouble(), yPx / px.toDouble(), textHeightDp)
 
-        // The edge fade needs an offscreen layer; skip it where that is the costly part (phones without native blur).
-        val edgeFade = supportsNativeBlur()
         val drawCache = remember { TimelineDrawCache() }
+        val faces = ready.faces
+        val edgePaddingDp = metrics.edgePaddingDp
         Box(
             Modifier
                 .fillMaxSize()
@@ -376,10 +421,13 @@ internal fun TimelineLyricsView(params: LyricsHostParams) {
                             awake = true
                         },
                     )
-                }.graphicsLayer { if (edgeFade) compositingStrategy = CompositingStrategy.Offscreen }
+                }
+                // The edge fade masks the stage in an offscreen layer, as the original does on every device.
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                 .drawWithCache {
-                    val fadeX = (TimelineViewSpec.EDGE_FADE_DP * px / size.width.coerceAtLeast(1f)).coerceIn(0.01f, 0.2f)
-                    val fadeY = (TimelineViewSpec.EDGE_FADE_DP * px / size.height.coerceAtLeast(1f)).coerceIn(0.01f, 0.2f)
+                    // The original's stops; this slot has no status or navigation inset and no clearances of its own.
+                    val stops = timelineEdgeFadeStops(size.width, size.height, px, edgePaddingDp, 0f, 0f, 0f, 0f)
+                    val fadeX = stops[0]
                     val horizontal =
                         Brush.horizontalGradient(
                             0f to Color.Transparent,
@@ -390,25 +438,33 @@ internal fun TimelineLyricsView(params: LyricsHostParams) {
                     val vertical =
                         Brush.verticalGradient(
                             0f to Color.Transparent,
-                            fadeY to Color.Black,
-                            1f - fadeY to Color.Black,
+                            stops[1] to Color.Transparent,
+                            stops[2] to Color.Black,
+                            stops[3] to Color.Black,
+                            stops[4] to Color.Transparent,
                             1f to Color.Transparent,
                         )
                     onDrawBehind {
                         stage.tick.longValue // Redraw once per frame step; nothing recomposes.
-                        drawTimelineRibbon(stage, drawCache, palette, dotColor = textColor, motion = motion)
-                        drawTimelineWords(stage, textCache, faces, textColor, snap = !motion)
-                        if (edgeFade) {
-                            drawRect(horizontal, blendMode = BlendMode.DstIn)
-                            drawRect(vertical, blendMode = BlendMode.DstIn)
-                        }
+                        drawTimelineRibbon(stage, drawCache, palette)
+                        drawTimelineWords(stage, textCache, faces, palette)
+                        drawRect(horizontal, blendMode = BlendMode.DstIn)
+                        drawRect(vertical, blendMode = BlendMode.DstIn)
                     }
                 },
         )
-        TimelineSemantics(stage, plan, instrumentalLabel)
+        TimelineSemantics(stage, ready.plan, instrumentalLabel)
     }
 }
 
+/** A plan with the faces and the ribbon layout made from it, published together so the three always match. */
+private class TimelineBuilt(
+    val plan: TimelinePlan,
+    val faces: Array<LyricsFace>,
+    val world: TimelineWorld,
+)
+
+/** The word style: as the original, the line box centred on the text with nothing trimmed (no font padding is the default). */
 private fun wordStyle(
     family: FontFamily,
     sizeSp: Float,
@@ -419,8 +475,50 @@ private fun wordStyle(
     fontSize = sizeSp.sp,
     lineHeight = lineHeightSp.sp,
     letterSpacing = WORD_LETTER_SPACING_SP.sp,
+    lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
     color = Color.White,
 )
+
+/**
+ * The lines the ribbon shows. With "Romanize as main" on, a line that has a romanization different from its text is shown
+ * romanized (with its romanized word timing when there is one, else as a line-only lyric); otherwise the lines as they are.
+ */
+internal fun timelineMainEntries(
+    entries: List<LyricsEntry>,
+    romanizeAsMain: Boolean,
+): List<LyricsEntry> {
+    if (!romanizeAsMain) return entries
+    return entries.map { entry ->
+        val romanWords = entry.romanizedWords?.filter { !it.isBackground && !it.isLineTimed }.orEmpty()
+        val roman =
+            (if (romanWords.isNotEmpty()) romanWords.joinedSyllables() else entry.romanizedText?.replace('\u00A0', ' ')?.trim())
+                ?.takeIf { it.isNotBlank() && !isSameLyricsText(it, entry.text) }
+        if (roman == null) entry else entry.copy(text = roman, words = romanWords.takeIf { it.isNotEmpty() })
+    }
+}
+
+/**
+ * The style's backdrop drawn inside the stage, for when no player backdrop slot is on screen to show it (Live Background
+ * off). It fades in, so the frame before a slot registers never flashes it.
+ */
+@Composable
+private fun TimelineInlineBackdrop(
+    artworkUrl: String?,
+    motion: Boolean,
+) {
+    val needed = !LyricsBackdropSignal.hostPresent
+    val shown = remember { Animatable(0f) }
+    LaunchedEffect(needed, motion) {
+        val target = if (needed) 1f else 0f
+        if (motion) shown.animateTo(target, tween(INLINE_BACKDROP_FADE_MS)) else shown.snapTo(target)
+    }
+    if (shown.value > 0f) {
+        TimelineBackdrop(artworkUrl, Modifier.fillMaxSize().graphicsLayer { alpha = shown.value })
+    }
+}
+
+/** The inline backdrop's fade (chosen, as the player slot's swap). */
+private const val INLINE_BACKDROP_FADE_MS = 400
 
 /** What a screen reader hears: the phrase being sung. Recomposes once per phrase, never per frame. */
 @Composable

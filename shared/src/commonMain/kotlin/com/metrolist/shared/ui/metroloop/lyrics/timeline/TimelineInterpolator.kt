@@ -21,14 +21,10 @@ import kotlin.math.min
  * with ten. Every output depends only on [phrases] and the position, so it is safe to call from any frame, in any
  * order (seeking back and forth gives the same answers as playing).
  *
- * Differences from the recorded behaviour (each deliberate, each tested):
- * - Two phrases that are less than [TIGHT_GAP_MS] apart are joined by a connector that runs inside the last word
- *   and holds at 1 until the next phrase starts, so the ring never snaps back at the boundary.
- * - The connector at the end of a phrase starts at 0.72 of the last *word*. A short last word keeps its dwell: the travel is
- *   compressed (at most 30% of the word) rather than the ring leaving early. The rail runs on into the connector
- *   instead of jumping to 1.
- * - The glide of the ring between two words runs until the next word starts (not until the word ends), so it
- *   moves through the pause between words.
+ * Matches the original's interpolator (TimelinePlaybackInterpolator.sample), including the end of a phrase: when the next
+ * phrase follows within [TIGHT_GAP_MS], the connector runs inside the last word from 72% of it. One deliberate difference:
+ * the rail runs on into the connector instead of jumping to 1 (nothing drawn reads the rail during a connector, so it only
+ * keeps the value continuous).
  */
 class TimelineInterpolator(
     private val phrases: List<TimelinePhrase>,
@@ -119,7 +115,7 @@ class TimelineInterpolator(
                 else -> start + FALLBACK_WORD_MS
             }
         val glide = clamp01((pos - start) / max(glideEnd - start, 1.0))
-        val connector = if (wordIndex == words.lastIndex && next != null) tailConnector(phrase, word, next, pos) else 0.0
+        val connector = if (wordIndex == words.lastIndex && next != null) tailConnector(phrase, word, next, pos, glide) else 0.0
         val baseRail = if (words.size == 1) glide else (wordIndex + glide) / words.size
         // The rail runs on into the connector instead of jumping to 1, so the lit track never snaps.
         val rail = (baseRail + (1.0 - baseRail) * clamp01(connector)).toFloat()
@@ -135,35 +131,28 @@ class TimelineInterpolator(
     }
 
     /**
-     * The connector at the end of a phrase that is followed at once by another phrase (the gap is under [TIGHT_GAP_MS]).
-     *
-     * - A lyric phrase: the ring dwells on the last word until 72% of the *word* has been sung, then travels until the
-     *   phrase ends. A line whose end lies long after its last word (a provider tail) does not make the ring wait for it:
-     *   the travel is at most [TAIL_TRAVEL_MAX_MS] long and ends at the phrase end.
-     * - A short last word keeps its dwell: the travel takes at most [MAX_BORROW_SHARE] of the time from the word's start to the
-     *   phrase end (and up to [MIN_CONNECTOR_WINDOW_MS] when that fits), so it is compressed instead of the ring leaving the
-     *   word early.
-     * - An instrumental phrase: the window is `min(900, max(0.3 dur, 180))` before the end.
+     * The connector at the end of a phrase that is followed at once by another phrase (the gap is under [TIGHT_GAP_MS]), as in
+     * the original:
+     * - a lyric phrase: 0 until 72% of the last word (its start to its end, or to start + 120 ms when it has no length), then
+     *   linear to 1 at the word's end, where it holds until the next phrase starts;
+     * - an instrumental phrase: the last `min(900, max(0.3 x the last dot's length, 180))` ms before the phrase end.
      */
     private fun tailConnector(
         phrase: TimelinePhrase,
         word: TimelineWord,
         next: TimelinePhrase,
         pos: Double,
+        glide: Double,
     ): Double {
         val phraseEnd = phrase.endMs.toDouble()
         if (next.startMs - phraseEnd >= TIGHT_GAP_MS) return 0.0
-        val duration = max(phraseEnd - word.startMs, 1.0)
         if (phrase.isInstrumental) {
-            val window = min(INSTRUMENTAL_WINDOW_MAX_MS, max(INSTRUMENTAL_WINDOW_SHARE * duration, MIN_CONNECTOR_WINDOW_MS))
-            return 1.0 - (phraseEnd - pos) / min(window, duration)
+            val window =
+                min(INSTRUMENTAL_WINDOW_MAX_MS, max(INSTRUMENTAL_WINDOW_SHARE * (word.endMs - word.startMs), MIN_CONNECTOR_WINDOW_MS))
+            val remaining = phraseEnd - pos
+            return if (remaining < 0.0 || remaining >= window) 0.0 else 1.0 - remaining / window
         }
-        val wordLength = max(word.endMs - word.startMs, 1L).toDouble()
-        val dwellEnd = word.startMs + CONNECTOR_START_FRACTION * wordLength
-        val longestTravelStart = phraseEnd - TAIL_TRAVEL_MAX_MS
-        val shortestTravelStart = phraseEnd - min(MIN_CONNECTOR_WINDOW_MS, MAX_BORROW_SHARE * duration)
-        val start = min(max(dwellEnd, longestTravelStart), shortestTravelStart).coerceAtLeast(word.startMs.toDouble())
-        return (pos - start) / max(phraseEnd - start, 1.0)
+        return (glide - CONNECTOR_START_FRACTION) / (1.0 - CONNECTOR_START_FRACTION)
     }
 
     private fun activeWordIndexAt(
@@ -194,12 +183,6 @@ class TimelineInterpolator(
         const val LONG_GAP_WINDOW_MS = 1600.0
         const val CONNECTOR_START_FRACTION = 0.72
         const val MIN_CONNECTOR_WINDOW_MS = 180.0
-
-        /** A short last word gives at most this share of itself to the connector. */
-        const val MAX_BORROW_SHARE = 0.30
-
-        /** The connector at the end of a phrase never takes longer than this. */
-        const val TAIL_TRAVEL_MAX_MS = 1600.0
         const val INSTRUMENTAL_WINDOW_MAX_MS = 900.0
         const val INSTRUMENTAL_WINDOW_SHARE = 0.3
         const val MIN_WORD_SPAN_MS = 80.0

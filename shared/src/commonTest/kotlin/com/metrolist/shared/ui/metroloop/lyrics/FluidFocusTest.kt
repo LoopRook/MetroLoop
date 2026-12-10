@@ -239,12 +239,10 @@ class FluidFocusTest {
     }
 
     @Test
-    fun blurStopsBeyondTheNearRowsSoOnlyAFewBlursAreEverDrawn() {
-        assertEquals(2.4f, fluidBlurDp(FLUID_BLUR_MAX_DISTANCE, active = false, blurEnabled = true, browsing = false, platformBlur = true))
-        assertEquals(
-            0f,
-            fluidBlurDp(FLUID_BLUR_MAX_DISTANCE + 1, active = false, blurEnabled = true, browsing = false, platformBlur = true),
-        )
+    fun farRowsKeepTheStrongestBlurInsteadOfTurningSharpAgain() {
+        listOf(7, 12, 40).forEach {
+            assertEquals(2.4f, fluidBlurDp(it, active = false, blurEnabled = true, browsing = false, platformBlur = true))
+        }
     }
 
     @Test

@@ -158,4 +158,15 @@ class TimelinePaletteTest {
         assertEquals(p.accentStart, p.phraseColor(3))
         assertEquals(p.accentTertiary, p.phraseColor(-1))
     }
+
+    @Test
+    fun theWordTintCyclesInItsOwnOrder() {
+        // The original tints the words start, tertiary, end (the tracks go start, end, tertiary).
+        val p = TimelinePaletteResolver.Default
+        assertEquals(p.accentStart, p.wordAccent(0))
+        assertEquals(p.accentTertiary, p.wordAccent(1))
+        assertEquals(p.accentEnd, p.wordAccent(2))
+        assertEquals(p.accentStart, p.wordAccent(3))
+        assertEquals(p.accentEnd, p.wordAccent(-1))
+    }
 }
