@@ -54,6 +54,7 @@ import com.metrolist.shared.ui.metroloop.background.MeshPaletteCache
 import com.metrolist.shared.ui.metroloop.background.extractMeshPalette
 import com.metrolist.shared.ui.metroloop.lyrics.timelineWashAlphas
 import com.metrolist.shared.ui.metroloop.motionEnabled
+import com.metrolist.shared.ui.theme.parseThemeSeedColor
 import com.metrolist.shared.ui.theme.rememberReducedMotion
 import com.metrolist.shared.ui.utils.supportsNativeBlur
 
@@ -125,21 +126,22 @@ internal class TimelinePaletteBlend(
 /**
  * The Timeline colours for [artworkUrl], from the same per-URL palette cache the Live Background fills (extracted here when
  * it is missing). A new artwork fades over 720 ms; with reduced motion or a zero animation scale it snaps. A failed extraction
- * keeps the colours on screen. With the "App theme" colour source the ribbon, word, ring and halo colours come from the app's
- * colour scheme instead ([TimelinePaletteResolver.fromThemeColors]); changing the source or the theme fades the same way.
+ * keeps the colours on screen. The other colour sources replace the ribbon, word, ring and halo colours ([timelinePaletteFor]);
+ * changing the source, the theme or the picked colour fades the same way.
  */
 @Composable
 internal fun rememberTimelinePalette(artworkUrl: String?): TimelinePaletteBlend {
     val context = LocalPlatformContext.current
     val scale = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
     val motionOn = motionEnabled(scale, rememberReducedMotion())
-    // "Colours from: App theme" (T33): the app's own scheme, as the player keeps it under its artwork-tinted one.
+    // The app's own scheme, as the player keeps it under its artwork-tinted one (T33).
     val scheme = LocalPlayerAppColorScheme.current ?: MaterialTheme.colorScheme
     val theme =
-        if (Settings.shared.metroLoopTimelineColors == TimelineColorSource.APP_THEME) {
-            TimelineThemeColors(scheme.primary, scheme.secondary, scheme.tertiary)
-        } else {
-            null
+        when (Settings.shared.metroLoopTimelineColors) {
+            TimelineColorSource.ALBUM_ART -> null
+            TimelineColorSource.APP_THEME -> TimelineInk.App(scheme.primary, scheme.secondary, scheme.tertiary)
+            TimelineColorSource.BRIGHT -> TimelineInk.Bright(scheme.primary, scheme.secondary, scheme.tertiary)
+            TimelineColorSource.ONE_COLOR -> TimelineInk.One(parseThemeSeedColor(Settings.shared.metroLoopTimelineOneColor))
         }
     val blend = remember { TimelinePaletteBlend(timelinePaletteFor(timelinePaletteOf(MeshPaletteCache[artworkUrl]), theme)) }
     LaunchedEffect(artworkUrl, motionOn, theme) {
@@ -157,24 +159,38 @@ internal fun rememberTimelinePalette(artworkUrl: String?): TimelinePaletteBlend 
     return blend
 }
 
-/** The three colours of the app's scheme the Timeline takes with "Colours from: App theme". */
-internal data class TimelineThemeColors(
-    val primary: Color,
-    val secondary: Color,
-    val tertiary: Color,
-)
+/** Colours that replace the artwork's on the ribbon, the words, the rings and the halo. */
+internal sealed interface TimelineInk {
+    /** The app scheme's colours as the rest of the app shows them. */
+    data class App(
+        val primary: Color,
+        val secondary: Color,
+        val tertiary: Color,
+    ) : TimelineInk
 
-/** The palette to show: the artwork's [art], or with [theme] its ribbon, word, ring and halo colours from the app's scheme. */
+    /** The app scheme's colours made vivid and spread apart. */
+    data class Bright(
+        val primary: Color,
+        val secondary: Color,
+        val tertiary: Color,
+    ) : TimelineInk
+
+    /** One picked colour in three shades. */
+    data class One(
+        val color: Color,
+    ) : TimelineInk
+}
+
+/** The palette to show: the artwork's [art], or [art]'s washes with the ribbon, word, ring and halo colours of [ink]. */
 internal fun timelinePaletteFor(
     art: TimelinePalette,
-    theme: TimelineThemeColors?,
+    ink: TimelineInk?,
 ): TimelinePalette =
-    if (theme ==
-        null
-    ) {
-        art
-    } else {
-        TimelinePaletteResolver.fromThemeColors(theme.primary, theme.secondary, theme.tertiary, art)
+    when (ink) {
+        null -> art
+        is TimelineInk.App -> TimelinePaletteResolver.fromAppColors(ink.primary, ink.secondary, ink.tertiary, art)
+        is TimelineInk.Bright -> TimelinePaletteResolver.fromThemeColors(ink.primary, ink.secondary, ink.tertiary, art)
+        is TimelineInk.One -> TimelinePaletteResolver.fromOneColor(ink.color, art)
     }
 
 /**

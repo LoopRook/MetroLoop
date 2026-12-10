@@ -176,6 +176,8 @@ internal fun SettingsPageRegistryBuilder.metroLoopLyricsGroup(
                         when (source) {
                             TimelineColorSource.ALBUM_ART -> stringResource(Res.string.metroloop_timeline_colors_album_art)
                             TimelineColorSource.APP_THEME -> stringResource(Res.string.metroloop_timeline_colors_app_theme)
+                            TimelineColorSource.BRIGHT -> stringResource(Res.string.metroloop_timeline_colors_bright)
+                            TimelineColorSource.ONE_COLOR -> stringResource(Res.string.metroloop_timeline_colors_one)
                         },
                     )
                 }
@@ -188,6 +190,21 @@ internal fun SettingsPageRegistryBuilder.metroLoopLyricsGroup(
                 choices = colorChoices,
                 selectedChoiceId = colors.name,
             ) { settings.metroLoopTimelineColors = TimelineColorSource.valueOf(it) }
+            // T38: the picker is the app's own theme colour row, with its own stored colour.
+            if (colors == TimelineColorSource.ONE_COLOR) {
+                custom(
+                    id = "metroloopTimelineOneColor",
+                    title = stringResource(Res.string.metroloop_timeline_one_color),
+                    description = stringResource(Res.string.metroloop_timeline_one_color_desc),
+                ) {
+                    ThemeSeedColorSetting(
+                        title = stringResource(Res.string.metroloop_timeline_one_color),
+                        description = stringResource(Res.string.metroloop_timeline_one_color_desc),
+                        selectedValue = settings.metroLoopTimelineOneColor,
+                        onColorSelected = { settings.metroLoopTimelineOneColor = it },
+                    )
+                }
+            }
         }
     }
 }

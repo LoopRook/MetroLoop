@@ -171,6 +171,7 @@ import com.metrolist.shared.constants.MetroLoopProgressBarKey // MetroLoop: styl
 import com.metrolist.shared.constants.MetroLoopSongTransitionKey // MetroLoop: style key
 import com.metrolist.shared.constants.MetroLoopTextBlurInKey // MetroLoop: style key
 import com.metrolist.shared.constants.MetroLoopTimelineColorsKey // MetroLoop: T33 Timeline colour source key
+import com.metrolist.shared.constants.MetroLoopTimelineOneColorKey // MetroLoop: T38 Timeline picked colour key
 import com.metrolist.shared.constants.MinimumSongDurationSecondsKey
 import com.metrolist.shared.constants.MonochromePlayerControlsKey
 import com.metrolist.shared.constants.MultilineSongTitlesKey
@@ -1082,6 +1083,7 @@ class Settings(
     var metroLoopLyricsStyle by preference(MetroLoopLyricsStyleKey, MetroLoopLyricsStyle.METROLIST)
     var metroLoopLyricsBlur by preference(MetroLoopLyricsBlurKey, MetroLoopToggle.ON)
     var metroLoopTimelineColors by preference(MetroLoopTimelineColorsKey, TimelineColorSource.ALBUM_ART) // MetroLoop: T33
+    var metroLoopTimelineOneColor by preference(MetroLoopTimelineOneColorKey, 0L) // MetroLoop: T38, stored as selectedThemeColor is
 
     // MetroLoop: Automix (track analysis for smart transitions), off by default
     var metroLoopAutomix by preference(MetroLoopAutomixKey, false)

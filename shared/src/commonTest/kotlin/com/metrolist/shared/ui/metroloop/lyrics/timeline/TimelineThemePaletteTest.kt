@@ -11,7 +11,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
-/** T33: "Colours from: App theme". Readable and varied over the dark backdrop, whatever the scheme. */
+/** "Bright" (T33's App theme), then "App theme" and "One colour" (T38). Readable and varied over the dark backdrop, whatever the scheme. */
 class TimelineThemePaletteTest {
     private val art =
         TimelinePaletteResolver.fromMeshColors(
@@ -105,7 +105,41 @@ class TimelineThemePaletteTest {
     @Test
     fun albumArtKeepsTheArtworkPalette() {
         assertSame(art, timelinePaletteFor(art, null))
-        val themed = timelinePaletteFor(art, TimelineThemeColors(Color(0xFF6750A4), Color(0xFF625B71), Color(0xFF7D5260)))
+        val themed = timelinePaletteFor(art, TimelineInk.Bright(Color(0xFF6750A4), Color(0xFF625B71), Color(0xFF7D5260)))
         assertEquals(paletteOf(listOf(0xFF6750A4, 0xFF625B71, 0xFF7D5260)), themed)
+    }
+
+    private fun app(c: List<Long>) = timelinePaletteFor(art, TimelineInk.App(Color(c[0]), Color(c[1]), Color(c[2])))
+
+    @Test
+    fun appThemeAddsNoHueAndNoSaturation() {
+        for ((name, colors) in schemes) {
+            val p = app(colors)
+            for ((from, to) in colors.map { Color(it) }.zip(listOf(p.accentEnd, p.accentStart, p.accentTertiary))) {
+                if (saturation(from) >= 0.08f) assertTrue(hueDistance(hue(from), hue(to)) < 3f, "$name: hue moved")
+                assertTrue(saturation(to) <= saturation(from) + 0.03f, "$name: more vivid than the app")
+            }
+        }
+    }
+
+    @Test
+    fun appThemeAndOneColourReadOverTheDarkBackdropAndKeepTheWashes() {
+        val picked = listOf(0xFF000000, 0xFFFFFFFF, 0xFF0000FF, 0xFF765A00, 0xFF8C4A60)
+        val palettes = schemes.values.map(::app) + picked.map { timelinePaletteFor(art, TimelineInk.One(Color(it))) }
+        for (p in palettes) {
+            for (c in listOf(p.accentStart, p.accentEnd, p.accentTertiary, p.nodeRing)) {
+                assertTrue(TimelinePaletteResolver.backdropContrast(c) >= TimelinePaletteResolver.MIN_ACCENT_CONTRAST)
+            }
+            assertEquals(art.ambientWashTop, p.ambientWashTop)
+            assertEquals(art.ambientWashBottom, p.ambientWashBottom)
+        }
+    }
+
+    @Test
+    fun oneColourGivesThreeShadesOfItsOwnHue() {
+        val p = timelinePaletteFor(art, TimelineInk.One(Color(0xFFE8A33D)))
+        val accents = listOf(p.accentStart, p.accentEnd, p.accentTertiary)
+        for (c in accents) assertTrue(hueDistance(hue(c), hue(Color(0xFFE8A33D))) < 3f)
+        assertEquals(3, accents.map { it.toArgb() }.distinct().size)
     }
 }

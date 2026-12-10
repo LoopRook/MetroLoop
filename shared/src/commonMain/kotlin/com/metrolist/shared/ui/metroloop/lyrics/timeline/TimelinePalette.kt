@@ -202,6 +202,53 @@ object TimelinePaletteResolver {
         )
     }
 
+    /** The app scheme's colours as the rest of the app shows them (T38, ours): not spread apart and not made more vivid. */
+    fun fromAppColors(
+        primary: Color,
+        secondary: Color,
+        tertiary: Color,
+        base: TimelinePalette,
+    ): TimelinePalette = quiet(natural(slotOf(primary)), natural(slotOf(secondary)), natural(slotOf(tertiary)), base)
+
+    /** One [color] in three shades (T38, ours). */
+    fun fromOneColor(
+        color: Color,
+        base: TimelinePalette,
+    ): TimelinePalette {
+        val slot = slotOf(color)
+        val shades = shadesOf(slot)
+        return quiet(natural(slot), shades[1], shades[2], base)
+    }
+
+    private fun quiet(
+        end: Color,
+        start: Color,
+        tertiary: Color,
+        base: TimelinePalette,
+    ): TimelinePalette {
+        val e = rgbToHsl(end.toArgb())
+        return base.copy(
+            accentStart = start,
+            accentEnd = end,
+            accentTertiary = tertiary,
+            nodeRing = hslToColor(e[0], e[1], minOf(0.92f, e[2] + 0.14f)),
+            haloGlow = hslToColor(e[0], e[1], 0.64f),
+        )
+    }
+
+    /** [slot] at its own hue and saturation, light enough for the dark stage. */
+    private fun natural(slot: Slot): Color = legible(hslToColor(slot.hue, slot.saturation, slot.lightness.coerceIn(0.6f, 0.82f)))
+
+    /** [slot]'s readable colour, a lighter shade and a deeper one. */
+    private fun shadesOf(slot: Slot): List<Color> {
+        val l = slot.lightness.coerceIn(0.6f, 0.82f)
+        return listOf(
+            natural(slot),
+            legible(hslToColor(slot.hue, slot.saturation * 0.7f, minOf(0.88f, l + 0.16f))),
+            legible(hslToColor(slot.hue, slot.saturation * 0.85f, l - 0.14f)),
+        )
+    }
+
     /** The contrast ratio of [color] against the backdrop's base colour. */
     fun backdropContrast(color: Color): Float = (color.luminance() + 0.05f) / (Backdrop.luminance() + 0.05f)
 

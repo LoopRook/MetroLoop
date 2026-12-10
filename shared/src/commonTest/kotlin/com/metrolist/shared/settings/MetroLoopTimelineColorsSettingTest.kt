@@ -37,7 +37,7 @@ class MetroLoopTimelineColorsSettingTest {
 
     @Test
     fun theOrdinalsAreFixedAndAnUnknownOneFallsBackToAlbumArt() {
-        assertEquals(listOf("ALBUM_ART", "APP_THEME"), TimelineColorSource.entries.map { it.name })
+        assertEquals(listOf("ALBUM_ART", "APP_THEME", "BRIGHT", "ONE_COLOR"), TimelineColorSource.entries.map { it.name })
         val map = MapSettings().apply { putInt(MetroLoopTimelineColorsKey, 99) }
         assertEquals(TimelineColorSource.ALBUM_ART, Settings(map).metroLoopTimelineColors)
     }

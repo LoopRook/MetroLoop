@@ -23,6 +23,7 @@ enum class MetroLoopToggle { AUTO, ON, OFF }
 // Stored as the ordinal under metroloop_lyrics_style: append only, never reorder.
 enum class MetroLoopLyricsStyle { METROLIST, FLUID, TIMELINE, KINETIC }
 
-// Where the Timeline lyrics style takes its ribbon, word-tint and halo colours (T33): the artwork (default) or the app's
-// colour scheme. Stored as the ordinal under metroloop_timeline_colors: append only, never reorder.
-enum class TimelineColorSource { ALBUM_ART, APP_THEME }
+// Where the Timeline lyrics style takes its ribbon, word-tint and halo colours: the artwork (default), the app's colour scheme
+// as the app shows it, the same scheme made vivid and spread apart (what APP_THEME did in T33; T38), or one picked colour (T38).
+// Stored as the ordinal under metroloop_timeline_colors: append only, never reorder.
+enum class TimelineColorSource { ALBUM_ART, APP_THEME, BRIGHT, ONE_COLOR }
