@@ -48,6 +48,23 @@ class MatchStepper(
     /** The sources the last frame used (for the `match start` line and the tests). */
     val lastSources: PositionSources get() = sources
 
+    private var calibrationTaken = false
+
+    /**
+     * Once per mix: the settled error the engine may calibrate the next mix's start latency from, or null (before it exists,
+     * after it was taken, and for a mix whose first settled samples came from sources the nudge could not trust: second
+     * review M9, see [PhaseLockLoop.calibrationErrorMs]).
+     */
+    fun takeCalibrationError(): Double? {
+        if (calibrationTaken) return null
+        val error = loop.calibrationErrorMs ?: return null
+        calibrationTaken = true
+        return error
+    }
+
+    /** True when the slow lock settled on untrusted samples, so this mix will not calibrate (for the log, once). */
+    val calibrationSkipped: Boolean get() = loop.settledErrorMs != null && loop.calibrationErrorMs == null
+
     /** One frame; true when the outgoing track is now off its own speed (so the caller knows to give it back). */
     fun step(
         nowMs: Long,
@@ -71,6 +88,8 @@ class MatchStepper(
                 "$line source=${sources.outgoing}/${sources.incoming} trusted=$trusted measurable=$measurable " +
                     "outLatencyMs=${sources.outgoingLatencyMs ?: "n/a"} incLatencyMs=${sources.incomingLatencyMs ?: "n/a"} " +
                     "outRoute=${sources.outgoingRouteType ?: "n/a"} incRoute=${sources.incomingRouteType ?: "n/a"} " +
+                    // Second review (L13): the latency test only runs when both latencies are known.
+                    "latencyGate=${if (sources.outgoingLatencyMs != null && sources.incomingLatencyMs != null) "on" else "off"} " +
                     "progress=${two(progress)} incomingGain=${two(incomingGain)}",
             )
         }

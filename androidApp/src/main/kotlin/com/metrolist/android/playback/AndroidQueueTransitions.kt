@@ -990,7 +990,7 @@ internal class AndroidQueueTransitions(
                     // MetroLoop: Automix B4. While the nudge corrects the beat the incoming gain is held at -14 dB (never above -12 dB
                     // or past 25% of the blend before the correction is over); a skip ramps the gains on purpose and is never held.
                     val nowMs = SystemClock.elapsedRealtime()
-                    val incomingCap = if (matchRun != null && crossfadeSkip == null) matchRun.incomingCap(nowMs) else 1f
+                    val incomingCap = if (matchRun != null && crossfadeSkip == null) matchRun.incomingCap(nowMs, progress) else 1f
                     val (outgoingGain, incomingGain) =
                         mix?.gainsAt(progress, incomingCap)?.let { it.outgoing to it.incoming } ?: playbackCrossfadeGains(progress)
                     // A skip ramps the gains on purpose, so only the planned fade is held to the step bound.
@@ -1190,14 +1190,18 @@ internal class AndroidQueueTransitions(
 
         fun offsetNow(player: AndroidPlaybackPlayer): Double? = loop.errorNow(player.getRealtimePositionMs(), player.nextPlaybackPositionMs)
 
-        private var settledReported = false
+        private var skipLogged = false
 
-        /** The first settled phase error of this mix, once (null before it exists and after it was taken). */
+        /**
+         * The first settled phase error of this mix, once, for the start-latency calibration; never from a mix whose settled
+         * samples came from untrusted sources (second review M9, [MatchStepper.takeCalibrationError]).
+         */
         fun takeSettledError(): Double? {
-            if (settledReported) return null
-            val settled = loop.settledErrorMs ?: return null
-            settledReported = true
-            return settled
+            if (!skipLogged && stepper.calibrationSkipped) {
+                skipLogged = true
+                Timber.tag(AUTOMIX_TAG).i("latency not calibrated reason=untrusted-source settledErrorMs=%.1f", loop.settledErrorMs)
+            }
+            return stepper.takeCalibrationError()
         }
 
         /** One frame; true when the outgoing track is now off its own speed (so the caller knows to give it back). */
@@ -1208,7 +1212,10 @@ internal class AndroidQueueTransitions(
         ): Boolean = stepper.step(nowMs, progress, incomingGain)
 
         /** The incoming gain the plan's curve may not exceed now (see [PhaseLockLoop.incomingCap]). */
-        fun incomingCap(nowMs: Long): Float = loop.incomingCap(nowMs)
+        fun incomingCap(
+            nowMs: Long,
+            progress: Float,
+        ): Float = loop.incomingCap(nowMs, progress)
 
         /** A skip: stops a running nudge. */
         fun onSkip(nowMs: Long) = loop.abortNudge(nowMs)

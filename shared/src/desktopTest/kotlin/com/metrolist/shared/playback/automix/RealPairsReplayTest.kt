@@ -281,12 +281,15 @@ class RealPairsReplayTest {
                 "${"%.0f".format(b3.pct("raw"))}%, B4 ${"%.0f".format(b4.pct("raw"))}%",
         )
         assertTrue(b4.hi <= 1.1f + 1e-4f && b4.lo >= 0.9f - 1e-4f, "heard ${b4.lo}..${b4.hi}")
-        // Floors a little below what this measured when written (see the fix-round section of reports/automix-b4.md). The nudge
-        // must add to the grid change on the smoothed yardstick, and must not lose against B3 on B3's own (raw) yardstick.
+        // The nudge must add to the grid change on the smoothed yardstick (see reports/automix-b4.md).
         assertTrue(
             b4.pct("smoothed") >= b3s.pct("smoothed") + 3.0,
             "nudge over the grid change: ${b4.pct("smoothed")} vs ${b3s.pct("smoothed")}",
         )
-        assertTrue(b4.pct("raw") >= b3.pct("raw") - 2.0, "raw yardstick: B4 ${b4.pct("raw")} against B3 ${b3.pct("raw")}")
+        // Second review (M10): floors just under the second-pass figures (raw 40%, audible 45%, smoothed 52%; B3 raw 33%).
+        assertTrue(b4.pct("raw") >= 39.0, "raw yardstick: B4 ${b4.pct("raw")}")
+        assertTrue(b4.audiblePct("raw") >= 43.0, "audible raw yardstick: B4 ${b4.audiblePct("raw")}")
+        assertTrue(b4.pct("smoothed") >= 50.0, "smoothed yardstick: B4 ${b4.pct("smoothed")}")
+        assertTrue(b4.pct("raw") >= b3.pct("raw") + 5.0, "raw yardstick: B4 ${b4.pct("raw")} against B3 ${b3.pct("raw")}")
     }
 }

@@ -397,7 +397,9 @@ class PhaseNudgeTest {
         assertTrue(run.logs.any { it.startsWith("nudge=off") && "result=untrusted-source" in it }, run.logs.toString())
         assertTrue(run.caps.filter { it.first >= 2_500 }.all { it.second == 1f }, "the hold is released")
         assertTrue(run.loop.corrections >= 1, "the slow lock corrected")
-        assertNotNull(run.loop.settledErrorMs, "the calibration still learns")
+        // Second review (M9): the settled error is kept for the log, but this mix does not calibrate the start latency.
+        assertNotNull(run.loop.settledErrorMs, "the settled error is still measured")
+        assertNull(run.loop.calibrationErrorMs, "an untrusted mix never calibrates")
         assertTrue(run.errors.filter { it.first >= 6_000 }.all { abs(it.second) <= 20.0 }, "late errors ${run.errors.takeLast(5)}")
     }
 
@@ -591,6 +593,59 @@ class PhaseNudgeTest {
         }
         assertTrue(off * 20 <= n, "drift used at $off of $n positions")
         assertTrue(worst <= 0.01f, "worst drift $worst")
+    }
+
+    @Test
+    fun aTrustedMixCalibratesFromItsSettledError() {
+        val run = simulate(startErrorMs = -70.0, blendMs = 10_000)
+        assertEquals(run.loop.settledErrorMs!!, run.loop.calibrationErrorMs!!, 1e-9)
+    }
+
+    @Test
+    fun theCapDoesNotJumpUpAfterAPause() {
+        // Second review (L8): a burst ends, then the frames stop for 5 s (a pause). The first frame after it lifts the cap by at
+        // most one frame's share of the 0.6/s release, not by 0.6 x 5 s.
+        val loop = PhaseLockLoop(1f, grid(120.0), grid(120.0), 500.0, nudgeEnabled = true, blendMs = 10_000)
+        val start = 5_000_000L
+        var out = 100 * 500L
+        var inc = 50 * 500L - 100L
+        var t = 0L
+        var cap = 0f
+        // Run until the burst is over and the cap has started to rise towards the curve.
+        while ((loop.nudgeOpen || cap <= NudgePolicy.HOLD_GAIN + 0.01f) && t < 6_000) {
+            cap = loop.incomingCap(start + t, t / 10_000f)
+            loop.tick(start + t, t / 10_000f, out, inc)
+            out += 50
+            inc += (50 * loop.incomingRate).toLong()
+            t += 50
+        }
+        assertTrue(loop.nudgeDurationMs > 0L && cap < 0.5f, "burst ${loop.nudgeDurationMs} ms, cap $cap at $t")
+        val before = loop.incomingCap(start + t, t / 10_000f)
+        val after = loop.incomingCap(start + t + 5_000, (t + 5_000) / 10_000f)
+        assertTrue(after - before <= NudgePolicy.RELEASE_PER_SECOND * 0.1f + 1e-4f, "cap $before -> $after across the pause")
+    }
+
+    @Test
+    fun aMixThatStartsPastTheWindowIsNotHeldQuiet() {
+        // Second review (L15): a short late fade whose first frame is already at 30%: no nudge, no -18 dB hold.
+        val loop = PhaseLockLoop(1f, grid(120.0), grid(120.0), 500.0, nudgeEnabled = true, blendMs = 1_500)
+        assertEquals(1f, loop.incomingCap(5_000_000L, 0.3f), 1e-6f)
+        loop.tick(5_000_000L, 0.3f, 50_000L, 25_000L)
+        assertEquals(1f, loop.incomingCap(5_000_050L, 0.33f), 1e-6f)
+        assertEquals(NudgePolicy.REASON_LATE, loop.nudgeResult)
+    }
+
+    @Test
+    fun aSampleNextToADoubledBeatSteersNothing() {
+        // Second review (L12): an extra beat 200 ms after beat 150. Positions between 150 and 151 read against it, a big error.
+        // The positions are held in that beat (a stand-in for the many mixes that pass a doubled beat) for 3 s.
+        val incoming = (0 until 400).flatMap { if (it == 150) listOf(it * 500, it * 500 + 200) else listOf(it * 500) }.toIntArray()
+        val loop = PhaseLockLoop(1f, grid(120.0), incoming, 500.0)
+        for (i in 0 until 30) {
+            val within = 40L + (i % 4) * 100L
+            loop.tick(5_000_000L + i * 100L, 0.3f, 100 * 500L + within, 150 * 500L + within)
+        }
+        assertEquals(0, loop.corrections)
     }
 
     @Test

@@ -64,6 +64,9 @@ class MatchStepperTest {
         val players: FakePlayers,
         val info: List<String>,
         val errors: List<Pair<Long, Double>>,
+        val stepper: MatchStepper,
+        /** The incoming rate the player had been told at each frame time. */
+        val told: List<Pair<Long, Float>>,
     )
 
     private fun run(
@@ -94,18 +97,20 @@ class MatchStepperTest {
         val info = ArrayList<String>()
         val stepper = MatchStepper(loop, players, info = { info += it })
         val errors = ArrayList<Pair<Long, Double>>()
+        val told = ArrayList<Pair<Long, Float>>()
         var t = 0L
         while (t <= blendMs) {
             players.incomingPaused = pauseAt != null && t in pauseAt
             val progress = (t.toFloat() / blendMs).coerceAtMost(1f)
             val now = 7_000_000L + t
-            val cap = loop.incomingCap(now)
+            val cap = loop.incomingCap(now, progress)
             stepper.step(now, progress, minOf(GainCurve.EQUAL_POWER.incoming(progress), cap))
+            told += t to players.incRate
             loop.errorNow(players.outgoingPositionMs, players.incomingPositionMs)?.let { errors += t to it }
             players.advance(frameMs)
             t += frameMs
         }
-        return Result(loop, players, info, errors)
+        return Result(loop, players, info, errors, stepper, told)
     }
 
     @Test
@@ -126,9 +131,41 @@ class MatchStepperTest {
             r.info.any { it.startsWith("nudge=burst") && "result=lost-measurement" in it && "measurable=false" in it },
             r.info.toString(),
         )
-        // Within 300 ms of the pause the incoming rate the player was told is back at the base.
-        val last = r.players.sentIncoming.last()
-        assertTrue(abs(last - 1f) < 0.005f, "last rate sent $last")
+        // Second review (L9): within 300 ms of the pause starting, not just by the end of the mix, the player has been told the
+        // base rate again.
+        val back = r.told.first { it.first >= 900L + 300L }.second
+        assertTrue(abs(back - 1f) < 0.005f, "rate told 300 ms into the pause: $back")
+    }
+
+    @Test
+    fun aMixOnUntrustedSourcesNeverCalibratesTheStartLatency() {
+        // Second review (M9): two output routes, a late beat. The slow lock settles on those samples, but the next mix's pre-roll
+        // must not learn their unknown bias: the estimate stays at its prior. The same mix on trusted sources moves it.
+        fun calibrated(sources: PositionSources): Pair<Long, Boolean> {
+            val r = run(startErrorMs = -60.0, sources = sources)
+            val tracker = StartLatencyTracker(initialMs = 150L)
+            val prior = tracker.estimateMs()
+            var taken = false
+            r.stepper.takeCalibrationError()?.let {
+                taken = true
+                tracker.calibrate(prior, it, 1f, preRollClamped = false)
+            }
+            assertTrue(r.stepper.takeCalibrationError() == null, "taken once")
+            return tracker.estimateMs() - prior to taken
+        }
+        val (untrustedMove, untrustedTaken) = calibrated(timestamp.copy(incomingRouteType = 8))
+        assertEquals(0L, untrustedMove)
+        assertTrue(!untrustedTaken)
+        val (trustedMove, trustedTaken) = calibrated(timestamp)
+        assertTrue(trustedTaken && trustedMove != 0L, "trusted mix moved the estimate by $trustedMove")
+    }
+
+    @Test
+    fun theNudgeLineSaysWhetherTheLatencyGateRan() {
+        // Second review (L13): with a latency unknown the route and source tests still run, the latency test does not.
+        assertTrue(run(startErrorMs = -90.0).info.all { "latencyGate=on" in it })
+        val unknown = run(startErrorMs = -90.0, sources = timestamp.copy(incomingLatencyMs = null))
+        assertTrue(unknown.info.isNotEmpty() && unknown.info.all { "latencyGate=off" in it }, unknown.info.toString())
     }
 
     @Test

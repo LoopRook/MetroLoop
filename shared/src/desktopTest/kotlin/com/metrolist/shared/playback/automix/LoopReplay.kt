@@ -18,6 +18,12 @@ internal object LoopReplay {
         val nudge: Boolean,
         val smooth: Boolean,
         val drift: Boolean = false,
+        /**
+         * Second review (M8): not a loop but a ceiling. At every scored tick the incoming position is put exactly where this
+         * yardstick's grid ("smoothed" or "raw") says the beats meet, so the steering error is zero; what the other yardsticks
+         * still see is the grids' own placement error.
+         */
+        val oracle: String? = null,
     )
 
     val B3 = Variant("B3 loop (raw grids)", nudge = false, smooth = false)
@@ -25,6 +31,10 @@ internal object LoopReplay {
     val B4 = Variant("B4 nudge, smoothed grids (after, as the engine runs it)", nudge = true, smooth = true)
     val B4_DRIFT = Variant("B4 nudge + drift feed-forward (off in the engine)", nudge = true, smooth = true, drift = true)
     val ALL = listOf(B3, B3_SMOOTH, B4, B4_DRIFT)
+    val PERFECT_SMOOTHED =
+        Variant("ceiling: a perfect loop steering by the smoothed grids", nudge = false, smooth = true, oracle = "smoothed")
+    val PERFECT_RAW = Variant("ceiling: a perfect loop steering by the raw grids", nudge = false, smooth = false, oracle = "raw")
+    val CEILINGS = listOf(PERFECT_SMOOTHED, PERFECT_RAW)
 
     /** Samples and hits on one yardstick: all ticks of the blend, and the audible ones (the plan's curve at -12 dB or more). */
     class Score {
@@ -116,12 +126,21 @@ internal object LoopReplay {
         while (t <= durationMs) {
             val progress = (t.coerceAtLeast(0L).toFloat() / durationMs).coerceAtMost(1f)
             val now = 5_000_000L + t
-            loop.incomingCap(now)
+            loop.incomingCap(now, progress)
             val jitter = if (noiseMs > 0.0) (random.nextDouble() * 2 - 1) * noiseMs else 0.0
             val tick = loop.tick(now, progress, outPos.toLong(), (incPos + freshPlayerBias(t + lead) + jitter).toLong())
             if (tick != null) {
                 rates += t to tick.incomingRate
-                val heardRelative = applied.lastOrNull()?.let { it.second / it.first } ?: match.incomingRate
+                // Second review (L14): the rate the audio is sounding now, i.e. the one set RATE_DELAY_FRAMES frames ago.
+                val heardRelative =
+                    applied.getOrNull(applied.size - 1 - RATE_DELAY_FRAMES)?.let { it.second / it.first }
+                        ?: applied.firstOrNull()?.let { it.second / it.first }
+                        ?: match.incomingRate
+                variant.oracle?.let { name ->
+                    val g = yardsticks.getValue(name)
+                    val e = BeatPhase.errorMs(g.first, outPos.toLong(), g.second, incPos.toLong(), heardRelative, g.third)
+                    if (e != null) incPos -= e * heardRelative
+                }
                 if (t >= 0L) {
                     val audible = GainCurve.EQUAL_POWER.incoming(progress) >= NudgePolicy.GAIN_LIMIT
                     for ((name, g) in yardsticks) {
@@ -137,7 +156,8 @@ internal object LoopReplay {
                 }
             }
             // A rate change is heard only once the audio already in the output buffer has played: about 150 ms (3 frames) late.
-            applied += loop.outgoingRate to loop.incomingRate
+            // The ceiling plays the matched rate and is put in place at each tick instead.
+            applied += loop.outgoingRate to if (variant.oracle != null) loop.outgoingRate * match.incomingRate else loop.incomingRate
             val (outRate, incRate) = applied[maxOf(0, applied.size - 1 - RATE_DELAY_FRAMES)]
             outPos += 50.0 * outRate
             incPos += 50.0 * incRate

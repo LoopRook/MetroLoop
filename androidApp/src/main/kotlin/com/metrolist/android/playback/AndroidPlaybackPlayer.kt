@@ -247,7 +247,11 @@ interface AndroidPlaybackPlayer {
 
     fun getRealtimePositionMs(): Long
 
-    /** MetroLoop: Automix B4. See [AutomixPositionSources]; a player that cannot say reports everything unknown (trusted as before). */
+    /**
+     * MetroLoop: Automix B4. See [AutomixPositionSources]. A player that cannot say reports everything unknown, and unknown sources
+     * are not trusted ([com.metrolist.shared.playback.automix.MeasurementSource.trusted]): its matched mixes run without the
+     * nudge, on the slow lock, and do not calibrate the start latency.
+     */
     fun automixPositionSources(): AutomixPositionSources = AutomixPositionSources()
 
     fun setVideoSurface(surface: Any?)

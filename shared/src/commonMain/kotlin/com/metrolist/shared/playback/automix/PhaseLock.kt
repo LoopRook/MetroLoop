@@ -70,9 +70,14 @@ object BeatPhase {
         val steps = IntArray(beatsMs.size - 1) { beatsMs[it + 1] - beatsMs[it] }
         val typical = steps.sorted()[steps.size / 2]
         val segment = IntArray(beatsMs.size)
+        // Second review (L12): an extra beat makes two steps that together are about one beat (200 + 300 at 500 ms), where one
+        // misplaced beat makes two that together are two (630 + 370) and is put back on the line by the fit. The grid is cut
+        // on both sides of an extra beat, so the beats around it keep their raw places.
+        val extraBeat = { k: Int -> k >= 1 && k < steps.size && steps[k - 1] + steps[k] < typical * 3 / 2 }
         for (i in 1 until beatsMs.size) {
             val step = steps[i - 1]
-            segment[i] = segment[i - 1] + if (step > typical * 3 / 2 || step < typical / 2) 1 else 0
+            val cut = step > typical * 3 / 2 || step < typical / 2 || extraBeat(i) || extraBeat(i - 1)
+            segment[i] = segment[i - 1] + if (cut) 1 else 0
         }
         val changeNear = tempoChanges(beatsMs, segment, halfWindow)
         return IntArray(beatsMs.size) { i ->
@@ -491,8 +496,8 @@ class PhaseLockLoop(
     /** B4: measure against the grids with the tracker's beat-to-beat jitter taken out ([BeatPhase.smoothedGrid]). */
     private val smoothGrids: Boolean = true,
     /**
-     * B4 fix round (review M4): the drift feed-forward, off by default. Scored against human beat annotations (30 AAM songs,
-     * `AnnotatedPairsReplayTest`) it adds nothing (36% within 20 ms without it, 35% with it); its gain on the smoothed
+     * B4 fix round (review M4): the drift feed-forward, off by default. Scored against the ground-truth beats of 30 generated AAM songs
+     * (`AnnotatedPairsReplayTest`) it adds nothing (36% within 20 ms without it, 35% with it); its gain on the smoothed
      * yardstick is the loop agreeing with its own grid. Kept behind this switch so the replays can still measure it.
      */
     private val driftEnabled: Boolean = false,
@@ -570,6 +575,8 @@ class PhaseLockLoop(
     private var lastRelative = 0f
     private var cap = if (nudgeEnabled) NudgePolicy.RAMP_HOLD_GAIN else 1f
     private var capAtMs: Long? = null
+
+    private var lateStart = false
 
     /** When the commanded rate came back within [NudgePolicy.RELEASE_WITHIN] after a burst, null before that. */
     private var backAtMs: Long? = null
@@ -658,6 +665,17 @@ class PhaseLockLoop(
      */
     val settledErrorMs: Double? get() = nudgeLock.firstMedianMs ?: lock.firstMedianMs
 
+    /**
+     * Second review (M9): what the engine may calibrate the start latency from. [settledErrorMs], unless it is the slow lock's
+     * and a sample of positions the nudge could not trust went into it: such a sample carries an unknown source bias (a
+     * fallback clock, two output paths), which the calibration would take for a start-latency error and hand to the next mix.
+     */
+    val calibrationErrorMs: Double?
+        get() = nudgeLock.firstMedianMs ?: lock.firstMedianMs.takeUnless { untrustedInFirstMedian }
+
+    /** True once an untrusted sample was fed to the slow lock before its first median (see [calibrationErrorMs]). */
+    private var untrustedInFirstMedian = false
+
     /** The samples counted after the nudge was over (or from the settle on when there is none): the audible part of the blend. */
     var audibleSamples: Int = 0
         private set
@@ -670,12 +688,21 @@ class PhaseLockLoop(
      * [NudgePolicy.HOLD_GAIN] (-14 dB) for the rest of the burst and, after it, until the rate is back within
      * [NudgePolicy.RELEASE_WITHIN] of its base; then 1. It rises at most [NudgePolicy.RELEASE_PER_SECOND] and never jumps up.
      */
-    fun incomingCap(nowMs: Long): Float {
+    fun incomingCap(
+        nowMs: Long,
+        progress: Float = 0f,
+    ): Float {
         if (!nudgeEnabled) return 1f
+        if (!started && capAtMs == null && !NudgePolicy.windowOpen(progress)) {
+            // Second review (L15): a mix that starts past the nudge's window (a short late fade) has no nudge to hold for; its
+            // first tick ends the nudge as `window-closed`.
+            lateStart = true
+            cap = 1f
+        }
         val target =
             when (nudgeState) {
                 NudgeState.WAITING -> {
-                    NudgePolicy.RAMP_HOLD_GAIN
+                    if (lateStart) 1f else NudgePolicy.RAMP_HOLD_GAIN
                 }
 
                 NudgeState.ACTIVE -> {
@@ -696,7 +723,9 @@ class PhaseLockLoop(
                 }
             }
         val last = capAtMs
-        val elapsed = if (last == null) 0L else (nowMs - last).coerceAtLeast(0L)
+        // Second review (L8): frames stop during a pause or a stall; the first one after it must not lift the cap by 0.6 x the
+        // whole gap in one step, so one frame counts for at most [CAP_FRAME_MAX_MS].
+        val elapsed = if (last == null) 0L else (nowMs - last).coerceIn(0L, CAP_FRAME_MAX_MS)
         cap = if (target <= cap) target else minOf(target, cap + NudgePolicy.RELEASE_PER_SECOND * elapsed / 1000f)
         capAtMs = nowMs
         return cap
@@ -758,7 +787,11 @@ class PhaseLockLoop(
             finishNudge(nowMs, NudgePolicy.REASON_NO_MEASUREMENT, fresh = false)
             return baseRate
         }
-        if (sample == null) return baseRate
+        if (sample == null) {
+            // Second review (L7): two medians count as agreeing only on consecutive measured ticks.
+            pendingVotes = 0
+            return baseRate
+        }
         val median = nudgeLock.lastMedianMs ?: return baseRate
         if (!active) {
             val heard = rate * outgoingRate
@@ -828,7 +861,8 @@ class PhaseLockLoop(
     ): Double? = BeatPhase.errorMs(outBeatsMs, outPositionMs, incBeatsMs, incPositionMs, rate, periodMs)
 
     /**
-     * Review L6: true when a position sits in a gap of its grid (the two beats around it more than 1.5 typical beats apart).
+     * Review L6: true when a position sits in a gap of its grid (the two beats around it more than 1.5 typical beats apart) or,
+     * since the second review (L12), next to a doubled beat (less than 0.75 apart).
      * There the nearest stored beat is half a beat away and the error wraps, so such a sample steers nothing.
      */
     private fun inGap(
@@ -841,7 +875,10 @@ class PhaseLockLoop(
         val lo = if (positionMs >= beats[j]) j else j - 1
         val hi = lo + 1
         if (lo < 0 || hi >= beats.size) return false
-        return beats[hi] - beats[lo] > GAP_FACTOR * typicalMs
+        // Second review (L12): around a doubled beat (a step under three quarters of the typical one; one placed midway makes two
+        // half steps) the error is read against the wrong beat, as in a gap.
+        val step = beats[hi] - beats[lo]
+        return step > GAP_FACTOR * typicalMs || step < DOUBLED_FACTOR * typicalMs
     }
 
     /**
@@ -896,6 +933,7 @@ class PhaseLockLoop(
         // The slow lock: every settled sample of two moving players (B3 had no source test at all). The nudge: trusted ones only.
         val lockSample = if (settling || !measurable || gap) null else error
         val nudgeSample = if (trusted) lockSample else null
+        if (lockSample != null && !trusted && lock.firstMedianMs == null) untrustedInFirstMedian = true
         if (nudgeState != NudgeState.DONE && lockSample != null && !trusted) {
             // Review H2: positions the nudge cannot compare. Drop the nudge and its hold for this mix; the slow lock goes on.
             finishNudge(nowMs, NudgePolicy.REASON_UNTRUSTED, fresh = false)
@@ -985,6 +1023,12 @@ class PhaseLockLoop(
 
         /** Two beats further apart than this many typical beats are a gap in the grid (see [inGap]). */
         const val GAP_FACTOR = 1.5
+
+        /** Second review (L12): a step shorter than this many typical beats is a doubled beat (see inGap). */
+        const val DOUBLED_FACTOR = 0.75
+
+        /** Second review (L8): the most one frame may count for in the cap's rise (a frame is 50 ms; a pause stops them). */
+        const val CAP_FRAME_MAX_MS = 100L
 
         /** The way back from a burst is over (and the slow slew takes over) when the rate is this close to its base. */
         private const val UNWOUND = 0.005f
