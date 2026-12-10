@@ -415,15 +415,16 @@ internal class TimelineStage {
         val est = estimated[i]
         val lastWord = count - 1
         val activeWord = s.activeWordIndex.coerceIn(0, lastWord)
+        val nextWord = s.nextWordIndex.coerceIn(activeWord + 1, max(lastWord, activeWord + 1))
         // The glow hands to the next word near the end of a word, or as the ribbon point comes close to its dot.
         var handoff = false
         if (i == index && !est && activeWord < lastWord) {
             val share = if (node.isInstrumental) TimelineViewSpec.HANDOFF_SHARE_INSTRUMENTAL else TimelineViewSpec.HANDOFF_SHARE
             val nextRadius =
-                radius * (if (!node.isInstrumental && activeWord + 1 == lastWord) TimelineViewSpec.LAST_DOT_HANDOFF_SCALE else 1f)
+                radius * (if (!node.isInstrumental && nextWord == lastWord) TimelineViewSpec.LAST_DOT_HANDOFF_SCALE else 1f)
             handoff =
                 s.wordGlideFraction >= share ||
-                abs(ringX - node.slots[activeWord + 1].centerX) <= TimelineViewSpec.HANDOFF_RADII * nextRadius
+                abs(ringX - node.slots[nextWord].centerX) <= TimelineViewSpec.HANDOFF_RADII * nextRadius
         }
         for (k in 0 until count) {
             val w = offset + k
@@ -452,11 +453,11 @@ internal class TimelineStage {
                     }
 
                     i != index || leadIn || s.connectorFraction > TimelineViewSpec.OWN_DOT_UNTIL -> {
-                        i == index + 1 && k == 0 && !leadIn && s.connectorFraction >= TimelineViewSpec.NEXT_DOT_FROM
+                        i == index + 1 && k == s.entryWordIndex && !leadIn && s.connectorFraction >= TimelineViewSpec.NEXT_DOT_FROM
                     }
 
                     handoff -> {
-                        k == activeWord + 1
+                        k == nextWord
                     }
 
                     else -> {
@@ -465,7 +466,7 @@ internal class TimelineStage {
                 }
             val wordLit = !est && !node.isInstrumental && i == index && !leadIn && !onConnector && k == activeWord
             // Paused before the song starts, the first dot breathes (the original's lead-in cue).
-            val breathe = !glow && !playing && leadIn && i == 0 && k == 0
+            val breathe = !glow && !playing && leadIn && i == 0 && k == activeWord
             val breath =
                 if (breathe) {
                     TimelineViewSpec.LEAD_IN_GLOW_BASE + TimelineViewSpec.LEAD_IN_GLOW_SPAN * timelinePulse(frameMs / 1000.0, 0)

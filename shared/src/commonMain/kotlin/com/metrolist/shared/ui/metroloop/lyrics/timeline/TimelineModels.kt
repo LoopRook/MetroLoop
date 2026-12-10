@@ -94,6 +94,17 @@ data class TimelinePlaybackSample(
     val connectorFraction: Float,
     /** The position is before the first phrase: the ring waits on the first word. */
     val isLeadInBeforeStart: Boolean,
+    /**
+     * The word the ring glides to and the glow hands to: the next word, or, when several words start together (T34 keeps
+     * reversed word times in reading order, so a word can start with the one before it or last zero), the last of them, the
+     * one that becomes active. The words it passes over count as sung once the ring passes their dots.
+     */
+    val nextWordIndex: Int = activeWordIndex + 1,
+    /**
+     * The word of the next phrase the ring arrives at over the connector: its first word, or the last of the words it starts
+     * with when several start together (T34). In the lead-in, [activeWordIndex] is the same word of the first phrase.
+     */
+    val entryWordIndex: Int = 0,
 ) {
     companion object {
         val LeadIn =

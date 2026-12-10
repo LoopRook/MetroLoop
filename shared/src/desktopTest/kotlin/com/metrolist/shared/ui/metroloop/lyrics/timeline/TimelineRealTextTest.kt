@@ -1,11 +1,13 @@
 package com.metrolist.shared.ui.metroloop.lyrics.timeline
 
+import androidx.compose.ui.InternalComposeUiApi
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.platform.registerSkikoComposeImplementation
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -31,6 +33,14 @@ import kotlin.test.assertTrue
  * [drawTimelineWords], and every word's ink must lie inside the box the placer gave it.
  */
 class TimelineRealTextTest {
+    // The desktop text and drawing backend, which a window normally installs.
+    @OptIn(InternalComposeUiApi::class)
+    private companion object {
+        init {
+            registerSkikoComposeImplementation()
+        }
+    }
+
     private val density = 2.625f
     private val stageW = 390.0
     private val stageH = 560.0

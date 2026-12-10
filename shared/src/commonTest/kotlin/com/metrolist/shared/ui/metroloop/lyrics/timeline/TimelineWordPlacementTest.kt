@@ -1,5 +1,6 @@
 package com.metrolist.shared.ui.metroloop.lyrics.timeline
 
+import com.metrolist.shared.ui.metroloop.lyrics.core.LineTiming
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -328,6 +329,132 @@ class TimelineWordPlacementTest {
             }
         }
         assertTrue(tapped > 20, "tapped $tapped pushed words outside their slots")
+    }
+
+    /** A word-synced phrase with the given (start, end) word times. */
+    private fun timedPhrase(
+        index: Int,
+        start: Long,
+        end: Long,
+        times: List<Pair<Long, Long>>,
+    ): TimelinePhrase {
+        val words = times.mapIndexed { k, (s, e) -> tword("r$index$k", s, e, k) }
+        return TimelinePhrase(
+            index,
+            start,
+            end,
+            words.joinToString(" ") {
+                it.text
+            },
+            words,
+            TimelinePhraseKind.LYRIC,
+            LineTiming.WORD,
+            false,
+            false,
+            index,
+        )
+    }
+
+    /**
+     * Times as T34 leaves them when a provider's word times ran backwards: kept in reading order, a word starting with the one
+     * before it, and words lasting zero. Phrase 1 starts with three words at once; the lead-in waits before phrase 0.
+     */
+    private fun repairedPlan(): TimelinePlan =
+        planOf(
+            timedPhrase(
+                0,
+                1_000,
+                4_000,
+                listOf(
+                    1_000L to 1_600L,
+                    1_600L to 1_600L,
+                    1_600L to 2_200L,
+                    2_200L to 2_200L,
+                    2_200L to 2_200L,
+                    2_200L to 3_000L,
+                    3_000L to 4_000L,
+                ),
+            ),
+            timedPhrase(1, 4_000, 6_000, listOf(4_000L to 4_000L, 4_000L to 4_000L, 4_000L to 6_000L)),
+            timedPhrase(2, 6_050, 8_000, listOf(6_050L to 6_600L, 6_600L to 6_600L, 6_600L to 8_000L)),
+        )
+
+    @Test
+    fun wordsThatStartTogetherOrLastZeroKeepTheRoomAndTheHandover() {
+        val plan = repairedPlan()
+        val world = worldOf(plan)
+        val stage = stageOf(plan, world)
+        val placer = TimelineWordPlacer()
+        // The words the ring passes over: each starts with a later word, so it is never the one sung.
+        val passedOver = setOf(0 to 1, 0 to 3, 0 to 4, 1 to 0, 1 to 1, 2 to 1)
+        var nanos = 1_000_000_000L
+        var t = 0.0
+        var lastPhrase = -1
+        var lastWord = -1
+        var lastRing = 0.0
+        val handovers = HashSet<Pair<Int, Int>>()
+        while (t < 8_500.0) {
+            nanos += 16_666_667L
+            t += 16.666667
+            stage.step(nanos, t.toLong(), playing = true, speed = 1f)
+            val s = stage.sample
+            val active = s.activePhraseIndex
+            val word = s.activeWordIndex
+            if (!s.isLeadInBeforeStart && (active to word) !in passedOver) handovers += active to word
+            assertTrue((active to word) !in passedOver || s.isLeadInBeforeStart, "word $word of phrase $active is sung at $t ms")
+            // At every handover the ring is already on the word that takes over: it never jumps over a passed-over word.
+            if (lastPhrase >= 0 && (active != lastPhrase || word != lastWord) && !s.isLeadInBeforeStart) {
+                val slot = world.nodes[active].slots[word].centerX
+                assertTrue(
+                    abs(lastRing - slot) < 12.0,
+                    "the ring was ${abs(lastRing - slot)} dp from word $word of phrase $active at $t ms",
+                )
+            }
+            lastPhrase = active
+            lastWord = word
+            lastRing = stage.ringX
+            for ((i, k) in passedOver) assertEquals(0f, stage.wordGlow[stage.wordOffset[i] + k], "word $k of phrase $i glows at $t ms")
+            for (i in stage.visibleFirst..stage.visibleLast) {
+                if (!placer.place(stage, i)) continue
+                assertNoOverlap(placer, world.nodes[i].direction, "phrase $i, $t ms")
+                if (placer.current >= 0) assertEquals(word, placer.current, "the bold word of phrase $i at $t ms")
+            }
+        }
+        // Every word that is sung took its turn.
+        assertEquals(setOf(0 to 0, 0 to 2, 0 to 5, 0 to 6, 1 to 2, 2 to 0, 2 to 2), handovers)
+    }
+
+    @Test
+    fun thePlannerKeepsRepairedWordsInReadingOrder() {
+        // T34's repaired rows reach the planner as they are: every word kept, in order, starts never going back.
+        val words =
+            listOf(
+                sw("one", 1_000, 1_600),
+                sw("two", 1_600, 1_600),
+                sw("three", 1_600, 2_200),
+                sw("four", 2_200, 2_200),
+                sw("five", 2_200, 3_000),
+            )
+        val phrase = planTimeline(listOf(lineRow(1_000, 3_000, "one two three four five", words))).phrases.single()
+        assertEquals(listOf("one", "two", "three", "four", "five"), phrase.words.map { it.text })
+        assertTrue(phrase.words.zipWithNext().all { (a, b) -> b.startMs >= a.startMs })
+        assertTrue(phrase.hasGenuineWordSync)
+    }
+
+    @Test
+    fun theLeadInWaitsOnTheWordThePhraseStartsOn() {
+        val plan = planOf(timedPhrase(0, 1_000, 3_000, listOf(1_000L to 1_000L, 1_000L to 2_000L, 2_000L to 3_000L)))
+        val stage = stageOf(plan, worldOf(plan))
+        stage.step(1_000_000_000L, 500L, playing = true, speed = 1f)
+        assertTrue(stage.sample.isLeadInBeforeStart)
+        assertEquals(
+            stage.world!!
+                .nodes[0]
+                .slots[1]
+                .centerX,
+            stage.ringX,
+            1e-9,
+        )
     }
 
     /** Word [k] at glow [g], drawn in the focused phrase: grown by the glow, as the stage draws it. */

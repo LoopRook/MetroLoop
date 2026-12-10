@@ -31,12 +31,19 @@ class TimelineInterpolator(
 ) {
     private val starts = LongArray(phrases.size) { phrases[it].startMs }
 
+    // Before the first phrase the ring waits on the word it will start on.
+    private val leadIn =
+        phrases.firstOrNull()?.let { first ->
+            val entry = entryWordIndex(first.words)
+            TimelinePlaybackSample.LeadIn.copy(activeWordIndex = entry, nextWordIndex = entry + 1)
+        } ?: TimelinePlaybackSample.LeadIn
+
     fun sample(positionMs: Long): TimelinePlaybackSample = sample(positionMs.toDouble())
 
     fun sample(positionMs: Double): TimelinePlaybackSample {
         if (phrases.isEmpty()) return TimelinePlaybackSample.LeadIn
         val pos = if (positionMs.isNaN()) 0.0 else positionMs
-        if (pos < starts[0]) return TimelinePlaybackSample.LeadIn
+        if (pos < starts[0]) return leadIn
         val index = activePhraseIndexAt(pos)
         val phrase = phrases[index]
         val next = phrases.getOrNull(index + 1)
@@ -93,6 +100,7 @@ class TimelineInterpolator(
             phraseRailFraction = 1f,
             connectorFraction = clamp01(connector).toFloat(),
             isLeadInBeforeStart = false,
+            entryWordIndex = entryWordIndex(next.words),
         )
     }
 
@@ -118,8 +126,10 @@ class TimelineInterpolator(
                 else -> start + FALLBACK_WORD_MS
             }
         val glide = clamp01((pos - start) / max(glideEnd - start, 1.0))
+        // The word that becomes active when the next start comes: the last of the words starting then (T34).
+        val target = if (nextWord != null) activeWordIndexAt(words, nextWord.startMs.toDouble()) else wordIndex + 1
         val connector = if (wordIndex == words.lastIndex && next != null) tailConnector(phrase, word, next, pos, glide) else 0.0
-        val baseRail = if (words.size == 1) glide else (wordIndex + glide) / words.size
+        val baseRail = if (words.size == 1) glide else (wordIndex + glide * (target - wordIndex).coerceAtLeast(1)) / words.size
         // The rail runs on into the connector instead of jumping to 1, so the lit track never snaps.
         val rail = (baseRail + (1.0 - baseRail) * clamp01(connector)).toFloat()
         return TimelinePlaybackSample(
@@ -130,6 +140,8 @@ class TimelineInterpolator(
             phraseRailFraction = rail,
             connectorFraction = clamp01(connector).toFloat(),
             isLeadInBeforeStart = false,
+            nextWordIndex = target,
+            entryWordIndex = if (next != null) entryWordIndex(next.words) else 0,
         )
     }
 
@@ -158,10 +170,16 @@ class TimelineInterpolator(
         return (glide - CONNECTOR_START_FRACTION) / (1.0 - CONNECTOR_START_FRACTION)
     }
 
+    /**
+     * The word sung at [pos]: the last word that has started. Before the first word starts it is the word the phrase starts
+     * on ([entryWordIndex]), so the ring does not wait on a word that is passed over the moment singing begins.
+     */
     private fun activeWordIndexAt(
         words: List<TimelineWord>,
         pos: Double,
     ): Int {
+        if (words.isEmpty()) return 0
+        if (pos < words[0].startMs) return entryWordIndex(words)
         var lo = 0
         var hi = words.size - 1
         var found = 0
@@ -175,6 +193,14 @@ class TimelineInterpolator(
             }
         }
         return found
+    }
+
+    /** The word a phrase starts on: its first word, or the last of the words that start with it (T34 keeps such words in order). */
+    private fun entryWordIndex(words: List<TimelineWord>): Int {
+        if (words.isEmpty()) return 0
+        var k = 0
+        while (k + 1 < words.size && words[k + 1].startMs <= words[0].startMs) k++
+        return k
     }
 
     companion object {

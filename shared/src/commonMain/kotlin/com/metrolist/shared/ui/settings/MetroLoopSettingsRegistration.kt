@@ -23,6 +23,7 @@ import com.metrolist.shared.settings.PlayerStylePreset
 import com.metrolist.shared.settings.ProgressBarStyle
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.settings.SongTransitionStyle
+import com.metrolist.shared.settings.TimelineColorSource
 import com.metrolist.shared.settings.applyMetroLoopStyle
 import com.metrolist.shared.settings.isLyricsRowOverridden
 import com.metrolist.shared.settings.isOverriddenByMetroLoop
@@ -125,7 +126,7 @@ internal fun SettingsPageRegistryBuilder.metroLoopStyleGroup(
 }
 
 /**
- * The lyrics style and its blur, at the top of Settings > Lyrics next to the preview, which follows the style (T32; they used to sit
+ * The lyrics style, its blur and (with Timeline) the Timeline colours, at the top of Settings > Lyrics next to the preview, which follows the style (T32; they used to sit
  * in Appearance > MetroLoop style). The style is its own option, outside the presets: choosing a preset never changes it (plan 5.2).
  * Not on desktop, where no fork style draws. The keys (`metroloop_lyrics_style`, `metroloop_lyrics_blur`) are unchanged.
  */
@@ -165,6 +166,28 @@ internal fun SettingsPageRegistryBuilder.metroLoopLyricsGroup(
             ) {
                 settings.metroLoopLyricsBlur = it
             }
+        }
+        // T33: where Timeline takes its ribbon, word-tint and glow colours. Only Timeline uses it, so only it shows it.
+        if (lyricsStyle == MetroLoopLyricsStyle.TIMELINE) {
+            val colorChoices =
+                TimelineColorSource.entries.map { source ->
+                    SettingsChoice(
+                        source.name,
+                        when (source) {
+                            TimelineColorSource.ALBUM_ART -> stringResource(Res.string.metroloop_timeline_colors_album_art)
+                            TimelineColorSource.APP_THEME -> stringResource(Res.string.metroloop_timeline_colors_app_theme)
+                        },
+                    )
+                }
+            val colors = settings.metroLoopTimelineColors
+            choice(
+                id = "metroloopTimelineColors",
+                title = stringResource(Res.string.metroloop_timeline_colors),
+                description = stringResource(Res.string.metroloop_timeline_colors_desc),
+                valueLabel = colorChoices.first { it.id == colors.name }.label,
+                choices = colorChoices,
+                selectedChoiceId = colors.name,
+            ) { settings.metroLoopTimelineColors = TimelineColorSource.valueOf(it) }
         }
     }
 }
