@@ -52,6 +52,23 @@ class KineticViewSpecTest {
         pin(0.72f, KineticViewSpec.OUTLINE_REST_ALPHA, "KV:11217 outline before it lights")
     }
 
+    /**
+     * T34, a deliberate difference from the recording: in the recorded view every word of the active line is drawn at its full ink
+     * (white, connectors White@0.92, outlines White@0.72 until lit; pinned above and unchanged). MetroLoop draws each word of a line
+     * with real word times at a share of that ink: dimmer before it is sung, full while it is the current word (with a soft glow),
+     * in between after. These shares are chosen, not recorded (see the T34 report); the timings reuse recorded ones.
+     */
+    @Test
+    fun wordFocusIsADeliberateDifference() {
+        pin(0.5f, KineticFocusSpec.UPCOMING_LEVEL, "chosen (T34): about the next line's falloff alpha, 0.46")
+        pin(1f, KineticFocusSpec.CURRENT_LEVEL, "chosen (T34): the recorded full ink")
+        pin(0.75f, KineticFocusSpec.SUNG_LEVEL, "chosen (T34)")
+        pin(0.55f, KineticFocusSpec.GLOW_ALPHA, "chosen (T34)")
+        pin(10f, KineticFocusSpec.GLOW_RADIUS_DP, "chosen (T34)")
+        assertEquals(KineticProgress.LEAD_IN_MS, KineticFocusSpec.LIGHT_IN_MS, "the recorded 95 ms word lead-in")
+        assertEquals(KineticProgress.HIGHLIGHT_EXIT_ACTIVE_MS.toLong(), KineticFocusSpec.SETTLE_MS, "the recorded 160 ms highlight exit")
+    }
+
     @Test
     fun wordLook() {
         pin(0.85f, KineticViewSpec.PROGRESS_AT_REST, "KV:11862 progress outside the active and focus blocks")

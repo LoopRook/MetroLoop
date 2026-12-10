@@ -35,6 +35,20 @@ private val KnownPlaceholders =
         "lyrics_not_found_v2",
     )
 
+/**
+ * [words] in reading order with their times made non-decreasing: a word that starts before the word before it starts with it, and a
+ * word that ends before it starts lasts zero. Words already in order are returned unchanged (T34).
+ */
+internal fun repairWordOrder(words: List<WordTimestamp>): List<WordTimestamp> {
+    var floor = Double.NEGATIVE_INFINITY
+    return words.map { word ->
+        val start = maxOf(word.startTime, floor)
+        floor = start
+        val end = maxOf(word.endTime, start)
+        if (start == word.startTime && end == word.endTime) word else word.copy(startTime = start, endTime = end)
+    }
+}
+
 private fun normalizePlaceholder(text: String): String = text.trim().trimEnd('.', '…', ' ').lowercase()
 
 private fun normalizeForCompare(text: String): String = text.filter { it.isLetterOrDigit() }.lowercase()
@@ -230,14 +244,20 @@ private class RowBuilder(
 
     private fun entryTimeMs(time: Long): Long = time - offsetMs
 
+    /**
+     * The timed words of a line, in the order they are read. A line counts as word-timed when at least one word has a real span.
+     * Times that run backwards (T34: a word that starts before the word before it, or ends before it starts, as some TTML from
+     * lrc.red does) are repaired forwards: such a word starts with the word before it and lasts at least zero. It used to be dropped
+     * (end before start) or moved to the front of the line (sorted by start), so the line lost a word or read in the wrong order.
+     */
     private fun realWords(
         entry: LyricsEntry,
         background: Boolean?,
-    ): List<WordTimestamp> =
-        entry.words
-            .orEmpty()
-            .filter { (background == null || it.isBackground == background) && !it.isLineTimed && it.endTime > it.startTime }
-            .sortedBy { it.startTime }
+    ): List<WordTimestamp> {
+        val timed = entry.words.orEmpty().filter { (background == null || it.isBackground == background) && !it.isLineTimed }
+        if (timed.none { it.endTime > it.startTime }) return emptyList()
+        return repairWordOrder(timed)
+    }
 
     /** Start of a line: its time, or an earlier real word, never before the start of the song. */
     private fun startOf(
