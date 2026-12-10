@@ -56,13 +56,23 @@ class TimelineWordPlacementTest {
         word: Int,
     ): Float = 1.06f + 0.04f * ((phrase + word) % 5)
 
-    private fun worldOf(
-        plan: TimelinePlan,
-        withBold: Boolean = true,
-    ): TimelineWorld {
+    private fun worldOf(plan: TimelinePlan): TimelineWorld {
         val normal = plan.phrases.map { p -> p.words.indices.map { normalWidth(p.index, it) } }
-        val bold = plan.phrases.map { p -> p.words.indices.map { normalWidth(p.index, it) * boldShare(p.index, it) } }
-        return TimelineWorldLayout.build(plan, normal, PhoneMetrics, stageW, if (withBold) bold else null)
+        return TimelineWorldLayout.build(plan, normal, PhoneMetrics, stageW)
+    }
+
+    /** A stage bound to [plan] with every phrase's ExtraBold widths in, as the view gives them (before the fit scale). */
+    private fun stageOf(
+        plan: TimelinePlan,
+        world: TimelineWorld,
+        withBold: Boolean = true,
+    ): TimelineStage {
+        val stage = TimelineStage()
+        stage.bind(plan, world, stageW, stageH, anchor, 0L)
+        if (withBold) {
+            for (i in 0 until plan.size) stage.setBoldWidths(i) { k -> normalWidth(i, k) * boldShare(i, k) }
+        }
+        return stage
     }
 
     /** Checks the placed row: in reading order, each drawn word ends at least [minGap] before the next begins. */
@@ -83,8 +93,7 @@ class TimelineWordPlacementTest {
         val plan = hardPlan()
         val world = worldOf(plan)
         assertTrue(world.nodes.any { n -> n.slots.any { it.scale < 1.0 } }, "the song has a word scaled down to fit")
-        val stage = TimelineStage()
-        stage.bind(plan, world, stageW, stageH, anchor, 0L)
+        val stage = stageOf(plan, world)
         val placer = TimelineWordPlacer()
         var nanos = 1_000_000_000L
         var t = 0.0
@@ -106,8 +115,7 @@ class TimelineWordPlacementTest {
     fun whileBrowsingAndInReducedMotionNoWordsOverlapEither() {
         val plan = hardPlan()
         val world = worldOf(plan)
-        val stage = TimelineStage()
-        stage.bind(plan, world, stageW, stageH, anchor, 0L)
+        val stage = stageOf(plan, world)
         val placer = TimelineWordPlacer()
         var nanos = 1_000_000_000L
 
@@ -129,12 +137,12 @@ class TimelineWordPlacementTest {
         repeat(60) { frame(4_200L + it * 9L) }
     }
 
-    @Test
-    fun theWordsSlideSmoothlyAndTheBoldSwitchMovesNothing() {
+    /** The most any word moves against its slot in one frame, over the whole song (the camera's own motion left out). */
+    private fun mostSlidePerFrame(motion: Boolean): Double {
         val plan = hardPlan()
         val world = worldOf(plan)
-        val stage = TimelineStage()
-        stage.bind(plan, world, stageW, stageH, anchor, 0L)
+        val stage = stageOf(plan, world)
+        stage.setMotion(motion)
         val placer = TimelineWordPlacer()
         var nanos = 1_000_000_000L
         var t = 0.0
@@ -147,7 +155,6 @@ class TimelineWordPlacementTest {
             for (i in stage.visibleFirst..stage.visibleLast) {
                 if (!placer.place(stage, i)) continue
                 for (k in 0 until placer.count) {
-                    // Measured against the slot, so the camera's own motion is left out.
                     val shift = placer.centerX[k] - world.nodes[i].slots[k].centerX
                     val key = i * 1000L + k
                     last[key]?.let { most = maxOf(most, abs(shift - it)) }
@@ -155,17 +162,30 @@ class TimelineWordPlacementTest {
                 }
             }
         }
+        return most
+    }
+
+    @Test
+    fun theWordsSlideSmoothlyAndTheBoldSwitchMovesNothing() {
         // The push follows the glow, which rises 23% of the way per frame (WORD_GLOW_RISE): the widest word here (312 dp after
         // fitting, 22% wider in ExtraBold, growing 13%) can push about 6 dp in one frame. A bold width snapping in would move its
         // neighbours by half the bold difference at once, up to 30 dp here.
+        val most = mostSlidePerFrame(motion = true)
         assertTrue(most < 8.0, "a word slid $most dp in one frame")
     }
 
     @Test
+    fun underReducedMotionTheLineDoesNotHopAtEachWord() {
+        // Review L1: the word glows still ease with motion off, so the room changes as smoothly as with motion on. Snapping
+        // them moved the rest of the line by the sung word's whole growth in one frame (about 20 dp for the widest word here).
+        val most = mostSlidePerFrame(motion = false)
+        assertTrue(most < 8.0, "a word slid $most dp in one frame with reduced motion")
+    }
+
+    @Test
     fun aGrownWordPushesItsNeighboursAsideAndKeepsItsOwnPlace() {
-        val slots = slotsOf(listOf(40.0, 150.0, 40.0), bold = listOf(44.0, 168.0, 44.0))
-        val placer = TimelineWordPlacer()
-        placer.reserve(3)
+        val slots = slotsOf(listOf(40.0, 150.0, 40.0))
+        val placer = placerWithBold(listOf(44.0, 168.0, 44.0))
         for (k in 0 until 3) grow(placer, k, 0f)
         grow(placer, 1, 1f)
         placer.placeRow(slots, 3, direction = 1, spacingDp = spacing, bold = 1)
@@ -174,7 +194,7 @@ class TimelineWordPlacementTest {
         assertTrue(placer.centerX[2] > slots[2].centerX, "the word after moves on")
         assertNoOverlap(placer, 1, "grown")
         // Right to left: the same, mirrored.
-        val rtl = slotsOf(listOf(40.0, 150.0, 40.0), bold = listOf(44.0, 168.0, 44.0), direction = -1)
+        val rtl = slotsOf(listOf(40.0, 150.0, 40.0), direction = -1)
         placer.placeRow(rtl, 3, direction = -1, spacingDp = spacing, bold = 1)
         assertTrue(placer.centerX[0] > rtl[0].centerX && placer.centerX[2] < rtl[2].centerX)
         assertNoOverlap(placer, -1, "grown, right to left")
@@ -182,9 +202,8 @@ class TimelineWordPlacementTest {
 
     @Test
     fun whichWordIsBoldNeverMovesAnything() {
-        val slots = slotsOf(listOf(120.0, 90.0, 60.0, 15.0), bold = listOf(140.0, 101.0, 66.0, 17.0))
-        val placer = TimelineWordPlacer()
-        placer.reserve(4)
+        val slots = slotsOf(listOf(120.0, 90.0, 60.0, 15.0))
+        val placer = placerWithBold(listOf(140.0, 101.0, 66.0, 17.0))
         val glows = floatArrayOf(0.4f, 1f, 0f, 0.15f)
         val centres =
             (-1..3).map { bold ->
@@ -199,9 +218,8 @@ class TimelineWordPlacementTest {
     @Test
     fun restingWordsKeepEvenGapsOnTheirSlots() {
         // Each ExtraBold here is at most 8 dp wider (the gap less the least air), so nothing moves at rest.
-        val slots = slotsOf(listOf(9.0, 160.0, 40.0, 90.0), bold = listOf(9.8, 167.0, 43.0, 97.0))
-        val placer = TimelineWordPlacer()
-        placer.reserve(4)
+        val slots = slotsOf(listOf(9.0, 160.0, 40.0, 90.0))
+        val placer = placerWithBold(listOf(9.8, 167.0, 43.0, 97.0))
         for (k in 0 until 4) grow(placer, k, 0f)
         placer.placeRow(slots, 4, direction = 1, spacingDp = spacing, bold = -1)
         for (k in 0 until 4) assertEquals(slots[k].centerX, placer.centerX[k], 1e-9, "word $k rests on its slot")
@@ -214,9 +232,8 @@ class TimelineWordPlacementTest {
     @Test
     fun aMuchWiderExtraBoldOnlyAddsItsExcessToTheGap() {
         // 180 dp Normal, 200 dp ExtraBold: 10 dp more each side, of which 4 fit in the gap; 6 dp more air each side at rest.
-        val slots = slotsOf(listOf(40.0, 180.0, 40.0), bold = listOf(40.0, 200.0, 40.0))
-        val placer = TimelineWordPlacer()
-        placer.reserve(3)
+        val slots = slotsOf(listOf(40.0, 180.0, 40.0))
+        val placer = placerWithBold(listOf(40.0, 200.0, 40.0))
         for (k in 0 until 3) grow(placer, k, 0f)
         placer.placeRow(slots, 3, direction = 1, spacingDp = spacing, bold = -1)
         val slack = (spacing - minGap) / 2.0
@@ -227,17 +244,9 @@ class TimelineWordPlacementTest {
     @Test
     fun theRingAndTheCameraNeverMoveForTheWordsRoom() {
         val plan = hardPlan()
-        val withBold = worldOf(plan, withBold = true)
-        val without = worldOf(plan, withBold = false)
-        for (i in 0 until plan.size) {
-            assertEquals(without.nodes[i].entryX, withBold.nodes[i].entryX)
-            assertEquals(without.nodes[i].exitX, withBold.nodes[i].exitX)
-            assertEquals(without.nodes[i].slots.map { it.centerX }, withBold.nodes[i].slots.map { it.centerX })
-        }
-        val a = TimelineStage()
-        val b = TimelineStage()
-        a.bind(plan, withBold, stageW, stageH, anchor, 0L)
-        b.bind(plan, without, stageW, stageH, anchor, 0L)
+        val world = worldOf(plan)
+        val a = stageOf(plan, world, withBold = true)
+        val b = stageOf(plan, world, withBold = false)
         var nanos = 1_000_000_000L
         var t = 0.0
         while (t < 17_000.0) {
@@ -252,13 +261,73 @@ class TimelineWordPlacementTest {
     }
 
     @Test
-    fun theLayoutKeepsTheBoldWidthAtTheFitScale() {
+    fun theBoldWidthTakesTheFitScale() {
         val plan = planOf(lyric(0, 0, 1_000, wordCount = 2))
-        val world = TimelineWorldLayout.build(plan, listOf(listOf(400f, 50f)), PhoneMetrics, stageW, listOf(listOf(440f, 55f)))
+        val world = TimelineWorldLayout.build(plan, listOf(listOf(400f, 50f)), PhoneMetrics, stageW)
+        val stage = TimelineStage()
+        stage.bind(plan, world, stageW, stageH, anchor, 0L)
+        stage.setBoldWidths(0) { k -> if (k == 0) 440f else 55f }
         val slot = world.nodes[0].slots[0]
         assertTrue(slot.scale < 1.0)
-        assertEquals(440.0 * slot.scale, slot.boldWidthDp, 1e-6)
-        assertEquals(55.0, world.nodes[0].slots[1].boldWidthDp, 1e-6)
+        val placer = TimelineWordPlacer()
+        assertTrue(placer.place(stage, 0))
+        assertEquals(440.0 * slot.scale, placer.boldWidth[0], 1e-4)
+        assertEquals(55.0, placer.boldWidth[1], 1e-4)
+    }
+
+    @Test
+    fun aPhraseIsNotPlacedUntilItsBoldWidthsAreIn() {
+        // Review M1: the ExtraBold widths arrive after the ribbon is built; a phrase is drawn only once they are in, so its
+        // words never move when they arrive.
+        val plan = planOf(lyric(0, 0, 1_000, wordCount = 3), lyric(1, 1_000, 2_000, wordCount = 3))
+        val world = worldOf(plan)
+        val stage = TimelineStage()
+        stage.bind(plan, world, stageW, stageH, anchor, 0L)
+        val placer = TimelineWordPlacer()
+        assertTrue(!stage.boldWidthsReady(0) && !placer.place(stage, 0))
+        stage.setBoldWidths(0) { 30f }
+        assertTrue(stage.boldWidthsReady(0) && placer.place(stage, 0))
+        assertTrue(!placer.place(stage, 1), "phrase 1 still waits")
+        // A new layout (an offset change) starts again from nothing.
+        stage.bind(plan, worldOf(plan), stageW, stageH, anchor, 0L)
+        assertTrue(!stage.boldWidthsReady(0))
+    }
+
+    @Test
+    fun aPushedWordIsTappedWhereItIsDrawn() {
+        // Review L3: the touch boxes follow the drawn words, not the slots, while the sung word pushes its neighbours aside.
+        val plan = hardPlan()
+        val world = worldOf(plan)
+        val stage = stageOf(plan, world)
+        val placer = TimelineWordPlacer()
+        val slack = spacing / 2.0
+        val textHeight = PhoneMetrics.primaryLineHeightSp.toDouble()
+        var nanos = 1_000_000_000L
+        var t = 0.0
+        var tapped = 0
+        while (t < 17_000.0) {
+            nanos += 16_666_667L
+            t += 16.666667
+            stage.step(nanos, t.toLong(), playing = true, speed = 1f)
+            for (i in stage.visibleFirst..stage.visibleLast) {
+                if (!placer.place(stage, i)) continue
+                val node = world.nodes[i]
+                for (k in 0 until placer.count) {
+                    val slot = node.slots[k]
+                    // The drawn word's outer edge, just inside it, where the slot's own touch box no longer reaches.
+                    val outward = if (placer.centerX[k] > slot.centerX) 1.0 else -1.0
+                    val x = placer.centerX[k] + outward * (placer.halfWidth[k] - 0.5)
+                    val slotEdge = if (outward > 0) slot.leftX + slot.widthDp + slack else slot.leftX - slack
+                    if (outward * (x - slotEdge) <= 0.0) continue
+                    val y = node.y + PhoneMetrics.railOffsetDp + textHeight / 2.0
+                    val hit = stage.hitTest(x - stage.cameraX + stageW / 2.0, y - stage.cameraY + anchor, textHeight)
+                    assertEquals(i, timelineHitPhrase(hit), "phrase at $t ms")
+                    assertEquals(k, timelineHitWord(hit), "phrase $i word $k at $t ms")
+                    tapped++
+                }
+            }
+        }
+        assertTrue(tapped > 20, "tapped $tapped pushed words outside their slots")
     }
 
     /** Word [k] at glow [g], drawn in the focused phrase: grown by the glow, as the stage draws it. */
@@ -274,14 +343,21 @@ class TimelineWordPlacementTest {
     /** Slots laid out as the world layout does: [spacing] between Normal widths, from x = 0 in [direction]. */
     private fun slotsOf(
         widths: List<Double>,
-        bold: List<Double>,
         direction: Int = 1,
     ): List<TimelineWordSlot> {
         var cursor = 0.0
-        return widths.mapIndexed { k, w ->
+        return widths.map { w ->
             val c = direction * (cursor + w / 2.0)
             cursor += w + spacing
-            TimelineWordSlot(c, c - w / 2.0, w, 1.0, bold[k])
+            TimelineWordSlot(c, c - w / 2.0, w, 1.0)
         }
+    }
+
+    /** A placer with room for [bold].size words and those ExtraBold widths (dp, at the fit scale). */
+    private fun placerWithBold(bold: List<Double>): TimelineWordPlacer {
+        val placer = TimelineWordPlacer()
+        placer.reserve(bold.size)
+        for (k in bold.indices) placer.boldWidth[k] = bold[k]
+        return placer
     }
 }

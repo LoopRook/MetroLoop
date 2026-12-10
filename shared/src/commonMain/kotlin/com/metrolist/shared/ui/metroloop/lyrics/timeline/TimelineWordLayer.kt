@@ -28,8 +28,9 @@ import com.metrolist.shared.ui.metroloop.lyrics.core.LyricsFace
 /**
  * The text layouts of one song's words, per face and weight: the Normal layout gives the width the ribbon is laid out with
  * and is what the canvas draws; the ExtraBold layout is the current word's, and its width is the room the sung word is given.
- * Both are measured when the song is laid out, so a frame measures nothing. Keep one cache per song and typography (font, size, letter spacing, density).
- * Main thread only.
+ * The Normal layouts are made when the song is laid out, the ExtraBold ones as the phrases come within reach
+ * ([measureTimelineBoldWidths]); the draw measures nothing. Keep one cache per song and typography (font, size, letter
+ * spacing, density). Main thread only.
  */
 internal class TimelineTextCache(
     private val measurer: TextMeasurer,
@@ -91,6 +92,53 @@ internal class TimelineTextCache(
 }
 
 /**
+ * Gives [stage] the ExtraBold widths of the phrases the next draw can show: the visible range and the active phrase with its
+ * neighbours, the active phrase first and then outward. New layouts stop at [budget] once a phrase is finished, and the rest
+ * follow on the next frames. Call it after each frame step and bind, before the draw (main thread). Returns true when every
+ * phrase in reach has its widths.
+ *
+ * A phrase is drawn only once its widths are in (T33 review M1): opening a song measures the Normal weight alone, as before
+ * T33, and the words never move when the ExtraBold widths arrive. In play a phrase comes within reach well off screen (the
+ * visible range runs 0.65 of the stage beyond each edge), so this is a handful of layouts every few seconds; after a seek or
+ * a fast drag the phrases nearest the ring come first.
+ */
+internal fun TimelineTextCache.measureTimelineBoldWidths(
+    stage: TimelineStage,
+    faces: Array<LyricsFace>,
+    density: Float,
+    budget: Int = TimelineViewSpec.MEASURE_LAYOUTS_PER_FRAME,
+): Boolean {
+    val world = stage.world ?: return true
+    val plan = stage.plan
+    if (world.size == 0 || plan.size != world.size) return true
+    val lastIndex = world.size - 1
+    val active = stage.sample.activePhraseIndex.coerceIn(0, lastIndex)
+    val lo = minOf(stage.visibleFirst, active - 1).coerceIn(0, lastIndex)
+    val hi = maxOf(stage.visibleLast, active + 1).coerceIn(0, lastIndex)
+    var made = 0
+    for (d in 0..maxOf(active - lo, hi - active)) {
+        for (side in 0..1) {
+            if (d == 0 && side == 1) continue
+            val i = if (side == 0) active + d else active - d
+            if (i < lo || i > hi || stage.boldWidthsReady(i)) continue
+            if (made >= budget) return false
+            val phrase = plan.phrases[i]
+            val face = faces.getOrElse(i) { LyricsFace.SYSTEM }
+            stage.setBoldWidths(i) { k ->
+                val word = phrase.words.getOrNull(k)
+                if (word == null || phrase.isInstrumental) {
+                    Float.NaN
+                } else {
+                    if (!hasBold(face, word.text)) made++
+                    boldWidthDp(face, word.text, density)
+                }
+            }
+        }
+    }
+    return true
+}
+
+/**
  * Draws the words of the visible lyric phrases as the original: each word hangs from its track, its top edge
  * [TimelineMetrics.railOffsetDp] below it, centred where [TimelineWordPlacer] puts it (its slot, unless a growing word
  * needs the room) and scaled about its own top centre. Ours, unlike the original: the sung word never overlaps.
@@ -119,12 +167,13 @@ internal fun DrawScope.drawTimelineWords(
     val lastIndex = world.size - 1
     val first = stage.visibleFirst.coerceIn(0, lastIndex)
     val last = stage.visibleLast.coerceIn(first, lastIndex)
-    // Glow pass first (it lies under the words), then the words.
-    for (pass in 0..1) {
-        for (i in first..last) {
-            if (!placer.place(stage, i)) continue
-            drawPhraseWords(stage, world, plan.phrases[i], i, text, faces.getOrElse(i) { LyricsFace.SYSTEM }, palette, placer, pass == 0)
-        }
+    // Each phrase is placed once, then drawn: its glow pass first (it lies under its words), then its words. Phrases sit on
+    // separate rows (a step apart, far more than the 10 px glow), so one phrase's glow never reaches another's words.
+    for (i in first..last) {
+        if (!placer.place(stage, i)) continue
+        val face = faces.getOrElse(i) { LyricsFace.SYSTEM }
+        drawPhraseWords(stage, world, plan.phrases[i], i, text, face, palette, placer, glowPass = true)
+        drawPhraseWords(stage, world, plan.phrases[i], i, text, face, palette, placer, glowPass = false)
     }
 }
 

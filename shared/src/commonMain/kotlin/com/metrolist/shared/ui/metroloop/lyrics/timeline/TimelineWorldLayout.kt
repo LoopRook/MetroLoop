@@ -23,17 +23,16 @@ data class WorldPoint(
 
 /**
  * Where one word sits in the world. [leftX] is the smaller x edge whichever way the phrase runs. [widthDp] is the
- * measured Normal width of the word and [boldWidthDp] its ExtraBold width, both times [scale]. The slots keep even gaps
- * between resting words; the sung word's growth is made room for when it is drawn ([TimelineWordPlacer]). [scale] is 1.0
- * for a word that fits; a word too wide for the stage has a smaller scale, and the view draws it with its font size (and
- * measured width) times [scale].
+ * measured Normal width of the word, times [scale]. The slots keep even gaps between resting words; the sung word's
+ * ExtraBold weight and growth are made room for when it is drawn ([TimelineWordPlacer]). [scale] is 1.0 for a word that
+ * fits; a word too wide for the stage has a smaller scale, and the view draws it with its font size (and measured width)
+ * times [scale].
  */
 data class TimelineWordSlot(
     val centerX: Double,
     val leftX: Double,
     val widthDp: Double,
     val scale: Double = 1.0,
-    val boldWidthDp: Double = widthDp,
 )
 
 /**
@@ -223,9 +222,8 @@ object TimelineWorldLayout {
      *
      * **Measuring.** [wordWidthsDp] is the measured width of every word, in dp, in the order of `plan.phrases[i].words`.
      * Measure the drawn style: the recorded Normal weight at `metrics.primaryTextSp` with its letter spacing, in the font
-     * that text will use. [boldWidthsDp] is the same in ExtraBold (the current word's weight); without it the bold width is
-     * taken as the Normal one. The slots keep even gaps; the sung word's growth is made room for when it is drawn
-     * ([TimelineWordPlacer]), so the ring and the camera never move for it. A width is a
+     * that text will use. The slots keep even gaps; the sung word's ExtraBold weight and growth are made room for when it is
+     * drawn ([TimelineWordPlacer]), so the ring and the camera never move for it. A width is a
      * function of (text, style, density) only, so it survives a plan rebuild: a lyric offset change must not re-measure
      * (use [TimelineWidthCache], or the `measure` overload below). A list of the wrong length for a phrase counts that
      * phrase as 0-wide for the words it lacks and is reported in [TimelineWorld.misalignedPhrases].
@@ -238,7 +236,6 @@ object TimelineWorldLayout {
         wordWidthsDp: List<List<Float>>,
         metrics: TimelineMetrics,
         stageWidthDp: Double = Double.POSITIVE_INFINITY,
-        boldWidthsDp: List<List<Float>>? = null,
     ): TimelineWorld {
         val nodes = ArrayList<TimelineNode>(plan.size)
         var previousExit = 0.0
@@ -253,8 +250,7 @@ object TimelineWorldLayout {
                 } else {
                     val widths = wordWidthsDp.getOrNull(i).orEmpty()
                     if (widths.size != phrase.words.size) misaligned++
-                    val bold = boldWidthsDp?.getOrNull(i)?.takeIf { it.size == widths.size }
-                    lyricNode(i, phrase, entry, dir, widths, bold, metrics, maxWord)
+                    lyricNode(i, phrase, entry, dir, widths, metrics, maxWord)
                 }
             nodes += node
             previousExit = node.exitX
@@ -276,7 +272,6 @@ object TimelineWorldLayout {
         entry: Double,
         dir: Int,
         widths: List<Float>,
-        boldWidths: List<Float>?,
         metrics: TimelineMetrics,
         maxWordDp: Double,
     ): TimelineNode {
@@ -295,13 +290,7 @@ object TimelineWorldLayout {
         val slots =
             w.mapIndexed { k, wordWidth ->
                 val center = entry + dir * (cursor + wordWidth / 2.0)
-                val bold =
-                    boldWidths
-                        ?.getOrNull(k)
-                        ?.toDouble()
-                        ?.takeIf { v -> v > 0.0 && v.isFinite() }
-                        ?.times(scales[k]) ?: wordWidth
-                val slot = TimelineWordSlot(center, center - wordWidth / 2.0, wordWidth, scales[k], bold)
+                val slot = TimelineWordSlot(center, center - wordWidth / 2.0, wordWidth, scales[k])
                 cursor += wordWidth + spacing
                 slot
             }

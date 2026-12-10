@@ -42,6 +42,10 @@ internal class TimelineWordPlacer {
     var appear = FloatArray(INITIAL)
         private set
 
+    /** Each word's ExtraBold width in dp, at its fit scale (its Normal width if the bold one is unknown). */
+    var boldWidth = DoubleArray(INITIAL)
+        private set
+
     /** Each word's glow (0..1): its growth and its glow pass. */
     var glow = FloatArray(INITIAL)
         private set
@@ -54,7 +58,7 @@ internal class TimelineWordPlacer {
 
     /**
      * Places the words of phrase [i] as [stage] stands. Returns false (and places nothing) for an instrumental, an unrevealed
-     * phrase or one with no words.
+     * phrase, one with no words, or one whose ExtraBold widths are not in yet ([TimelineStage.boldWidthsReady]).
      */
     fun place(
         stage: TimelineStage,
@@ -65,7 +69,7 @@ internal class TimelineWordPlacer {
         val world = stage.world ?: return false
         val phrase = stage.plan.phrases.getOrNull(i) ?: return false
         val node = world.nodes.getOrNull(i) ?: return false
-        if (phrase.isInstrumental) return false
+        if (phrase.isInstrumental || !stage.boldWidthsReady(i)) return false
         val r = stage.revealEased.getOrElse(i) { 0f }
         if (r <= 0.004f) return false
         val n = minOf(phrase.words.size, node.slots.size)
@@ -81,7 +85,11 @@ internal class TimelineWordPlacer {
         val phraseScale = stage.phraseScale(i)
         val offset = stage.wordOffset.getOrElse(i) { 0 }
         val glows = stage.wordGlow
+        val bolds = stage.boldWidthDp
         for (k in 0 until n) {
+            val slot = node.slots[k]
+            val b = if (offset + k < bolds.size) bolds[offset + k].toDouble() * slot.scale else Double.NaN
+            boldWidth[k] = if (b.isFinite() && b > 0.0) b else slot.widthDp
             val a = timelineWordReveal(r, k, n)
             val g = if (offset + k < glows.size) glows[offset + k].coerceIn(0f, 1f) else 0f
             val entry = if (a < 0.998f) TimelineViewSpec.ENTRY_SCALE + (1f - TimelineViewSpec.ENTRY_SCALE) * a else 1f
@@ -94,8 +102,8 @@ internal class TimelineWordPlacer {
     }
 
     /**
-     * The placement itself, from the scales already in [scale] and the glows in [glow], with word [bold] drawn ExtraBold (-1
-     * for none). Split out so tests can drive it directly.
+     * The placement itself, from the scales already in [scale], the glows in [glow] and the ExtraBold widths in [boldWidth],
+     * with word [bold] drawn ExtraBold (-1 for none). Split out so tests can drive it directly.
      */
     fun placeRow(
         slots: List<TimelineWordSlot>,
@@ -113,10 +121,11 @@ internal class TimelineWordPlacer {
         for (k in 0 until n) {
             val slot = slots[k]
             val sc = scale[k].toDouble()
-            halfWidth[k] = (if (k == current) slot.boldWidthDp else slot.widthDp) * sc / 2.0
+            val wide = max(boldWidth[k], slot.widthDp)
+            halfWidth[k] = (if (k == current) boldWidth[k] else slot.widthDp) * sc / 2.0
             // The room is worked out at full phrase size and full entry, from the growth alone: the phrase's focus scale steps
             // (0.8, 0.88, 1) when the active phrase changes, and a push that followed it would jump. Never less than drawn.
-            val reach = max(slot.boldWidthDp, slot.widthDp) * (1.0 + TimelineViewSpec.ACTIVE_GROWTH * glow[k]) / 2.0
+            val reach = wide * (1.0 + TimelineViewSpec.ACTIVE_GROWTH * glow[k]) / 2.0
             excess[k] = max(0.0, reach - (slot.widthDp / 2.0 + slack))
             total += excess[k]
         }
@@ -135,6 +144,7 @@ internal class TimelineWordPlacer {
         val size = max(n, centerX.size * 2)
         centerX = DoubleArray(size)
         halfWidth = DoubleArray(size)
+        boldWidth = DoubleArray(size)
         scale = FloatArray(size)
         appear = FloatArray(size)
         glow = FloatArray(size)
