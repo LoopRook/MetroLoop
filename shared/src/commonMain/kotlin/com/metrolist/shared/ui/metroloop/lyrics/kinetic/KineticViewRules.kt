@@ -158,6 +158,9 @@ internal object KineticViewSpec {
     const val MORPH_OUT_FADE_FROM = 0.35f
     const val MORPH_IN_FROM = 0.34f
     const val MORPH_IN_FADE = 0.28f
+
+    /** Chosen: frames the lyrics area must stay still before the list is corrected to the moved anchor. */
+    const val ANCHOR_SETTLE_FRAMES = 2
 }
 
 /** Text size scale from Metrolist's lyrics text size (default 36 sp gives 1). */
@@ -368,6 +371,26 @@ internal fun kineticBrowseShouldEnd(
     playing: Boolean,
 ): Boolean = playing && sinceInteractionMs >= LyricsMotionTokens.KINETIC_RESUME_MS
 
+/**
+ * The browse idle clock. It starts at the end of the drag; when playback resumes while browsing it starts again, so the list
+ * returns 4.5 s after the resume, not at once. Fed with the time since browsing began and whether the song plays.
+ */
+internal class KineticBrowseIdle(
+    playing: Boolean,
+) {
+    private var sinceMs = 0L
+    private var wasPlaying = playing
+
+    fun shouldEnd(
+        nowMs: Long,
+        playing: Boolean,
+    ): Boolean {
+        if (playing && !wasPlaying) sinceMs = nowMs
+        wasPlaying = playing
+        return kineticBrowseShouldEnd(nowMs - sinceMs, playing)
+    }
+}
+
 /** The instrumental row opens while the break is active, the focus, or the list is being browsed. */
 internal fun kineticInstrumentalOpen(
     active: Boolean,
@@ -427,13 +450,59 @@ internal fun kineticMorphInProgress(t: Float): Float =
 
 internal fun kineticMorphInAlpha(t: Float): Float = (kineticMorphInProgress(t) / KineticViewSpec.MORPH_IN_FADE).coerceIn(0f, 1f)
 
-/** The disc diameter in dp that fits the lyrics area: never wider than it, never above its top or below its bottom. */
+/**
+ * The anchor inside the lyrics area: the recorded window anchor moved into the area, kept at least half the recorded minimum disc
+ * from its top and bottom (or in the middle of an area shorter than that disc), so a slot that starts below the window anchor never
+ * pins the focus line to its edge.
+ */
+internal fun kineticAnchorInAreaDp(
+    windowAnchorDp: Float,
+    areaTopDp: Float,
+    areaHeightDp: Float,
+    minDiscDp: Float,
+): Float {
+    val height = areaHeightDp.coerceAtLeast(0f)
+    val margin = min(minDiscDp, height) / 2f
+    return (windowAnchorDp - areaTopDp).coerceIn(margin, height - margin)
+}
+
+/**
+ * The disc diameter in dp that fits the lyrics area: never wider than it and kept inside its height where there is room, but never
+ * smaller than the recorded minimum [minDiameterDp] (or the width): where the area is too short, the disc overflows it, as the
+ * recorded disc, which lives on the window, does.
+ */
 internal fun kineticDiscFitDp(
     diameterDp: Float,
+    minDiameterDp: Float,
     areaWidthDp: Float,
     areaHeightDp: Float,
     anchorDp: Float,
-): Float = min(min(diameterDp, areaWidthDp), 2f * min(anchorDp, areaHeightDp - anchorDp)).coerceAtLeast(0f)
+): Float {
+    val wide = min(diameterDp, areaWidthDp)
+    val room = 2f * min(anchorDp, areaHeightDp - anchorDp)
+    val floor = min(min(minDiameterDp, diameterDp), areaWidthDp)
+    return max(min(wide, room), floor).coerceAtLeast(0f)
+}
+
+/**
+ * Waits until the anchor has not moved for [frames] frames in a row, and returns where it settled. [nextFrame] waits one frame. Used
+ * to correct the list once after the lyrics area moved (the sheet opening, a rotation) instead of on every frame of the move.
+ */
+internal suspend fun awaitKineticAnchorSettled(
+    read: () -> Float,
+    nextFrame: suspend () -> Unit,
+    frames: Int = KineticViewSpec.ANCHOR_SETTLE_FRAMES,
+): Float {
+    var last = read()
+    var still = 0
+    while (still < frames) {
+        nextFrame()
+        val now = read()
+        if (now == last) still++ else still = 0
+        last = now
+    }
+    return last
+}
 
 /**
  * The entries Kinetic plans, with Metrolist's "romanize as main" honoured as Fluid does: when romanization is on, the setting is on

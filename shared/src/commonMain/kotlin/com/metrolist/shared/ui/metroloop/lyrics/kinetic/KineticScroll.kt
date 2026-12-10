@@ -53,6 +53,12 @@ object KineticScroll {
 
     /** Tween of the correction after jumping to an item that was not composed. */
     const val CORRECTION_MS = 260
+
+    /** Tween of the final correction, run once a move has ended if the target is still off the anchor. */
+    const val SETTLE_MS = 180
+
+    /** The final correction runs only when the target is further than this from the anchor. */
+    const val SETTLE_MIN_DELTA_PX = 16f
 }
 
 /**
@@ -75,4 +81,20 @@ fun planKineticScroll(
             .cascadeSpanMs(target.leadMs.toFloat(), LyricsMotionTokens.KINETIC_STAGGER_STEPS, LyricsMotionTokens.KINETIC_STAGGER_STEP)
             .roundToInt()
     return KineticScrollMove.Animate(delta, target.leadMs, span)
+}
+
+/**
+ * The final correction after a move: measure the target again and, when it is more than [KineticScroll.SETTLE_MIN_DELTA_PX] off the
+ * anchor (a break opening under it, a text-size change, a slot that moved), bring it back with a [KineticScroll.SETTLE_MS] tween.
+ * [KineticScrollMove.None] when it is close enough or not composed.
+ */
+fun planKineticSettle(
+    index: Int,
+    visible: List<KineticItemBounds>,
+    anchorCenterPx: Float,
+): KineticScrollMove {
+    val item = visible.firstOrNull { it.index == index } ?: return KineticScrollMove.None
+    val delta = item.centerPx - anchorCenterPx
+    if (abs(delta) <= KineticScroll.SETTLE_MIN_DELTA_PX) return KineticScrollMove.None
+    return KineticScrollMove.Animate(delta, KineticScroll.SETTLE_MS, KineticScroll.SETTLE_MS)
 }

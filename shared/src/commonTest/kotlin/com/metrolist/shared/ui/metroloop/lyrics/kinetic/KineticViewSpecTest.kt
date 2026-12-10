@@ -12,6 +12,7 @@ import kotlin.test.assertEquals
  * - `$5` = `KineticLyricsViewKt$KineticStageList$5.java`
  * - `$5$1` = `KineticLyricsViewKt$KineticPhraseBlock$5$1.java`
  * - `$2$1` = `KineticLyricsViewKt$KineticArtworkDiscBackdrop$2$1.java`
+ * - `$4$1` = `KineticLyricsViewKt$KineticStageList$4$1.java`
  * Values marked "chosen" in [KineticViewSpec] are not here: they are listed in the T27 report instead.
  */
 class KineticViewSpecTest {
@@ -153,5 +154,12 @@ class KineticViewSpecTest {
         pin(0.35f, KineticViewSpec.MORPH_OUT_FADE_FROM, "KV:4868")
         pin(0.34f, KineticViewSpec.MORPH_IN_FROM, "KV:4871")
         pin(0.28f, KineticViewSpec.MORPH_IN_FADE, "KV:4878")
+    }
+
+    @Test
+    fun finalScrollCorrection() {
+        pin(180, KineticScroll.SETTLE_MS, "\$4\$1:96 animateScrollBy(..., tween(180, KINETIC_SCROLL_EASING))")
+        pin(16f, KineticScroll.SETTLE_MIN_DELTA_PX, "\$4\$1:205 re-measured after the lead tween, corrected when |delta| > 16 px")
+        pin(260, KineticScroll.CORRECTION_MS, "\$4\$1:241 the correction after a jump")
     }
 }

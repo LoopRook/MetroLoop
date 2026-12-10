@@ -10,6 +10,7 @@ import com.metrolist.shared.ui.metroloop.lyrics.core.LyricsMotionTokens
 import com.metrolist.shared.ui.metroloop.lyrics.core.StyledLine
 import com.metrolist.shared.ui.metroloop.lyrics.core.StyledRow
 import com.metrolist.shared.ui.metroloop.lyrics.core.StyledWord
+import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -286,12 +287,86 @@ class KineticViewRulesTest {
     }
 
     @Test
-    fun theDiscFitsTheLyricsArea() {
-        assertEquals(250f, kineticDiscFitDp(250f, 360f, 600f, 250f))
-        assertEquals(300f, kineticDiscFitDp(400f, 300f, 600f, 250f))
-        assertEquals(200f, kineticDiscFitDp(400f, 360f, 600f, 100f))
-        assertEquals(100f, kineticDiscFitDp(400f, 360f, 300f, 250f))
-        assertEquals(0f, kineticDiscFitDp(400f, 360f, 200f, 250f))
+    fun theDiscFitsTheLyricsAreaButNeverDropsBelowTheRecordedMinimum() {
+        assertEquals(250f, kineticDiscFitDp(250f, 195f, 360f, 600f, 250f))
+        assertEquals(300f, kineticDiscFitDp(400f, 195f, 300f, 600f, 250f))
+        assertEquals(200f, kineticDiscFitDp(400f, 195f, 360f, 600f, 100f))
+        // Too little room above or below: the disc keeps its recorded minimum and overflows the area, as the recorded one may.
+        assertEquals(195f, kineticDiscFitDp(400f, 195f, 360f, 300f, 250f))
+        assertEquals(195f, kineticDiscFitDp(400f, 195f, 360f, 200f, 250f))
+        // Only the width can take it lower.
+        assertEquals(150f, kineticDiscFitDp(400f, 195f, 150f, 600f, 300f))
+    }
+
+    @Test
+    fun aClampedAnchorNeverMakesTheDiscDisappear() {
+        val phone = resolveKineticMetrics(360f, 800f)
+        val disc = resolveKineticDisc(phone, 360f, 800f)
+        val windowAnchor = kineticAnchorYDp(phone, 800f) // 402
+        // The area starts below the window anchor: the anchor would clamp to 0 and the old fit gave a 0 dp disc.
+        val below = kineticAnchorInAreaDp(windowAnchor, 450f, 400f, disc.minDiameterDp)
+        assertEquals(disc.minDiameterDp / 2f, below, 1e-4f)
+        val belowDisc = kineticDiscFitDp(disc.diameterDp, disc.minDiameterDp, 360f, 400f, below)
+        assertTrue(belowDisc >= disc.minDiameterDp && belowDisc >= 195f, "disc $belowDisc")
+        // The area ends above it.
+        val above = kineticAnchorInAreaDp(windowAnchor, 0f, 300f, disc.minDiameterDp)
+        assertEquals(300f - disc.minDiameterDp / 2f, above, 1e-4f)
+        assertTrue(kineticDiscFitDp(disc.diameterDp, disc.minDiameterDp, 360f, 300f, above) >= 195f)
+        // An area shorter than the disc: the anchor sits in its middle and the disc keeps its minimum.
+        val short = kineticAnchorInAreaDp(windowAnchor, 450f, 150f, disc.minDiameterDp)
+        assertEquals(75f, short, 1e-4f)
+        assertTrue(kineticDiscFitDp(disc.diameterDp, disc.minDiameterDp, 360f, 150f, short) >= 195f)
+        // Inside the area the recorded anchor is kept as it is.
+        assertEquals(402f - 84f, kineticAnchorInAreaDp(windowAnchor, 84f, 500f, disc.minDiameterDp), 1e-4f)
+    }
+
+    @Test
+    fun aMovingAreaIsCorrectedOnlyOnceItHasStopped() =
+        runTest {
+            // One anchor value per frame: the sheet opens over three frames, then the area stays still.
+            val frames = ArrayDeque(listOf(120f, 140f, 160f, 160f, 160f, 999f))
+            var anchor = 100f
+            var waited = 0
+            val settled =
+                awaitKineticAnchorSettled({ anchor }, {
+                    waited++
+                    anchor = frames.removeFirst()
+                })
+            assertEquals(160f, settled)
+            assertEquals(5, waited) // three frames of motion, then the two still frames; the correction runs once, after them.
+            // An anchor that does not move settles after exactly the still frames.
+            var still = 0
+            assertEquals(300f, awaitKineticAnchorSettled({ 300f }, { still++ }))
+            assertEquals(KineticViewSpec.ANCHOR_SETTLE_FRAMES, still)
+        }
+
+    @Test
+    fun resumingWhileBrowsingWaitsTheFullIdleTime() {
+        // Drag ends while playing, the user pauses at 1 s and resumes at 30 s: the list returns 4.5 s after the resume.
+        val idle = KineticBrowseIdle(playing = true)
+        assertFalse(idle.shouldEnd(1_000, playing = false))
+        assertFalse(idle.shouldEnd(30_000, playing = false))
+        assertFalse(idle.shouldEnd(30_100, playing = true))
+        assertFalse(idle.shouldEnd(34_500, playing = true))
+        assertTrue(idle.shouldEnd(34_600, playing = true))
+        // Playing all along: 4.5 s from the end of the drag.
+        val playing = KineticBrowseIdle(playing = true)
+        assertFalse(playing.shouldEnd(4_400, playing = true))
+        assertTrue(playing.shouldEnd(4_500, playing = true))
+        // Paused at the end of the drag, resumed at 10 s.
+        val paused = KineticBrowseIdle(playing = false)
+        assertFalse(paused.shouldEnd(10_000, playing = true))
+        assertFalse(paused.shouldEnd(14_400, playing = true))
+        assertTrue(paused.shouldEnd(14_500, playing = true))
+    }
+
+    @Test
+    fun aMoveEndsWithTheRecordedFinalCorrection() {
+        val items = listOf(KineticItemBounds(3, 100f, 50f)) // centre 125
+        assertSame(KineticScrollMove.None, planKineticSettle(3, items, 109f)) // 16 px: close enough
+        assertEquals(KineticScrollMove.Animate(17f, 180, 180), planKineticSettle(3, items, 108f))
+        assertEquals(KineticScrollMove.Animate(-25f, 180, 180), planKineticSettle(3, items, 150f))
+        assertSame(KineticScrollMove.None, planKineticSettle(4, items, 0f)) // not composed: nothing to measure
     }
 
     @Test

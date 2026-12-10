@@ -58,7 +58,11 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
@@ -67,11 +71,11 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.metroloop.lyrics.core.LyricsMotionTokens
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.isActive
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.coroutines.coroutineContext
@@ -155,24 +159,26 @@ private suspend fun LazyListState.jumpTo(index: Int): Boolean =
     }
 
 /**
- * Brings [target] to [anchorPx] with [planKineticScroll]: a tween of the target's lead with the Kinetic curve and the cascade, or,
- * when the target is not composed (a far seek), a jump to it and a 260 ms correction. [snap] (reduced motion, or the first placement
- * when the stage opens) moves at once with no cascade.
+ * Brings [target] to the anchor with [planKineticScroll]: a tween of the target's lead with the Kinetic curve and the cascade, or,
+ * when the target is not composed (a far seek), a jump to it and a 260 ms correction. Then, as recorded, the target is measured once
+ * more and, if it is still more than 16 px off, corrected with a 180 ms tween. [snap] (reduced motion, or the first placement when
+ * the stage opens) moves at once with no cascade. [anchorPx] is read when each step is planned, so a moving area does not restart
+ * the move.
  */
 internal suspend fun runKineticScroll(
     state: LazyListState,
     target: KineticScrollTarget,
     fromIndex: Int,
-    anchorPx: Float,
+    anchorPx: () -> Float,
     snap: Boolean,
     cascade: KineticCascade,
 ) {
-    var move = planKineticScroll(target, state.itemBounds(), anchorPx)
+    var move = planKineticScroll(target, state.itemBounds(), anchorPx())
     if (move is KineticScrollMove.JumpThenCorrect) {
         cascade.end()
         if (!state.jumpTo(move.index)) return
         withFrameNanos { }
-        move = planKineticScroll(KineticScrollTarget(target.index, move.correctionMs), state.itemBounds(), anchorPx)
+        move = planKineticScroll(KineticScrollTarget(target.index, move.correctionMs), state.itemBounds(), anchorPx())
     }
     val animate = move as? KineticScrollMove.Animate ?: return
     if (snap) {
@@ -180,22 +186,44 @@ internal suspend fun runKineticScroll(
         state.followBy(animate.deltaPx)
         return
     }
-    cascade.begin(animate.deltaPx, fromIndex, animate.durationMs)
+    if (!state.tweenBy(animate, cascade, fromIndex)) return
+    settleKineticScroll(state, target.index, anchorPx(), snap = false)
+}
+
+/** The recorded final correction ([planKineticSettle]): one frame for the last step to be measured, then 180 ms if still off. */
+internal suspend fun settleKineticScroll(
+    state: LazyListState,
+    index: Int,
+    anchorPx: Float,
+    snap: Boolean,
+) {
+    withFrameNanos { }
+    val settle = planKineticSettle(index, state.itemBounds(), anchorPx) as? KineticScrollMove.Animate ?: return
+    if (snap) state.followBy(settle.deltaPx) else state.tweenBy(settle, cascade = null, fromIndex = index)
+}
+
+/** Scrolls by [move] with the Kinetic curve, driving [cascade] when given. False when a drag or another scroll took over. */
+private suspend fun LazyListState.tweenBy(
+    move: KineticScrollMove.Animate,
+    cascade: KineticCascade?,
+    fromIndex: Int,
+): Boolean {
+    cascade?.begin(move.deltaPx, fromIndex, move.durationMs)
     try {
         val startNs = withFrameNanos { it }
         var previous = 0f
         while (true) {
             val nowNs = withFrameNanos { it }
             val elapsed = (nowNs - startNs) / 1_000_000f
-            val eased = LyricsMotionTokens.KineticScrollEasing.transform((elapsed / animate.durationMs).coerceIn(0f, 1f))
-            cascade.update(elapsed)
-            val step = animate.deltaPx * (eased - previous)
-            if (step != 0f && !state.followBy(step)) return
+            val eased = LyricsMotionTokens.KineticScrollEasing.transform((elapsed / move.durationMs).coerceIn(0f, 1f))
+            cascade?.update(elapsed)
+            val step = move.deltaPx * (eased - previous)
+            if (step != 0f && !followBy(step)) return false
             previous = eased
-            if (elapsed >= animate.spanMs) return
+            if (elapsed >= move.spanMs) return true
         }
     } finally {
-        cascade.end()
+        cascade?.end()
     }
 }
 
@@ -265,11 +293,13 @@ internal fun KineticStage(
             return@LaunchedEffect
         }
         if (!browsing) return@LaunchedEffect
-        // The idle time counts from the end of the drag; a fling does not restart it. Paused, the list stays where it was left.
+        // The idle time counts from the end of the drag, or from the resume if playback starts again while browsing; a fling does
+        // not restart it. Paused, the list stays where it was left.
         val mark = TimeSource.Monotonic.markNow()
+        val idle = KineticBrowseIdle(playing)
         while (browsing) {
             delay(100)
-            if (kineticBrowseShouldEnd(mark.elapsedNow().inWholeMilliseconds, playing)) browsing = false
+            if (idle.shouldEnd(mark.elapsedNow().inWholeMilliseconds, playing)) browsing = false
         }
     }
 
@@ -280,31 +310,14 @@ internal fun KineticStage(
             .fillMaxSize()
             .onGloballyPositioned { areaTopPx = it.positionInWindow().y },
     ) {
+        // Nothing is drawn until the area's place in the window is known: the anchor, the disc and the fades all depend on it.
+        val areaTop = areaTopPx ?: return@BoxWithConstraints
         val areaWidthDp = maxWidth.value
         val areaHeightDp = maxHeight.value
-        val areaTopDp = (areaTopPx ?: 0f) / density.density
-        val anchorDp = (kineticAnchorYDp(inputs.metrics, inputs.windowHeightDp) - areaTopDp).coerceIn(0f, areaHeightDp)
-        val anchorPx = with(density) { anchorDp.dp.toPx() }
+        val areaTopDp = areaTop / density.density
         val textWidthDp = min(inputs.metrics.stageWidthDp(inputs.windowWidthDp), areaWidthDp - 2f * KineticViewSpec.BLOCK_PAD_X_DP)
         val blockWidthDp = (textWidthDp + 2f * KineticViewSpec.BLOCK_PAD_X_DP).coerceAtMost(areaWidthDp)
         val sidePadDp = ((areaWidthDp - blockWidthDp) / 2f).coerceAtLeast(0f)
-
-        // Follow the playback position: one scroll per change of target, the move planned from the measured items. It waits for the
-        // area's position, so the first placement lands on the recorded anchor.
-        val follow = !browsing && inputs.visible && areaTopPx != null
-        val placed = remember(inputs.songKey) { booleanArrayOf(false) }
-        val reduced by rememberUpdatedState(inputs.reducedMotion)
-        LaunchedEffect(timeline, inputs.songKey, follow, anchorPx) {
-            if (!follow) return@LaunchedEffect
-            snapshotFlow { timeline.scrollTargetIndex(inputs.positionMs()) }
-                .distinctUntilChanged()
-                .collectLatest {
-                    val target = timeline.scrollTarget(inputs.positionMs())
-                    val from = inputs.focus.value.focus
-                    runKineticScroll(listState, target, from, anchorPx, snap = reduced || !placed[0], cascade = cascade)
-                    placed[0] = true
-                }
-        }
 
         // The disc grows with the focus block's measured height (its padding included), clamped to the recorded range and the area.
         val focusHeightPx by remember(listState) {
@@ -322,8 +335,41 @@ internal fun KineticStage(
                 inputs.windowHeightDp,
                 activeBlockHeightDp = if (focusHeightPx > 0) focusHeightPx / density.density else DEFAULT_BLOCK_HEIGHT_DP,
             )
-        val maxDiscDp = kineticDiscFitDp(disc.maxDiameterDp, areaWidthDp, areaHeightDp, anchorDp)
-        val discDp = min(kineticDiscFitDp(disc.diameterDp, areaWidthDp, areaHeightDp, anchorDp), maxDiscDp)
+        // The recorded anchor in window coordinates, moved into this area and kept where the smallest recorded disc fits.
+        val windowAnchorDp = kineticAnchorYDp(inputs.metrics, inputs.windowHeightDp)
+        val anchorDp = kineticAnchorInAreaDp(windowAnchorDp, areaTopDp, areaHeightDp, disc.minDiameterDp)
+        val anchorPx = with(density) { anchorDp.dp.toPx() }
+        val maxDiscDp = kineticDiscFitDp(disc.maxDiameterDp, disc.minDiameterDp, areaWidthDp, areaHeightDp, anchorDp)
+        val discDp = min(kineticDiscFitDp(disc.diameterDp, disc.minDiameterDp, areaWidthDp, areaHeightDp, anchorDp), maxDiscDp)
+
+        // Follow the playback position: one scroll per change of target, the move planned from the measured items. The anchor is read
+        // when a move is planned, not a key, so a moving area does not restart the move every frame; once the area has settled the
+        // list is corrected to the new anchor.
+        val follow = !browsing && inputs.visible
+        val placed = remember(inputs.songKey) { booleanArrayOf(false) }
+        val reduced by rememberUpdatedState(inputs.reducedMotion)
+        val anchorState = rememberUpdatedState(anchorPx)
+        LaunchedEffect(timeline, inputs.songKey, follow) {
+            if (!follow) return@LaunchedEffect
+            snapshotFlow { timeline.scrollTargetIndex(inputs.positionMs()) }
+                .distinctUntilChanged()
+                .collectLatest {
+                    val target = timeline.scrollTarget(inputs.positionMs())
+                    val from = inputs.focus.value.focus
+                    runKineticScroll(listState, target, from, { anchorState.value }, snap = reduced || !placed[0], cascade = cascade)
+                    placed[0] = true
+                }
+        }
+        LaunchedEffect(inputs.songKey, follow) {
+            if (!follow) return@LaunchedEffect
+            snapshotFlow { anchorState.value }
+                .drop(1)
+                .collectLatest {
+                    val settled = awaitKineticAnchorSettled({ anchorState.value }, { withFrameNanos { } })
+                    if (!placed[0]) return@collectLatest
+                    settleKineticScroll(listState, timeline.scrollTarget(inputs.positionMs()).index, settled, snap = reduced)
+                }
+        }
         with(density) {
             KineticArtworkDisc(
                 artworkUrl = inputs.artworkUrl,
@@ -479,7 +525,7 @@ internal fun KineticStage(
                         .padding(horizontal = 16.dp, vertical = 9.dp),
             ) {
                 Icon(
-                    imageVector = MetrolistIcons.Outlined.Equalizer,
+                    imageVector = KineticResumeIcon,
                     contentDescription = null,
                     tint = palette.onAccent,
                     modifier = Modifier.size(PILL_ICON_DP.dp),
@@ -503,3 +549,21 @@ private const val PILL_OUT_MS = 180
 
 /** Chosen: the pill's icon size (the recording names the icon but its size was not read). */
 private const val PILL_ICON_DP = 18f
+
+/**
+ * The pill's icon: five rounded bars, short-tall-tallest-tall-short, the graphic-equaliser glyph the recording uses. Drawn here
+ * (bar heights 4/12/20/12/4 on a 24 grid, 2 wide, round ends) so the extended icon library is not needed for one glyph.
+ */
+private val KineticResumeIcon: ImageVector by lazy {
+    ImageVector
+        .Builder(name = "KineticResume", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
+        .apply {
+            path(stroke = SolidColor(Color.Black), strokeLineWidth = 2f, strokeLineCap = StrokeCap.Round) {
+                listOf(4f to 4f, 8f to 12f, 12f to 20f, 16f to 12f, 20f to 4f).forEach { (x, height) ->
+                    // Round caps add 1 at each end, so the line runs 1 short of the bar's ends.
+                    moveTo(x, 12f - height / 2f + 1f)
+                    lineTo(x, 12f + height / 2f - 1f)
+                }
+            }
+        }.build()
+}
