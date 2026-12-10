@@ -59,11 +59,16 @@ class TimelineInterpolatorTest {
 
     @Test
     fun theGlideRunsUntilTheNextWordStartsEvenIfTheWordEndedEarlier() {
+        // The original's ring glides on `phraseRail x words - wordIndex` (V:202699-202700). Its phrase rail is
+        // `(wordIndex + f) / words` where f runs from the word's start to the NEXT word's start
+        // (TimelinePlaybackInterpolator.java:71, :99), so across a gap the ring keeps gliding; the word's own fraction
+        // (java:72, the 80 ms floor) only feeds the word fill.
         val words = listOf(tword("a", 0, 500, 0), tword("b", 1000, 2000, 1))
         val phrase = lyric(0, 0, 2000).copy(words = words)
         val s = interpolator(phrase).sample(750)
         assertEquals(1f, s.activeWordFraction)
         assertEquals(0.75f, s.wordGlideFraction, eps)
+        assertEquals((0 + 0.75f) / 2f, s.phraseRailFraction, eps)
     }
 
     @Test
@@ -132,33 +137,33 @@ class TimelineInterpolatorTest {
     }
 
     @Test
-    fun aShortLastWordKeepsItsDwellAndTheConnectorIsCompressed() {
+    fun aShortLastWordAlsoRunsItsConnectorOverItsLastTwentyEightPercent() {
+        // As the original, whatever the word's length: 200 ms word, the connector runs from 144 to 200 ms.
         val words = listOf(tword("a", 0, 200, 0))
         val i = interpolator(lyric(0, 0, 200).copy(words = words), lyric(1, 200, 2000))
-        // the ring stays on the word for the first 70% (140 ms) and only then travels, over the last 60 ms
-        assertEquals(0f, i.sample(139).connectorFraction)
-        assertEquals(0.5f, i.sample(170).connectorFraction, 0.02f)
+        assertEquals(0f, i.sample(143).connectorFraction)
+        assertEquals(0.5f, i.sample(172).connectorFraction, 1e-3f)
         assertEquals(1f, i.sample(199).connectorFraction, 0.02f)
     }
 
     @Test
-    fun aMediumLastWordGivesTheConnectorItsMinimumWindowWithoutLeavingEarly() {
-        // 500 ms word: 30% is 150 ms, less than 180, so the travel takes 150 ms and starts at 350
+    fun aMediumLastWordRunsItsConnectorFromSeventyTwoPercent() {
         val words = listOf(tword("a", 0, 500, 0))
         val i = interpolator(lyric(0, 0, 500).copy(words = words), lyric(1, 500, 2000))
-        assertEquals(0f, i.sample(349).connectorFraction)
-        assertEquals(0.5f, i.sample(425).connectorFraction, 0.02f)
+        assertEquals(0f, i.sample(359).connectorFraction)
+        assertEquals(0.5f, i.sample(430).connectorFraction, 1e-3f)
     }
 
     @Test
-    fun aLineEndLongAfterItsLastWordDoesNotMakeTheRingWaitForTheTail() {
-        // the word ends at 1000, the provider's line end is at 2500 and the next line follows at once
+    fun aLineEndLongAfterItsLastWordHoldsTheRingAtTheNextEntry() {
+        // The word ends at 1000, the provider's line end is at 2500 and the next line follows at once: the connector runs
+        // over the end of the word and the ring then waits at the next phrase's entry.
         val words = listOf(tword("a", 0, 1000, 0))
         val phrase = lyric(0, 0, 2500).copy(words = words)
         val i = interpolator(phrase, lyric(1, 2500, 4000))
-        assertEquals(0f, i.sample(899).connectorFraction)
-        assertTrue(i.sample(1200).connectorFraction > 0.15f, "the ring is already on its way 200 ms after the word ended")
-        assertEquals(1f, i.sample(2499).connectorFraction, 0.01f)
+        assertEquals(0f, i.sample(719).connectorFraction)
+        assertEquals(1f, i.sample(1000).connectorFraction, 1e-6f)
+        assertEquals(1f, i.sample(2499).connectorFraction, 1e-6f)
     }
 
     @Test

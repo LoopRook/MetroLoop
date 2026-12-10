@@ -3,14 +3,16 @@
  * Licensed under GPL-3.0 | See git history for contributors
  *
  * MetroLoop (Metrolist fork), GPL-3.0. Lyric styles after Obsidian Music v3.5.1
- * by Varun (github.com/Varun7009): ring and camera maths for the Timeline style. Re-implemented from
- * recorded parameters (0.76 glide start, 0.62 W phrase share, 0.04 W lead, de Casteljau sub-paths);
- * no Obsidian source copied.
+ * by Varun (github.com/Varun7009): ring and camera maths for the Timeline style. Re-implemented from the
+ * original's numbers (0.76 glide start, connector parts 0.14 / 0.85, 0.62 W phrase share, 0.04 W lead, follow rates 8.2 / 34
+ * per second, cut beyond 3.2 steps or 2.4 stage widths); no Obsidian source copied.
  */
 
 package com.metrolist.shared.ui.metroloop.lyrics.timeline
 
 import com.metrolist.shared.ui.metroloop.lyrics.core.LyricsMotionTokens
+import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.hypot
 import kotlin.math.max
 
@@ -118,14 +120,20 @@ object TimelineCamera {
 
     private fun ease(t: Double): Double = LyricsMotionTokens.TimelineFluidEasing.transform(t.coerceIn(0.0, 1.0).toFloat()).toDouble()
 
+    /** Where the parts of a connector end: last word to exit, then the S-curve, then entry to the next first word. */
+    const val CONNECTOR_EXIT_END = 0.14
+    const val CONNECTOR_CURVE_END = 0.85
+
     /**
-     * The ring's place for [sample]:
+     * The point the ribbon is at for [sample] (the original's node point): the head of the pale sung trail and the place the
+     * glow hands from dot to dot.
      * - lead-in: the first word;
-     * - in a phrase: the active word's centre, gliding to the next word's centre over the last 24% of the way;
-     * - on a connector: one smooth run along (last word, phrase exit, S-curve, next entry, next first word),
-     *   timed by the fluid easing over the whole path length, so the ring does not stop at the corners.
+     * - in a phrase: the active word's centre, gliding to the next word's centre over the last 24% of the time from its start
+     *   to the next word's start;
+     * - on a connector, in three eased parts: up to 0.14 from the last word to the phrase exit, up to 0.85 along the S-curve
+     *   (by curve parameter), then from the next entry to the next phrase's first word.
      *
-     * Continuous: the end of one phrase's connector is the first word centre of the next phrase.
+     * [TimelineRingPose.curveT] is how far along the S-curve the point is (0 before it, 1 after it).
      */
     fun ringPose(
         world: TimelineWorld,
@@ -133,12 +141,13 @@ object TimelineCamera {
     ): TimelineRingPose {
         if (world.size == 0) return TimelineRingPose(WorldPoint(0.0, 0.0), 0.0)
         val node = world.nodes[sample.activePhraseIndex.coerceIn(0, world.size - 1)]
+        if (node.slots.isEmpty()) return TimelineRingPose(node.entryPoint, 0.0)
         if (sample.isLeadInBeforeStart) return TimelineRingPose(node.wordCenter(0), 0.0)
-        val wordIndex = sample.activeWordIndex.coerceIn(0, node.slots.lastIndex)
         val next = world.nodes.getOrNull(node.phraseIndex + 1)
         if (sample.connectorFraction > 0f && next != null) {
-            return connectorPose(world, node, next, wordIndex, sample.connectorFraction.toDouble())
+            return connectorPose(world, node, next, sample.connectorFraction.toDouble())
         }
+        val wordIndex = sample.activeWordIndex.coerceIn(0, node.slots.lastIndex)
         val here = node.wordCenter(wordIndex)
         val glide = sample.wordGlideFraction.toDouble()
         if (wordIndex < node.slots.lastIndex && glide > GLIDE_START) {
@@ -152,33 +161,20 @@ object TimelineCamera {
         world: TimelineWorld,
         node: TimelineNode,
         next: TimelineNode,
-        wordIndex: Int,
         fraction: Double,
     ): TimelineRingPose {
-        val start = node.wordCenter(wordIndex)
-        val exit = node.exitPoint
-        val curve = world.connectorOf(node.phraseIndex) ?: CubicCurve.sConnector(exit, next.entryPoint)
-        val end = next.wordCenter(0)
-        val lengthA = hypot(exit.x - start.x, exit.y - start.y)
-        val lengthB = curve.length
-        val lengthC = hypot(end.x - next.entryX, end.y - next.y)
-        val total = lengthA + lengthB + lengthC
-        if (total <= 0.0) return TimelineRingPose(end, 1.0)
-        val distance = total * ease(fraction)
-        return when {
-            distance <= lengthA -> {
-                TimelineRingPose(if (lengthA <= 0.0) exit else lerp(start, exit, distance / lengthA), 0.0)
-            }
-
-            distance <= lengthA + lengthB -> {
-                val t = curve.parameterAtDistance(distance - lengthA)
-                TimelineRingPose(curve.pointAt(t), t)
-            }
-
-            else -> {
-                TimelineRingPose(lerp(next.entryPoint, end, (distance - lengthA - lengthB) / max(lengthC, 1e-9)), 1.0)
-            }
+        val f = fraction.coerceIn(0.0, 1.0)
+        if (f <= CONNECTOR_EXIT_END) {
+            val last = node.wordCenter(node.slots.lastIndex)
+            return TimelineRingPose(lerp(last, node.exitPoint, ease(f / CONNECTOR_EXIT_END)), 0.0)
         }
+        if (f <= CONNECTOR_CURVE_END) {
+            val curve = world.connectorOf(node.phraseIndex) ?: CubicCurve.sConnector(node.exitPoint, next.entryPoint)
+            val t = ease((f - CONNECTOR_EXIT_END) / (CONNECTOR_CURVE_END - CONNECTOR_EXIT_END))
+            return TimelineRingPose(curve.pointAt(t), t)
+        }
+        val end = if (next.slots.isEmpty()) next.entryPoint else next.wordCenter(0)
+        return TimelineRingPose(lerp(next.entryPoint, end, ease((f - CONNECTOR_CURVE_END) / (1.0 - CONNECTOR_CURVE_END))), 1.0)
     }
 
     /**
@@ -236,120 +232,102 @@ object TimelineCamera {
 
 /** What the last [TimelineCameraFollower.step] did. */
 enum class TimelineCameraStep {
-    /** Steady playback: the camera is exactly on its target. */
+    /** The camera eased toward its target (the original's exponential follow). */
     TRACKING,
 
-    /** A near jump (a short seek, an offset change, a retarget): the old picture is kept and fades into the new target. */
-    GLIDING,
+    /** The camera is running the timed return to its target after browsing or a tap ([TimelineCameraFollower.beginReturn]). */
+    RETURNING,
 
-    /** The camera was placed on the target at once (a [TimelineCameraFollower.cut], or a jump too far to slide). The view may crossfade. */
+    /** The camera was placed on the target at once: the first frame, a [TimelineCameraFollower.cut], or a target too far to follow. */
     CUT,
 }
 
 /**
- * Keeps the camera from jumping when the position does. While playback is steady the camera is exactly the target the
- * maths gives, with no lag. When something discontinuous happens, there are two outcomes:
- * - **near** (the old and new camera are within [carryShare] of the stage width, so the ring stays on screen): the
- *   difference is kept as a residual that fades out over [settleMs] with the decelerating easing, so the frame after the
- *   seek looks like the frame before it and then glides ([TimelineCameraStep.GLIDING]);
- * - **far** (a long seek, a new song): there is nothing worth sliding from, since the old picture and the ring would
- *   not both be on screen, so the camera is placed on the target at once ([TimelineCameraStep.CUT]).
+ * The original's camera: every frame it moves a share `1 - exp(-k * dt)` of the way to its target, with k = [FOLLOW_RATE]
+ * (8.2 per second) while it follows the song and [BROWSE_RATE] (34 per second) while a finger drags it; dt is the frame time
+ * in seconds, kept to 1..50 ms (16 ms on the first frame). A target more than [CUT_STEPS] staircase steps away in y or more
+ * than [CUT_WIDTHS] stage widths away in x (a far seek) is not followed but cut to at once, and so is the first frame and the
+ * frame after [cut] (a new song). After browsing or a tap the camera does not follow but returns on a timed curve
+ * ([beginReturn]: the fluid easing over the given time, from where it was), and is never cut on the way.
  *
- * **Lifetime (who owns it, when it resets).** One follower per media item, owned by the same place that owns the
- * playing song (for example `remember(mediaId) { TimelineCameraFollower() }` in the lyrics host). It lives across plan
- * rebuilds of the same song: a lyric offset change or a re-measured layout gives a new plan, and the follower must see
- * that as a glide, so pass a changed `planVersion`. It must NOT live across songs: on a song change create a new follower
- * or call [cut], so the new song's ribbon is placed, not slid in. Call [glideFromHere] when the target changes for a
- * reason the position cannot show (leaving browse, a rotation) and a glide is wanted. A first step after construction or
- * after [reset] places the camera exactly.
+ * One follower per song, as before: a new song makes a new one (or calls [cut]).
  *
- * Seeks are recognised from `seekToken` when the host has one (pass the player's seek generation; any change is a seek),
- * and otherwise from the position: a move backwards of more than 250 ms, or forwards by more than the frame time allows
- * plus 250 ms. A smaller backwards seek is also a small move on the ribbon, so it simply tracks.
- *
- * Deterministic: the result depends only on what is passed in, never on a clock.
+ * Deterministic: the result depends only on what is passed in.
  */
-class TimelineCameraFollower(
-    private val settleMs: Int = DEFAULT_SETTLE_MS,
-    private val carryShare: Double = DEFAULT_CARRY_SHARE,
-) {
+class TimelineCameraFollower {
     private var initialised = false
     private var pendingCut = false
-    private var pendingGlide = false
-    private var lastNowMs = 0L
-    private var lastPositionMs = 0.0
-    private var lastVersion = 0
-    private var lastToken = 0
-    private var lastX = 0.0
-    private var lastY = 0.0
-    private var residualX = 0.0
-    private var residualY = 0.0
-    private var residualStartMs = 0L
+    private var lastNowMs = 0.0
+    private var x = 0.0
+    private var y = 0.0
+
+    private var returning = false
+    private var returnStartMs = 0.0
+    private var returnMs = 0.0
+    private var returnFromX = 0.0
+    private var returnFromY = 0.0
 
     /** What the last [step] did. */
-    var lastStep: TimelineCameraStep = TimelineCameraStep.TRACKING
+    var lastStep: TimelineCameraStep = TimelineCameraStep.CUT
         private set
 
-    /** True while a glide that began at a jump is still running. */
-    val isGliding: Boolean get() = lastStep == TimelineCameraStep.GLIDING
+    val isReturning: Boolean get() = returning
+
+    /** The frame time of the last [step], in seconds, as used for the follow (1..50 ms; 16 ms on the first frame). */
+    var lastDtSeconds: Double = FIRST_DT_SECONDS
+        private set
 
     /**
-     * One frame. [nowMs] is the frame time (any monotonic clock), [positionMs] the lyric position the target was
-     * computed from, [target] the camera target, [planVersion] a number that changes whenever the plan or the layout of the
-     * same song is rebuilt, [stageWidthDp] the width of the lyrics stage (sets how far a glide may start from), and
-     * [seekToken] the host's seek generation if it has one.
+     * One frame. [nowMs] is the frame time (any monotonic clock), [target] the camera target, [browsing] whether a finger is
+     * dragging the camera, [stageWidthDp] and [stepDropDp] the sizes that make a target "far", and [motion] false for reduced
+     * motion (the camera is then always on its target).
      */
     fun step(
-        nowMs: Long,
-        positionMs: Double,
+        nowMs: Double,
         target: WorldPoint,
-        planVersion: Int,
-        stageWidthDp: Double = DEFAULT_STAGE_WIDTH_DP,
-        seekToken: Int = 0,
+        browsing: Boolean,
+        stageWidthDp: Double,
+        stepDropDp: Double,
+        motion: Boolean = true,
     ): WorldPoint {
-        var kind = TimelineCameraStep.TRACKING
-        if (!initialised || pendingCut) {
-            if (initialised) kind = TimelineCameraStep.CUT
-            initialised = true
-            pendingCut = false
-            pendingGlide = false
-            residualX = 0.0
-            residualY = 0.0
-        } else {
-            val dt = max(nowMs - lastNowMs, 0L).toDouble()
-            val dPos = positionMs - lastPositionMs
-            val jumped =
-                pendingGlide || planVersion != lastVersion || seekToken != lastToken ||
-                    dPos < -SEEK_SLACK_MS || dPos > 2.0 * dt + SEEK_SLACK_MS
-            pendingGlide = false
-            if (jumped) {
-                val rx = lastX - target.x
-                val ry = lastY - target.y
-                if (hypot(rx, ry) > carryShare * max(stageWidthDp, 1.0)) {
-                    residualX = 0.0
-                    residualY = 0.0
-                    kind = TimelineCameraStep.CUT
-                } else {
-                    residualX = rx
-                    residualY = ry
-                    residualStartMs = nowMs
-                    kind = TimelineCameraStep.GLIDING
+        val dt = if (!initialised) FIRST_DT_SECONDS else ((nowMs - lastNowMs) / 1000.0).coerceIn(MIN_DT_SECONDS, MAX_DT_SECONDS)
+        lastDtSeconds = dt
+        lastNowMs = nowMs
+        val far =
+            abs(target.y - y) > CUT_STEPS * max(stepDropDp, 1.0) ||
+                abs(target.x - x) > CUT_WIDTHS * max(stageWidthDp, 1.0)
+        when {
+            !initialised || pendingCut || !motion || (!returning && !browsing && far) -> {
+                lastStep = if (!motion && initialised && !pendingCut && !far) TimelineCameraStep.TRACKING else TimelineCameraStep.CUT
+                initialised = true
+                pendingCut = false
+                returning = false
+                x = target.x
+                y = target.y
+            }
+
+            returning && !browsing -> {
+                if (returnStartMs.isNaN()) {
+                    returnStartMs = nowMs
+                    returnFromX = x
+                    returnFromY = y
                 }
-            } else if (lastStep == TimelineCameraStep.GLIDING && nowMs - residualStartMs < settleMs) {
-                kind = TimelineCameraStep.GLIDING
+                val t = if (returnMs <= 0.0) 1.0 else ((nowMs - returnStartMs) / returnMs).coerceIn(0.0, 1.0)
+                val e = ease(t)
+                x = returnFromX + (target.x - returnFromX) * e
+                y = returnFromY + (target.y - returnFromY) * e
+                lastStep = TimelineCameraStep.RETURNING
+                if (t >= 1.0) returning = false
+            }
+
+            else -> {
+                returning = false
+                val share = followShare(if (browsing) BROWSE_RATE else FOLLOW_RATE, dt)
+                x += (target.x - x) * share
+                y += (target.y - y) * share
+                lastStep = TimelineCameraStep.TRACKING
             }
         }
-        val t = if (settleMs <= 0) 1.0 else ((nowMs - residualStartMs).toDouble() / settleMs).coerceIn(0.0, 1.0)
-        val keep = 1.0 - LyricsMotionTokens.TimelineDecelEasing.transform(t.toFloat()).toDouble()
-        val x = target.x + residualX * keep
-        val y = target.y + residualY * keep
-        lastStep = kind
-        lastNowMs = nowMs
-        lastPositionMs = positionMs
-        lastVersion = planVersion
-        lastToken = seekToken
-        lastX = x
-        lastY = y
         return WorldPoint(x, y)
     }
 
@@ -358,27 +336,51 @@ class TimelineCameraFollower(
         pendingCut = true
     }
 
-    /** The next [step] glides from where the camera is to its target (browse exit, a deliberate retarget). A far target is still a cut. */
-    fun glideFromHere() {
-        pendingGlide = true
+    /**
+     * The camera returns to its target over [durationMs] with the fluid easing, starting from where it is at the next [step]
+     * (the original: 680 ms after browsing, 460 ms after a tap).
+     */
+    fun beginReturn(durationMs: Double) {
+        if (!initialised) return
+        returning = true
+        returnStartMs = Double.NaN
+        returnMs = durationMs
     }
 
     /** Forget everything: the next [step] places the camera exactly on its target, as the first one does. */
     fun reset() {
         initialised = false
         pendingCut = false
-        pendingGlide = false
-        lastStep = TimelineCameraStep.TRACKING
+        returning = false
     }
 
     companion object {
-        const val DEFAULT_SETTLE_MS = 520
+        const val FOLLOW_RATE = 8.2
+        const val BROWSE_RATE = 34.0
 
-        /** A glide may start at most this share of the stage width away from the target, so the ring stays on screen. */
-        const val DEFAULT_CARRY_SHARE = 0.4
-        const val DEFAULT_STAGE_WIDTH_DP = 390.0
+        /** The rate at which the sung trail's head follows the ring across a connector. */
+        const val RAIL_RATE = 22.0
+        const val CUT_STEPS = 3.2
+        const val CUT_WIDTHS = 2.4
+        const val FIRST_DT_SECONDS = 0.016
+        const val MIN_DT_SECONDS = 0.001
+        const val MAX_DT_SECONDS = 0.05
 
-        /** A position change this far from what the frame time allows counts as a seek. */
-        const val SEEK_SLACK_MS = 250.0
+        /**
+         * The original's Resume Sync button glides back in this long. That view has no timed return of its own; ours (Kinetic's
+         * rule, see TimelineLyricsView) reuses this glide.
+         */
+        const val RESUME_SYNC_RETURN_MS = 680.0
+
+        /** The glide back after a tap on a word seeks there. */
+        const val RETURN_AFTER_TAP_MS = 460.0
+
+        /** The share of the remaining way a value moves in [dtSeconds] at [rate] per second: `1 - exp(-rate * dt)`. */
+        fun followShare(
+            rate: Double,
+            dtSeconds: Double,
+        ): Double = (1.0 - exp(-rate * dtSeconds)).coerceIn(0.0, 1.0)
+
+        private fun ease(t: Double): Double = LyricsMotionTokens.TimelineFluidEasing.transform(t.coerceIn(0.0, 1.0).toFloat()).toDouble()
     }
 }

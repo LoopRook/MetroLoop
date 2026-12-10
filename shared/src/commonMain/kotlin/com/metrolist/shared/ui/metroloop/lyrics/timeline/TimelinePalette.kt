@@ -3,9 +3,9 @@
  * Licensed under GPL-3.0 | See git history for contributors
  *
  * MetroLoop (Metrolist fork), GPL-3.0. Lyric styles after Obsidian Music v3.5.1
- * by Varun (github.com/Varun7009): the Timeline style's colours from the artwork. Re-implemented from
- * recorded parameters (score weights, 34/42/54 degree separations, lightness bands); no Obsidian source
- * copied. The deep tint of the washes is a new design (the recording only names its saturation cap).
+ * by Varun (github.com/Varun7009): the Timeline style's colours from the artwork. Re-implemented from the
+ * original's numbers (score weights, 34/42/54 degree separations, lightness bands, the contrast fallback and the deep tint of
+ * the washes); no Obsidian source copied.
  */
 
 package com.metrolist.shared.ui.metroloop.lyrics.timeline
@@ -29,12 +29,23 @@ data class TimelinePalette(
     val ambientWashTop: Color,
     val ambientWashBottom: Color,
 ) {
-    /** The track colour of phrase [index]: the three accents in turn. */
+    /** The track colour of phrase [index]: the three accents in turn (start, end, tertiary), as the original's ribbon. */
     fun phraseColor(index: Int): Color =
         when (((index % 3) + 3) % 3) {
             0 -> accentStart
             1 -> accentEnd
             else -> accentTertiary
+        }
+
+    /**
+     * The accent the words of phrase [index] are tinted with. The original's word layer takes the accents in a different order
+     * from its ribbon (start, tertiary, end), so the tint of phrase 1 and 2 is not their track colour; kept as it is.
+     */
+    fun wordAccent(index: Int): Color =
+        when (((index % 3) + 3) % 3) {
+            0 -> accentStart
+            1 -> accentTertiary
+            else -> accentEnd
         }
 }
 
@@ -63,6 +74,7 @@ object TimelinePaletteResolver {
     private const val YELLOW_PENALTY = 0.4f
     private const val FALLBACK_HUE_STEP = 84f
     private const val TERTIARY_FALLBACK_HUE_STEP = 148f
+    private const val GREY_SATURATION = 0.08f
     private val NodeCore = Color(0xFF090B0F)
 
     private class Slot(
@@ -100,7 +112,10 @@ object TimelinePaletteResolver {
                 .sortedByDescending { it.second }
                 .map { it.first }
         val best = scored.first()
-        val second = scored.firstOrNull { hueDistance(it.hue, best.hue) >= SECOND_HUE_SEPARATION } ?: best
+        val second =
+            scored.drop(1).firstOrNull { hueDistance(it.hue, best.hue) >= SECOND_HUE_SEPARATION }
+                ?: scored.getOrNull(1)
+                ?: slots[1]
         val endAccent = boostVibrant(best, 0.64f, 0.78f)
         val startAccent = ensureGradientContrast(boostVibrant(second, 0.6f, 0.76f), endAccent)
         val startHue = rgbToHsl(startAccent.toArgb())[0]
@@ -160,33 +175,38 @@ object TimelinePaletteResolver {
             hslToColor(slot.hue, slot.saturation.coerceIn(0.82f, 1f), slot.lightness.coerceIn(lightnessMin, lightnessMax))
         }
 
-    /** [start] stays when it differs from [end] by 54 degrees of hue or 0.18 of luminance; otherwise it is turned 84 degrees from [end]. */
+    /**
+     * [start] stays when it differs from [end] by 54 degrees of hue or 0.18 of luminance. Otherwise it becomes [end]'s hue plus
+     * 84 degrees, with [end]'s saturation kept to 0.82..0.98 and its lightness minus 0.03 kept to 0.56..0.74. A grey [end]
+     * (saturation under 0.08) gives a mid grey.
+     */
     private fun ensureGradientContrast(
         start: Color,
         end: Color,
     ): Color {
         val s = rgbToHsl(start.toArgb())
         val e = rgbToHsl(end.toArgb())
+        if (e[1] < GREY_SATURATION) return hslToColor(0f, 0f, 0.58f)
         if (hueDistance(s[0], e[0]) >= GRADIENT_HUE_SEPARATION ||
             abs(start.luminance() - end.luminance()) >= GRADIENT_LUMINANCE_GAP
         ) {
             return start
         }
-        return hslToColor(e[0] + FALLBACK_HUE_STEP, s[1].coerceAtLeast(0.82f), s[2])
+        return hslToColor(e[0] + FALLBACK_HUE_STEP, e[1].coerceIn(0.82f, 0.98f), (e[2] - 0.03f).coerceIn(0.56f, 0.74f))
     }
 
     /**
-     * A very dark wash: the hue of [tint], saturation capped at 0.55, and a lightness taken from [base] but kept in
-     * [minLightness]..[maxLightness].
+     * A very dark wash from [raw]: its hue, its saturation capped at 0.55 and its lightness kept to
+     * [minLightness]..[maxLightness]; a nearly grey [raw] (saturation under 0.06) takes [fallback]'s hue, saturation and
+     * lightness instead.
      */
     private fun deepTint(
-        base: Slot,
-        tint: Slot,
+        raw: Slot,
+        fallback: Slot,
         minLightness: Float,
         maxLightness: Float,
     ): Color {
-        val saturation = minOf(maxOf(tint.saturation, base.saturation * 0.5f), 0.55f)
-        val lightness = (base.lightness * 0.2f).coerceIn(minLightness, maxLightness)
-        return hslToColor(if (tint.saturation >= 0.05f) tint.hue else base.hue, saturation, lightness)
+        val source = if (raw.saturation < 0.06f) fallback else raw
+        return hslToColor(source.hue, minOf(source.saturation, 0.55f), source.lightness.coerceIn(minLightness, maxLightness))
     }
 }
