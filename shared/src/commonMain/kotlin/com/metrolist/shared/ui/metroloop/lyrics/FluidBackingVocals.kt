@@ -42,7 +42,7 @@ internal fun FluidBackingVocals(
     pivotX: Float,
     modifier: Modifier = Modifier,
 ) {
-    val open by remember(backing) { derivedStateOf { fluidBackingOpen(backing, positionMs()) } }
+    val open by remember(backing, positionMs) { derivedStateOf { fluidBackingOpen(backing, positionMs()) } }
     val progress by animateFloatAsState(
         targetValue = if (open) 1f else 0f,
         animationSpec = tween(if (open) FluidSpec.BACKING_OPEN_MS else FluidSpec.BACKING_CLOSE_MS, easing = LyricsMotionTokens.FluidEasing),

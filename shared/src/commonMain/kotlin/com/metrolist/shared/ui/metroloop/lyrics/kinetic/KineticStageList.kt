@@ -324,7 +324,7 @@ internal fun KineticStage(
         val sidePadDp = ((areaWidthDp - blockWidthDp) / 2f).coerceAtLeast(0f)
 
         // The disc grows with the focus block's measured height (its padding included), clamped to the recorded range and the area.
-        val focusHeightPx by remember(listState) {
+        val focusHeightPx by remember(listState, inputs.focus) {
             derivedStateOf {
                 val index = focus.focus
                 listState.layoutInfo.visibleItemsInfo
@@ -465,7 +465,7 @@ internal fun KineticStage(
                 val state =
                     if (block.isBackground) {
                         // A backing vocal is lit only while it is sung: the one state here that depends on the position itself.
-                        val lit by remember(block) {
+                        val lit by remember(block, inputs.positionMs) {
                             derivedStateOf { inputs.positionMs().let { it >= block.startMs && it < block.endMs } }
                         }
                         timeline.stateOf(index, f, if (lit) block.startMs else block.startMs - 1)

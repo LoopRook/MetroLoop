@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -44,6 +43,7 @@ import com.metrolist.shared.settings.MetroLoopLyricsStyle
 import com.metrolist.shared.settings.MetroLoopToggle
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.ui.components.lyrics.rememberSmoothLyricsPositionState
+import com.metrolist.shared.ui.metroloop.lyrics.core.rememberAtPosition
 import com.metrolist.shared.ui.metroloop.lyrics.kinetic.KineticBlock
 import com.metrolist.shared.ui.metroloop.lyrics.kinetic.KineticStage
 import com.metrolist.shared.ui.metroloop.lyrics.kinetic.KineticStageInputs
@@ -147,7 +147,7 @@ internal fun KineticLyricsView(params: LyricsHostParams) {
         )
     val positionMs: () -> Long = remember(positionState) { { positionState.longValue } }
     // The one focus lookup of a frame; the stage recomposes only when its answer changes (about once a line).
-    val focus = remember(timeline) { derivedStateOf { timeline.focusAt(positionState.longValue) } }
+    val focus = rememberAtPosition(timeline, positionState) { timeline.focusAt(it) }
 
     val motionScale = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
     val reducedMotion = rememberReducedMotion() || motionScale == 0f
