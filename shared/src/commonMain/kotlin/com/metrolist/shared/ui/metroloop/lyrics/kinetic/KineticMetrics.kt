@@ -146,6 +146,8 @@ fun resolveKineticMetrics(
 data class KineticDisc(
     val diameterDp: Float,
     val maxDiameterDp: Float,
+    /** The recorded lower limit of [diameterDp]; the disc is never drawn smaller than this (or the width). */
+    val minDiameterDp: Float = diameterDp,
 )
 
 /**
@@ -168,12 +170,12 @@ fun resolveKineticDisc(
     return if (!metrics.isLandscape) {
         val minDiameter = min(0.7f * widthDp, 0.36f * available).coerceIn(195f, 270f)
         val maxDiameter = min(0.88f * widthDp, 0.52f * available).coerceIn(220f, 430f)
-        KineticDisc((activeBlockHeightDp + 86f).coerceIn(minDiameter, max(minDiameter, maxDiameter)), maxDiameter)
+        KineticDisc((activeBlockHeightDp + 86f).coerceIn(minDiameter, max(minDiameter, maxDiameter)), maxDiameter, minDiameter)
     } else {
         val left = max(widthDp - safeStartDp - safeEndDp, 300f) * 0.41f
         val maxDiameter = min(0.86f * left, 0.84f * available).coerceIn(180f, 380f)
         val diameter = min(0.78f * left, 0.74f * available).coerceIn(160f, 260f)
-        KineticDisc(diameter, maxDiameter)
+        KineticDisc(diameter, maxDiameter, 160f)
     }
 }
 
