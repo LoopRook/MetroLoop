@@ -18,11 +18,13 @@ import com.metrolist.shared.playback.automix.AutomixDecision // MetroLoop: Autom
 import com.metrolist.shared.playback.automix.AutomixPlan // MetroLoop: Automix
 import com.metrolist.shared.playback.automix.AutomixTransitions // MetroLoop: Automix
 import com.metrolist.shared.playback.automix.BeatPhase // MetroLoop: Automix phase B
-import com.metrolist.shared.playback.automix.MeasurementSource // MetroLoop: Automix B4
+import com.metrolist.shared.playback.automix.MatchPlayer // MetroLoop: Automix B4
+import com.metrolist.shared.playback.automix.MatchStepper // MetroLoop: Automix B4
 import com.metrolist.shared.playback.automix.MixTiming // MetroLoop: Automix
 import com.metrolist.shared.playback.automix.PhaseLock // MetroLoop: Automix phase B
 import com.metrolist.shared.playback.automix.PhaseLockLoop // MetroLoop: Automix phase B
 import com.metrolist.shared.playback.automix.PlannedMixWindow // MetroLoop: T12
+import com.metrolist.shared.playback.automix.PositionSources // MetroLoop: Automix B4
 import com.metrolist.shared.playback.automix.RateEase // MetroLoop: Automix B2
 import com.metrolist.shared.playback.automix.StartLatencyTracker // MetroLoop: Automix phase B
 import com.metrolist.shared.playback.automix.TrackAnalysis // MetroLoop: Automix
@@ -1002,10 +1004,10 @@ internal class AndroidQueueTransitions(
                     // ramp is heard.
                     if (matchRun != null && crossfadeSkip != null) matchRun.onSkip(nowMs)
                     if (matchRun != null && crossfadeSkip != null && matchRun.unwinding) {
-                        matchRun.step(player, nowMs, progress, incomingGain)
+                        matchRun.step(nowMs, progress, incomingGain)
                     }
                     if (matchRun != null && crossfadeSkip == null) {
-                        if (matchRun.step(player, nowMs, progress, incomingGain)) outgoingMoved = true
+                        if (matchRun.step(nowMs, progress, incomingGain)) outgoingMoved = true
                         // B3: the first settled error says how far the pre-roll was off; the next mix pre-rolls with that.
                         matchRun.takeSettledError()?.let { settled ->
                             // Only a pre-roll the limit did not cut calibrates, and one mix moves the estimate by at most 80 ms: the
@@ -1140,6 +1142,7 @@ internal class AndroidQueueTransitions(
                 blendMs = mix.endMs - mix.startMs,
             ),
             grids.incoming,
+            player,
         )
     }
 
@@ -1157,9 +1160,25 @@ internal class AndroidQueueTransitions(
         val longBlendBars: Int,
         private val loop: PhaseLockLoop,
         private val incoming: TrackAnalysis,
+        private val player: AndroidPlaybackPlayer,
     ) {
-        private var lastLogMs = 0L
-        private var logged = false
+        // MetroLoop: Automix B4 fix round. The frame step lives in shared code (MatchStepper), tested there with a fake player.
+        private val stepper =
+            MatchStepper(
+                loop,
+                object : MatchPlayer {
+                    override val outgoingPositionMs: Long get() = player.getRealtimePositionMs()
+                    override val incomingPositionMs: Long get() = player.nextPlaybackPositionMs
+
+                    override fun positionSources(): PositionSources = player.automixPositionSources()
+
+                    override fun setIncomingRate(rate: Float) = player.setNextPlaybackRate(rate)
+
+                    override fun setOutgoingRate(rate: Float) = player.setPrimaryPlaybackRate(rate)
+                },
+                info = { Timber.tag(AUTOMIX_TAG).i(it) },
+                debug = { Timber.tag(AUTOMIX_TAG).d(it) },
+            )
         val incomingRate: Float get() = loop.incomingRate
         val initialIncomingRate: Float get() = loop.initialIncomingRate
 
@@ -1183,60 +1202,10 @@ internal class AndroidQueueTransitions(
 
         /** One frame; true when the outgoing track is now off its own speed (so the caller knows to give it back). */
         fun step(
-            player: AndroidPlaybackPlayer,
             nowMs: Long,
             progress: Float,
             incomingGain: Float,
-        ): Boolean {
-            val outPositionMs = player.getRealtimePositionMs()
-            val incPositionMs = player.nextPlaybackPositionMs
-            // MetroLoop: Automix B4. The two positions are only compared when they come from the same kind of source (audio timestamp
-            // or fallback).
-            val sources = player.automixPositionSources()
-            val trusted = MeasurementSource.trusted(sources.outgoing, sources.incoming)
-            val tick = loop.tick(nowMs, progress, outPositionMs, incPositionMs, incomingGain, trusted)
-            while (true) {
-                val line = loop.takeNudgeLog() ?: break
-                Timber.tag(AUTOMIX_TAG).i(
-                    "%s source=%s/%s trusted=%b outLatencyMs=%s incLatencyMs=%s outRoute=%s incRoute=%s progress=%.2f incomingGain=%.2f",
-                    line,
-                    sources.outgoing,
-                    sources.incoming,
-                    trusted,
-                    sources.outgoingLatencyMs ?: "n/a",
-                    sources.incomingLatencyMs ?: "n/a",
-                    sources.outgoingRouteType ?: "n/a",
-                    sources.incomingRouteType ?: "n/a",
-                    progress,
-                    incomingGain,
-                )
-            }
-            if (tick == null) return loop.outgoingRate != 1f
-            if (tick.incomingChanged) player.setNextPlaybackRate(tick.incomingRate)
-            if (tick.outgoingChanged) player.setPrimaryPlaybackRate(tick.outgoingRate)
-            if (tick.correctionStarted || !logged || nowMs - lastLogMs >= LOG_INTERVAL_MS) {
-                logged = true
-                lastLogMs = nowMs
-                Timber.tag(AUTOMIX_TAG).d(
-                    "phase err=%sms%s rate=%.4f outgoingRate=%.4f median=%sms corrections=%d progress=%.2f outPos=%d incPos=%d " +
-                        "src=%s/%s gain=%.2f nudge=%s",
-                    tick.errorMs?.let { "%.1f".format(it) } ?: "n/a",
-                    if (tick.settling) "(settling)" else "",
-                    tick.incomingRate,
-                    tick.outgoingRate,
-                    tick.medianMs?.let { "%.1f".format(it) } ?: "n/a",
-                    loop.corrections,
-                    progress,
-                    outPositionMs,
-                    incPositionMs,
-                    sources.outgoing,
-                    sources.incoming,
-                    incomingGain,
-                    if (loop.nudgeOpen) "open" else loop.nudgeResult ?: "off",
-                )
-            }
-            return loop.outgoingRate != 1f
-        }
+        ): Boolean = stepper.step(nowMs, progress, incomingGain)
 
         /** The incoming gain the plan's curve may not exceed now (see [PhaseLockLoop.incomingCap]). */
         fun incomingCap(nowMs: Long): Float = loop.incomingCap(nowMs)
@@ -1248,10 +1217,6 @@ internal class AndroidQueueTransitions(
         val unwinding: Boolean get() = loop.unwinding
 
         fun summary(): String = loop.summary()
-
-        private companion object {
-            const val LOG_INTERVAL_MS = 200L
-        }
     }
 
     /**

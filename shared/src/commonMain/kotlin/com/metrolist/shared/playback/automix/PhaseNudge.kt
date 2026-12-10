@@ -16,8 +16,9 @@
  *    track lands off by roughly the error the seek was meant to remove, needs its own 400 ms settle before it can be measured
  *    again, and on a network stream may even re-open the source. A seek is an open-loop move with a noisy landing.
  *  - A rate burst is closed-loop: it is measured while it works (the same settled positions the slow lock uses), moves the beat
- *    by a known fraction of time, and can be stopped the moment the error is gone. Sonic keeps the pitch, so at -14 dB under a
- *    loud outgoing track an 8% tempo push for about a second is not audible.
+ *    by a known fraction of time, and can be stopped the moment the error is gone. Sonic keeps the pitch, and the burst runs with the
+ *    incoming track held at -18 dB (ramp) and -14 dB (flat part) under a loud outgoing track, where an 8% tempo push for about a
+ *    second is expected to be masked. That is unverified by ear: it is a question on the owner's listening checklist.
  */
 
 package com.metrolist.shared.playback.automix
@@ -78,11 +79,27 @@ object NudgePolicy {
     /** The median window of the nudge: three samples, so it reacts and stops after 100-200 ms instead of 300-400. */
     const val SAMPLES = 3
 
-    /** While the nudge is open the incoming gain is held at or below this: 0.2 is -14 dB, under the -12 dB the correction must finish before. */
+    /**
+     * While the nudge is open the incoming gain is held at or below this: 0.2 is -14 dB, under -12 dB. The hold is what keeps a
+     * nudge below -12 dB (the engine passes the capped gain), so the deadline is the only end condition the window needs.
+     */
     const val HOLD_GAIN = 0.2f
 
-    /** The incoming gain at which the nudge must be over (-12 dB: 0.251). */
+    /** -12 dB (0.251): the level a nudge must stay under; [HOLD_GAIN] is below it. */
     const val GAIN_LIMIT = 0.251f
+
+    /**
+     * Fix round (review M6): while the incoming track waits for its measurement and for the first [RAMP_HOLD_MS] of a burst (the
+     * 4%-per-tick ramp to the burst rate, the fastest tempo change of the mix) it is held lower still: 0.126 is -18 dB.
+     */
+    const val RAMP_HOLD_GAIN = 0.126f
+    const val RAMP_HOLD_MS = 250L
+
+    /**
+     * Fix round: after a burst the hold stays on this long past the moment the commanded rate is back within [RELEASE_WITHIN],
+     * because the output buffer still plays the old rate for about 150 ms.
+     */
+    const val HEARD_LAG_MS = 250L
 
     /** The nudge must be over by this fraction of the blend (25%). */
     const val DEADLINE_PROGRESS = 0.25f
@@ -90,11 +107,24 @@ object NudgePolicy {
     /** When the nudge is over the held gain returns to the planned curve at this much per second (about 2 s for the full range). */
     const val RELEASE_PER_SECOND = 0.6f
 
-    /** True while a correction is still allowed: before the deadline and before the incoming gain reaches the limit. */
-    fun windowOpen(
-        progress: Float,
-        incomingGain: Float,
-    ): Boolean = progress < DEADLINE_PROGRESS && incomingGain < GAIN_LIMIT
+    /** Fix round (review M5): after a burst the hold stays on until the rate is back within this fraction of the base. */
+    const val RELEASE_WITHIN = 0.01f
+
+    /**
+     * Fix round (review M1): a burst starts only when this many consecutive medians (one tick apart) ask for it in the same
+     * direction, so a single bad sample among the first three cannot start one the wrong way.
+     */
+    const val CONFIRM_MEDIANS = 2
+
+    /**
+     * Fix round (review H2): how long after the settle the nudge waits for its confirmed measurement. Three samples and one
+     * confirmation take 400 ms; when there is still none (the sources disagree, a player stalls, there is no grid around the
+     * positions) the nudge is dropped and the hold released, so the mix runs on the slow lock instead of waiting at -14 dB.
+     */
+    const val MEASURE_WINDOW_MS = 800L
+
+    /** True while a correction is still allowed: before the deadline (the hold keeps the incoming track under -12 dB until then). */
+    fun windowOpen(progress: Float): Boolean = progress < DEADLINE_PROGRESS
 
     /** Why a nudge was not made, or how it ended. These strings go into the log. */
     const val REASON_SETTLED = "settled"
@@ -104,6 +134,12 @@ object NudgePolicy {
     const val REASON_UNTRUSTED = "untrusted-source"
     const val REASON_LATE = "window-closed"
     const val REASON_NO_ROOM = "no-rate-room"
+
+    /** Fix round (review H1): the measurement went stale or untrusted while the burst ran; it stopped without a verdict. */
+    const val REASON_LOST = "lost-measurement"
+
+    /** Fix round (review H2): no confirmed measurement within [MEASURE_WINDOW_MS] of the settle; the slow lock runs alone. */
+    const val REASON_NO_MEASUREMENT = "no-measurement"
 
     /** What to do about a measured offset. */
     sealed class Decision {
@@ -125,16 +161,15 @@ object NudgePolicy {
     }
 
     /**
-     * The decision for a measured [offsetMs] (positive: the incoming beat is early), at fade [progress] with the incoming
-     * track at [incomingGain]. [trusted] is false when the two players' positions do not come from the same kind of source
-     * (see [MeasurementSource]). [rateRoomUp] and [rateRoomDown] are how far the incoming rate may still move either way
-     * inside the 0.9..1.1 band (fractions of the current rate); a burst that cannot move the way it needs to is not started.
-     * [blendMs] is the length of the blend: the burst must fit between now and the deadline.
+     * The decision for a measured [offsetMs] (positive: the incoming beat is early), at fade [progress]. [trusted] is false
+     * when the two players' positions cannot be compared (see [MeasurementSource.trusted]). [rateRoomUp] and [rateRoomDown]
+     * are how far the incoming rate may still move either way inside the 0.9..1.1 band (fractions of the current rate); a burst
+     * that cannot move the way it needs to is not started. [blendMs] is the length of the blend: the burst must fit between
+     * now and the deadline.
      */
     fun decide(
         offsetMs: Double,
         progress: Float,
-        incomingGain: Float,
         blendMs: Long,
         trusted: Boolean = true,
         rateRoomUp: Float = MAX_RATE,
@@ -142,7 +177,7 @@ object NudgePolicy {
     ): Decision {
         if (!trusted) return Decision.Skip(REASON_UNTRUSTED)
         if (abs(offsetMs) < MIN_OFFSET_MS) return Decision.Skip(REASON_TINY)
-        if (!windowOpen(progress, incomingGain)) return Decision.Skip(REASON_LATE)
+        if (!windowOpen(progress)) return Decision.Skip(REASON_LATE)
         // Positive offset: the incoming beat is early, so it slows down (room below); negative: speeds up (room above).
         val direction = if (offsetMs > 0.0) -1 else 1
         val room = minOf(MAX_RATE, if (direction < 0) rateRoomDown else rateRoomUp)
@@ -160,10 +195,22 @@ object NudgePolicy {
 }
 
 /**
+ * Where each player's reported position comes from now ([MeasurementSource]), the output latency the platform reports for each
+ * (ms, null when it cannot say) and the type of the output device each is routed to (null when unknown).
+ */
+data class PositionSources(
+    val outgoing: String = MeasurementSource.UNKNOWN,
+    val incoming: String = MeasurementSource.UNKNOWN,
+    val outgoingLatencyMs: Int? = null,
+    val incomingLatencyMs: Int? = null,
+    val outgoingRouteType: Int? = null,
+    val incomingRouteType: Int? = null,
+)
+
+/**
  * Whether the two players' reported positions can be compared. Each player reports from one of a few sources (the audio
- * timestamp, the playhead fallback, nothing while paused). If both use the same one, the output latency of the shared device
- * cancels in the offset; if one is on the timestamp and the other on the fallback, the offset contains the difference between
- * them (tens of ms on some routes), so those samples do not steer a nudge.
+ * timestamp, the playhead fallback, nothing while paused). Two audio timestamps on the same output share its latency, which
+ * cancels in the offset; anything else leaves an unknown bias of tens of ms in it.
  */
 object MeasurementSource {
     const val TIMESTAMP = "timestamp"
@@ -171,13 +218,27 @@ object MeasurementSource {
     const val PAUSED = "paused"
     const val UNKNOWN = "unknown"
 
-    /** True when [outgoing] and [incoming] are comparable. Unknown sources (a player that cannot say) are trusted as before B4. */
-    fun trusted(
-        outgoing: String,
-        incoming: String,
-    ): Boolean {
-        if (outgoing == UNKNOWN || incoming == UNKNOWN) return true
-        if (outgoing == PAUSED || incoming == PAUSED) return false
-        return outgoing == incoming
+    /** Fix round (review M2): two reported output latencies further apart than this are not one output path. */
+    const val MAX_LATENCY_GAP_MS = 15
+
+    /**
+     * True when a nudge may act on the offset of these positions (review M2): both come from the audio timestamp, both
+     * players go to the same type of device (or neither route is known: both players are this app's, on the same audio
+     * attributes), and the two reported latencies, when both are known, are within [MAX_LATENCY_GAP_MS]. The fallback and
+     * unknown sources do not cancel and are not trusted.
+     */
+    fun trusted(s: PositionSources): Boolean {
+        if (s.outgoing != TIMESTAMP || s.incoming != TIMESTAMP) return false
+        if ((s.outgoingRouteType == null) != (s.incomingRouteType == null)) return false
+        if (s.outgoingRouteType != null && s.outgoingRouteType != s.incomingRouteType) return false
+        val a = s.outgoingLatencyMs
+        val b = s.incomingLatencyMs
+        return a == null || b == null || abs(a - b) <= MAX_LATENCY_GAP_MS
     }
+
+    /**
+     * True when the positions move at all (review H2): neither player is paused (a buffering stream). The slow lock uses such
+     * samples whatever their source, as B3 did, so a mix the nudge cannot trust still gets its slow correction.
+     */
+    fun measurable(s: PositionSources): Boolean = s.outgoing != PAUSED && s.incoming != PAUSED
 }

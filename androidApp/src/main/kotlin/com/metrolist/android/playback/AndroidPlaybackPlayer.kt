@@ -19,16 +19,10 @@ import kotlinx.coroutines.flow.StateFlow
 /**
  * MetroLoop: Automix B4. Where each player's reported position comes from ([com.metrolist.shared.playback.automix.MeasurementSource]),
  * the output latency the platform reports for each (ms, null when it cannot say) and the type of the device each is routed to.
- * The phase lock trusts a comparison of the two positions only when both come from the same kind of source.
+ * The B4 fix round moved the type to shared code ([com.metrolist.shared.playback.automix.PositionSources]), where the trust
+ * test and the engine step that use it are tested.
  */
-data class AutomixPositionSources(
-    val outgoing: String = "unknown",
-    val incoming: String = "unknown",
-    val outgoingLatencyMs: Int? = null,
-    val incomingLatencyMs: Int? = null,
-    val outgoingRouteType: Int? = null,
-    val incomingRouteType: Int? = null,
-)
+typealias AutomixPositionSources = com.metrolist.shared.playback.automix.PositionSources
 
 data class AndroidPlaybackRecoveryRequest(
     val transitionId: Long,
