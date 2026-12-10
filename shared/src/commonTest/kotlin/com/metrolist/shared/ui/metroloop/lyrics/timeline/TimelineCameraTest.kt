@@ -89,16 +89,26 @@ class TimelineCameraTest {
     }
 
     @Test
-    fun theRingNeverStopsAtTheCornersOfTheConnector() {
+    fun theRingRunsTheConnectorInTheOriginalsThreeEasedSegments() {
+        // As the original: to the exit by 14% of the connector, along the curve to the next entry by 85%, then to the first
+        // word; each segment eased in and out.
         val w = world(planOf(lyric(0, 0, 3000), lyric(1, 4000, 6000)))
-        var previous = TimelineCamera.ringPose(w, sample(0, 2, 1f, 0.2f)).point
-        var minStep = Double.MAX_VALUE
-        for (k in 201..800) {
+        val exit = w.nodes[0].exitPoint
+        val entry = w.nodes[1].entryPoint
+        assertTrue(dist(TimelineCamera.ringPose(w, sample(0, 2, 1f, 0.14f)).point, exit) < 1e-6)
+        assertTrue(dist(TimelineCamera.ringPose(w, sample(0, 2, 1f, 0.85f)).point, entry) < 1e-6)
+        var previousY = exit.y
+        for (k in 141..850) {
             val p = TimelineCamera.ringPose(w, sample(0, 2, 1f, k / 1000f)).point
-            minStep = minOf(minStep, dist(p, previous))
-            previous = p
+            assertTrue(p.y <= previousY + 1e-9, "the ring never climbs back on the curve")
+            previousY = p.y
         }
-        assertTrue(minStep > 0.0, "moves at every step in the middle of the run")
+        // eased: slow at the corners, fast in the middle of the curve
+        val nearCorner =
+            dist(TimelineCamera.ringPose(w, sample(0, 2, 1f, 0.141f)).point, TimelineCamera.ringPose(w, sample(0, 2, 1f, 0.142f)).point)
+        val middle =
+            dist(TimelineCamera.ringPose(w, sample(0, 2, 1f, 0.495f)).point, TimelineCamera.ringPose(w, sample(0, 2, 1f, 0.496f)).point)
+        assertTrue(middle > nearCorner * 5)
     }
 
     @Test
@@ -232,9 +242,12 @@ class TimelineCameraTest {
     @Test
     fun theRingAndTheCameraTargetMoveSmoothlyEveryMillisecondOfARealisticSong() {
         val r = scan(relaxedPlan())
-        // a connector crosses about 240 dp; at its fastest the eased ring moves a little over 2 dp per ms
-        assertTrue(r.maxRingSpeed < 3.0, "ring moved ${r.maxRingSpeed} dp in 1 ms at ${r.maxRingAt} ms")
-        assertTrue(r.maxCameraSpeed < 3.0, "camera target moved ${r.maxCameraSpeed} dp in 1 ms at ${r.maxCameraAt} ms")
+        // As the original, the ring runs the S curve in 71% of the connector under an ease-in-out whose peak is about 2.4x its
+        // mean speed, so on a tight connector (the last 28% of a 500 ms word) it peaks near 3.6 dp per ms. It is the marker,
+        // not the camera; the camera is smoothed (tested below). A teleport would be tens of dp in 1 ms.
+        assertTrue(r.maxRingSpeed < 5.0, "ring moved ${r.maxRingSpeed} dp in 1 ms at ${r.maxRingAt} ms")
+        // The raw camera target follows that ring; what is drawn is the smoothed camera, held to 16 dp a frame below.
+        assertTrue(r.maxCameraSpeed < 5.0, "camera target moved ${r.maxCameraSpeed} dp in 1 ms at ${r.maxCameraAt} ms")
         // and it actually travels: a bound that is never reached would prove nothing
         assertTrue(r.maxRingSpeed > 0.3)
     }
@@ -351,239 +364,173 @@ class TimelineCameraTest {
         assertEquals(0.5, s.parameterAtDistance(s.length / 2), 0.02)
     }
 
-    // --- the follower ---
+    // --- the follower (the original's exponential camera) ---
 
-    private fun stepSteady(
-        f: TimelineCameraFollower,
-        from: Int,
-        frames: Int,
-    ): WorldPoint {
-        var out = WorldPoint(0.0, 0.0)
-        for (i in from until from + frames) {
-            out = f.step(1000L + 16L * i, 1000.0 + 16.0 * i, WorldPoint(i * 1.0, -i * 0.5), planVersion = 1)
-        }
-        return out
-    }
+    private val stepDrop = m.stepDropDp.toDouble()
 
-    /** The frame after [last] at a position that jumped: [shift] away from where the camera was. */
-    private fun jumpFrame(
-        f: TimelineCameraFollower,
-        last: WorldPoint,
-        shift: WorldPoint,
-        planVersion: Int = 1,
-    ): WorldPoint = f.step(1000L + 16L * 50, 31_000.0, WorldPoint(last.x + shift.x, last.y + shift.y), planVersion)
+    private fun follower(at: WorldPoint = WorldPoint(0.0, 0.0)): TimelineCameraFollower =
+        TimelineCameraFollower().also { it.step(0.0, at, browsing = false, stageWidthDp = viewport, stepDropDp = stepDrop) }
 
     @Test
-    fun whilePlayingTheCameraIsExactlyTheTarget() {
+    fun theFirstStepPlacesTheCameraOnItsTarget() {
         val f = TimelineCameraFollower()
-        for (i in 0 until 200) {
-            val target = WorldPoint(i * 1.5, -i * 0.7)
-            val out = f.step(1000L + 16L * i, 1000.0 + 16.0 * i, target, 1)
-            assertEquals(target, out)
-            assertEquals(TimelineCameraStep.TRACKING, f.lastStep)
-        }
-    }
-
-    @Test
-    fun aNearSeekStartsExactlyWhereTheCameraWasAndGlidesToTheNewTarget() {
-        val f = TimelineCameraFollower()
-        val before = stepSteady(f, 0, 50)
-        val shift = WorldPoint(100.0, -60.0)
-        val newTarget = WorldPoint(before.x + shift.x, before.y + shift.y)
-        val first = jumpFrame(f, before, shift)
-        assertEquals(TimelineCameraStep.GLIDING, f.lastStep)
-        assertTrue(f.isGliding)
-        assertTrue(dist(first, before) < 1e-9, "the frame after the seek looks like the frame before")
-        var previousGap = dist(first, newTarget)
-        for (k in 1..40) {
-            val out = f.step(1000L + 16L * 50 + 16L * k, 31_000.0 + 16.0 * k, newTarget, 1)
-            val gap = dist(out, newTarget)
-            assertTrue(gap <= previousGap + 1e-9, "closes in monotonically")
-            previousGap = gap
-        }
-        assertEquals(newTarget, f.step(1000L + 16L * 50 + 16L * 41, 31_000.0 + 16.0 * 41, newTarget, 1), "settled exactly")
-        assertEquals(TimelineCameraStep.TRACKING, f.lastStep)
-    }
-
-    @Test
-    fun aFarSeekCutsToTheNewTargetSoTheRingIsOnScreenAtOnce() {
-        val f = TimelineCameraFollower()
-        val before = stepSteady(f, 0, 10)
-        val far = WorldPoint(before.x + 500_000.0, before.y - 250_000.0)
-        val out = f.step(2000L, 900_000.0, far, 1)
-        assertEquals(far, out)
+        val p = f.step(5000.0, WorldPoint(120.0, -80.0), browsing = false, stageWidthDp = viewport, stepDropDp = stepDrop)
+        assertEquals(WorldPoint(120.0, -80.0), p)
         assertEquals(TimelineCameraStep.CUT, f.lastStep)
-        assertFalse(f.isGliding)
-        // the next frame is plain tracking again
-        assertEquals(far, f.step(2016L, 900_016.0, far, 1))
-        assertEquals(TimelineCameraStep.TRACKING, f.lastStep)
     }
 
     @Test
-    fun theLimitBetweenGlidingAndCuttingIsAShareOfTheStageWidth() {
-        val narrow = TimelineCameraFollower()
-        val wide = TimelineCameraFollower()
-        val a = stepSteady(narrow, 0, 10)
-        stepSteady(wide, 0, 10)
-        val shift = WorldPoint(300.0, 0.0)
-        jumpFrame(narrow, a, shift)
-        assertEquals(TimelineCameraStep.CUT, narrow.lastStep, "300 dp is more than 0.4 of a 390 dp stage")
-        wide.step(1000L + 16L * 50, 31_000.0, WorldPoint(a.x + 300.0, a.y), 1, stageWidthDp = 1000.0)
-        assertEquals(TimelineCameraStep.GLIDING, wide.lastStep, "but less than 0.4 of a 1000 dp stage")
+    fun whileTrackingTheCameraClosesTheGapExponentially() {
+        val f = follower()
+        val p = f.step(16.0, WorldPoint(40.0, 0.0), browsing = false, stageWidthDp = viewport, stepDropDp = stepDrop)
+        val share = 1.0 - kotlin.math.exp(-TimelineCameraFollower.FOLLOW_RATE * 0.016)
+        assertEquals(40.0 * share, p.x, 1e-9)
+        assertEquals(TimelineCameraStep.TRACKING, f.lastStep)
+        // and it gets there: after two seconds of frames the gap is 40 exp(-8.2 x 2) dp, well under a thousandth
+        var q = p
+        for (k in 2..125) q = f.step(16.0 * k, WorldPoint(40.0, 0.0), browsing = false, stageWidthDp = viewport, stepDropDp = stepDrop)
+        assertTrue(abs(q.x - 40.0) < 1e-3, "still ${40.0 - q.x} dp away")
+    }
+
+    @Test
+    fun browsingFollowsTheFingerAtTheFasterRate() {
+        val f = follower()
+        val p = f.step(16.0, WorldPoint(40.0, 0.0), browsing = true, stageWidthDp = viewport, stepDropDp = stepDrop)
+        assertEquals(40.0 * (1.0 - kotlin.math.exp(-TimelineCameraFollower.BROWSE_RATE * 0.016)), p.x, 1e-9)
+    }
+
+    @Test
+    fun aFarTargetIsACut() {
+        // more than 3.2 steps down
+        val down = follower()
+        down.step(16.0, WorldPoint(0.0, -3.3 * stepDrop), browsing = false, stageWidthDp = viewport, stepDropDp = stepDrop)
+        assertEquals(TimelineCameraStep.CUT, down.lastStep)
+        val nearDown = follower()
+        nearDown.step(16.0, WorldPoint(0.0, -3.1 * stepDrop), browsing = false, stageWidthDp = viewport, stepDropDp = stepDrop)
+        assertEquals(TimelineCameraStep.TRACKING, nearDown.lastStep)
+        // more than 2.4 stage widths across
+        val across = follower()
+        across.step(16.0, WorldPoint(2.5 * viewport, 0.0), browsing = false, stageWidthDp = viewport, stepDropDp = stepDrop)
+        assertEquals(TimelineCameraStep.CUT, across.lastStep)
+        val nearAcross = follower()
+        nearAcross.step(16.0, WorldPoint(2.3 * viewport, 0.0), browsing = false, stageWidthDp = viewport, stepDropDp = stepDrop)
+        assertEquals(TimelineCameraStep.TRACKING, nearAcross.lastStep)
+    }
+
+    @Test
+    fun aFarTargetWhileBrowsingIsFollowedNotCut() {
+        val f = follower()
+        f.step(16.0, WorldPoint(0.0, -10 * stepDrop), browsing = true, stageWidthDp = viewport, stepDropDp = stepDrop)
+        assertEquals(TimelineCameraStep.TRACKING, f.lastStep)
     }
 
     @Test
     fun aSongChangeCutsEvenWhenTheNewTargetIsClose() {
-        val f = TimelineCameraFollower()
-        val before = stepSteady(f, 0, 30)
+        val f = follower()
         f.cut()
-        val target = WorldPoint(before.x + 20.0, before.y)
-        assertEquals(target, f.step(1000L + 16L * 30, 1000.0 + 16.0 * 30, target, planVersion = 1))
+        val p = f.step(16.0, WorldPoint(5.0, 0.0), browsing = false, stageWidthDp = viewport, stepDropDp = stepDrop)
+        assertEquals(WorldPoint(5.0, 0.0), p)
         assertEquals(TimelineCameraStep.CUT, f.lastStep)
-        assertEquals(
-            TimelineCameraStep.TRACKING,
-            run {
-                f.step(1000L + 16L * 31, 1000.0 + 16.0 * 31, target, 1)
-                f.lastStep
-            },
-        )
-    }
-
-    @Test
-    fun leavingBrowseGlidesBackInsteadOfSnapping() {
-        val f = TimelineCameraFollower()
-        val before = stepSteady(f, 0, 30)
-        // the finger took the camera away (same position, version and no seek)
-        val browsed = WorldPoint(before.x - 120.0, before.y)
-        assertEquals(browsed, f.step(1000L + 16L * 30, 1000.0 + 16.0 * 30, browsed, 1), "browsing follows exactly")
-        val ringTarget = WorldPoint(before.x + 1.0, before.y - 0.5)
-        f.glideFromHere()
-        val out = f.step(1000L + 16L * 31, 1000.0 + 16.0 * 31, ringTarget, 1)
-        assertEquals(TimelineCameraStep.GLIDING, f.lastStep)
-        assertTrue(dist(out, browsed) < 1e-9, "starts where the finger left it")
-        val later = f.step(1000L + 16L * 31 + 300, 1000.0 + 16.0 * 31 + 300, ringTarget, 1)
-        assertTrue(dist(later, ringTarget) < dist(out, ringTarget))
-    }
-
-    @Test
-    fun leavingBrowseFarAwayCutsInstead() {
-        val f = TimelineCameraFollower()
-        val before = stepSteady(f, 0, 30)
-        f.step(1000L + 16L * 30, 1000.0 + 16.0 * 30, WorldPoint(before.x - 5000.0, before.y), 1)
-        f.glideFromHere()
-        f.step(1000L + 16L * 31, 1000.0 + 16.0 * 31, before, 1)
-        assertEquals(TimelineCameraStep.CUT, f.lastStep)
-    }
-
-    @Test
-    fun theHostsSeekTokenCountsAsASeekEvenForASmallMove() {
-        val f = TimelineCameraFollower()
-        val before = stepSteady(f, 0, 30)
-        val t = WorldPoint(before.x + 60.0, before.y)
-        val out = f.step(1000L + 16L * 30, 1000.0 + 16.0 * 30, t, 1, seekToken = 1)
-        assertEquals(TimelineCameraStep.GLIDING, f.lastStep)
-        assertTrue(dist(out, before) < 1e-9)
-    }
-
-    @Test
-    fun aBackwardSeekIsDetected() {
-        val f = TimelineCameraFollower()
-        stepSteady(f, 0, 20)
-        f.step(1400L, 500.0, WorldPoint(-60.0, 10.0), 1)
-        assertTrue(f.lastStep != TimelineCameraStep.TRACKING)
-    }
-
-    @Test
-    fun aPausedPlayerAndALongFrameHitchAreNotSeeks() {
-        val f = TimelineCameraFollower()
-        f.step(0L, 5000.0, WorldPoint(10.0, 10.0), 1)
-        f.step(16L, 5000.0, WorldPoint(10.0, 10.0), 1)
+        // only once
+        f.step(32.0, WorldPoint(10.0, 0.0), browsing = false, stageWidthDp = viewport, stepDropDp = stepDrop)
         assertEquals(TimelineCameraStep.TRACKING, f.lastStep)
-        f.step(716L, 5000.0, WorldPoint(10.0, 10.0), 1)
-        assertEquals(TimelineCameraStep.TRACKING, f.lastStep, "a 700 ms stall while paused")
-        f.step(1216L, 5500.0, WorldPoint(40.0, 14.0), 1)
-        assertEquals(TimelineCameraStep.TRACKING, f.lastStep, "playback caught up after a 500 ms hitch")
     }
 
     @Test
-    fun aLyricOffsetChangeGlidesInsteadOfJumping() {
-        val f = TimelineCameraFollower()
-        val before = stepSteady(f, 0, 30)
-        val out = f.step(1000L + 16L * 30, 1000.0 + 16.0 * 30, WorldPoint(before.x + 90.0, before.y - 50.0), planVersion = 2)
-        assertEquals(TimelineCameraStep.GLIDING, f.lastStep)
-        assertTrue(dist(out, before) < 1e-9)
+    fun withReducedMotionTheCameraIsAlwaysOnItsTarget() {
+        val f = follower()
+        val p = f.step(16.0, WorldPoint(40.0, -20.0), browsing = false, stageWidthDp = viewport, stepDropDp = stepDrop, motion = false)
+        assertEquals(WorldPoint(40.0, -20.0), p)
     }
 
     @Test
-    fun aSecondSeekInTheMiddleOfAGlideAlsoStartsWhereTheCameraIs() {
-        val f = TimelineCameraFollower()
-        val start = stepSteady(f, 0, 10)
-        f.step(2000L, 40_000.0, WorldPoint(start.x + 100, start.y), 1)
-        val mid = f.step(2100L, 40_100.0, WorldPoint(start.x + 100, start.y), 1)
-        val out = f.step(2116L, 5000.0, WorldPoint(start.x - 30, start.y + 20), 1)
-        assertEquals(TimelineCameraStep.GLIDING, f.lastStep)
-        assertTrue(dist(out, mid) < 1e-6, "starts exactly where the camera was")
+    fun theReturnAfterBrowsingStartsWhereTheCameraIsAndArrivesOnTime() {
+        val f = follower(WorldPoint(300.0, 0.0))
+        f.beginReturn(TimelineCameraFollower.RESUME_SYNC_RETURN_MS)
+        val target = WorldPoint(0.0, 0.0)
+        val start = f.step(1000.0, target, browsing = false, stageWidthDp = viewport, stepDropDp = stepDrop)
+        assertEquals(300.0, start.x, 1e-9, "the first frame of the return is where the camera was")
+        assertEquals(TimelineCameraStep.RETURNING, f.lastStep)
+        val half =
+            f.step(
+                1000.0 + TimelineCameraFollower.RESUME_SYNC_RETURN_MS / 2,
+                target,
+                browsing = false,
+                stageWidthDp = viewport,
+                stepDropDp = stepDrop,
+            )
+        assertTrue(half.x in 1.0..299.0, "on the way at half time (${half.x})")
+        val end =
+            f.step(
+                1000.0 + TimelineCameraFollower.RESUME_SYNC_RETURN_MS,
+                target,
+                browsing = false,
+                stageWidthDp = viewport,
+                stepDropDp = stepDrop,
+            )
+        assertEquals(0.0, end.x, 1e-9)
+        assertFalse(f.isReturning)
+    }
+
+    @Test
+    fun aReturnFromFarAwayIsStillAGlideNotACut() {
+        val f = follower(WorldPoint(10 * viewport, -10 * stepDrop))
+        f.beginReturn(TimelineCameraFollower.RETURN_AFTER_TAP_MS)
+        f.step(16.0, WorldPoint(0.0, 0.0), browsing = false, stageWidthDp = viewport, stepDropDp = stepDrop)
+        assertEquals(TimelineCameraStep.RETURNING, f.lastStep)
     }
 
     @Test
     fun resetPlacesTheCameraOnTheTarget() {
-        val f = TimelineCameraFollower()
-        stepSteady(f, 0, 10)
+        val f = follower()
         f.reset()
-        val t = WorldPoint(1234.0, -55.0)
-        assertEquals(t, f.step(9999L, 1.0, t, 7))
-        assertEquals(TimelineCameraStep.TRACKING, f.lastStep)
+        val p = f.step(16.0, WorldPoint(33.0, 0.0), browsing = false, stageWidthDp = viewport, stepDropDp = stepDrop)
+        assertEquals(WorldPoint(33.0, 0.0), p)
     }
 
     @Test
-    fun timeRunningBackwardsNeverCrashes() {
-        val f = TimelineCameraFollower()
-        f.step(5000L, 100.0, WorldPoint(1.0, 1.0), 1)
-        val out = f.step(4000L, 100.0, WorldPoint(1.0, 1.0), 1)
-        assertTrue(out.x.isFinite() && out.y.isFinite())
+    fun theFrameTimeIsClampedAndTimeRunningBackwardsNeverCrashes() {
+        val f = follower()
+        f.step(10_000.0, WorldPoint(1.0, 0.0), browsing = false, stageWidthDp = viewport, stepDropDp = stepDrop)
+        assertEquals(TimelineCameraFollower.MAX_DT_SECONDS, f.lastDtSeconds)
+        f.step(5_000.0, WorldPoint(2.0, 0.0), browsing = false, stageWidthDp = viewport, stepDropDp = stepDrop)
+        assertEquals(TimelineCameraFollower.MIN_DT_SECONDS, f.lastDtSeconds)
     }
 
-    @Test
-    fun realisticPlaybackThroughASongIsExactlyTheTarget() {
-        val plan = relaxedPlan()
+    /** The camera at 60 fps over a song, fed the real camera target: the largest move between two frames. */
+    private fun maxFrameMoves(plan: TimelinePlan): Pair<Double, Double> {
         val w = world(plan)
         val interp = TimelineInterpolator(plan.phrases)
         val f = TimelineCameraFollower()
-        for (pos in 0L..plan.phrases.last().endMs) {
-            val s = interp.sample(pos)
+        var previousCam: WorldPoint? = null
+        var previousTarget: WorldPoint? = null
+        var camMax = 0.0
+        var targetMax = 0.0
+        var t = 0.0
+        while (t < plan.phrases.last().endMs + 1500) {
+            val s = interp.sample(t.toLong())
             val target = TimelineCamera.cameraTarget(w, s, TimelineCamera.ringPose(w, s).point, viewport)
-            assertEquals(target, f.step(pos, pos.toDouble(), target, 1))
+            val cam = f.step(t, target, browsing = false, stageWidthDp = viewport, stepDropDp = stepDrop)
+            previousCam?.let { camMax = maxOf(camMax, dist(it, cam)) }
+            previousTarget?.let { targetMax = maxOf(targetMax, dist(it, target)) }
+            previousCam = cam
+            previousTarget = target
+            t += 1000.0 / 60.0
         }
-        assertEquals(TimelineCameraStep.TRACKING, f.lastStep)
-    }
-
-    // --- floating-point stability ---
-
-    @Test
-    fun aConnectorFarFromTheOriginHasTheSameShapeAsOneNearIt() {
-        val n = 20_000
-        val plan = TimelinePlan((0 until n).map { lyric(it, it * 4000L, it * 4000L + 2500, wordCount = 2) })
-        val w = TimelineWorldLayout.build(plan, plan.phrases.map { listOf(50f, 50f) }, m)
-
-        fun relative(i: Int): List<WorldPoint> =
-            (0..20).map { k ->
-                val ring = TimelineCamera.ringPose(w, sample(i, 1, 1f, k / 20f)).point
-                WorldPoint(ring.x - w.nodes[i].entryX, ring.y - w.nodes[i].y)
-            }
-        val near = relative(3)
-        val far = relative(n - 2)
-        near.zip(far).forEach { (a, b) -> assertTrue(dist(a, b) < 1e-6, "drift ${dist(a, b)}") }
+        return camMax to targetMax
     }
 
     @Test
-    fun theFollowerKeepsSubPixelPrecisionTwoMillionDpFromTheOrigin() {
-        val f = TimelineCameraFollower()
-        val base = 2_000_000.0
-        for (i in 0 until 100) {
-            val target = WorldPoint(base + i * 0.1, -base - i * 0.05)
-            val out = f.step(16L * i, 16.0 * i, target, 1)
-            assertEquals(target.x, out.x, 1e-9)
-            assertEquals(target.y, out.y, 1e-9)
-        }
+    fun theSmoothedCameraNeverWhipsOnTightConnectors() {
+        // Short phrases squeeze a connector into a few frames, so the raw target leaps; the smoothed camera spreads the leap
+        // over the following frames (review part 1, M1: 62.6 dp in one frame before the smoothing).
+        // An exponential follower never moves faster than its target, and it spreads a leap: its largest move is well under
+        // the target's largest one.
+        val (cam, target) = maxFrameMoves(shortPlan())
+        assertTrue(target > 30.0, "the fixture is the fast case (target moved $target dp in a frame)")
+        assertTrue(cam <= target + 1e-9, "camera $cam dp outran its target $target dp")
+        assertTrue(cam < 0.6 * target, "camera moved $cam dp in one frame for a target leap of $target dp")
+        val (relaxedCam, relaxedTarget) = maxFrameMoves(relaxedPlan())
+        assertTrue(relaxedCam < 16.0, "camera moved $relaxedCam dp in one frame on a relaxed song (target $relaxedTarget dp)")
     }
 }

@@ -4,8 +4,8 @@
  *
  * MetroLoop (Metrolist fork), GPL-3.0. Lyric styles after Obsidian Music v3.5.1
  * by Varun (github.com/Varun7009): the Timeline style's ribbon layout in world space. Re-implemented
- * from recorded parameters (24 dp padding, 96 dp minimum width, 118 dp instrumental node); no Obsidian
- * source copied.
+ * from the original's numbers (12 dp padding each side, 96 dp minimum width, 118 dp instrumental node, words from the
+ * entry side with no growth room); no Obsidian source copied.
  */
 
 package com.metrolist.shared.ui.metroloop.lyrics.timeline
@@ -22,8 +22,8 @@ data class WorldPoint(
 )
 
 /**
- * Where one word sits in the world. [leftX] is the smaller x edge whichever way the phrase runs. [widthDp] is the room
- * the word takes, including the growth reserve. [scale] is 1.0 for a word that fits; a word too wide for the stage has
+ * Where one word sits in the world. [leftX] is the smaller x edge whichever way the phrase runs. [widthDp] is the
+ * measured width of the word (the active word's growth is drawn over its neighbours, as in the original). [scale] is 1.0 for a word that fits; a word too wide for the stage has
  * a smaller scale, and the view draws it with its font size (and measured width) times [scale].
  */
 data class TimelineWordSlot(
@@ -209,9 +209,6 @@ object TimelineWorldLayout {
     const val DOT_DIAMETER_DP = 12.0
     private const val INSTRUMENTAL_DOT_SPAN = 3.2
 
-    /** The active word grows by this much; every slot reserves it so a growing word never pushes its neighbours. */
-    const val ACTIVE_GROWTH = 0.13
-
     /** A word may take at most this share of the stage width before it is scaled down to fit. */
     const val MAX_WORD_STAGE_SHARE = 0.8
 
@@ -223,7 +220,7 @@ object TimelineWorldLayout {
      *
      * **Measuring.** [wordWidthsDp] is the measured width of every word, in dp, in the order of `plan.phrases[i].words`.
      * Measure the drawn style: the recorded Normal weight at `metrics.primaryTextSp` with its letter spacing, in the font
-     * that text will use. Do not pre-multiply for growth; the layout adds [ACTIVE_GROWTH] to every slot. A width is a
+     * that text will use. The layout reserves no room for the active word's growth (the original does not). A width is a
      * function of (text, style, density) only, so it survives a plan rebuild: a lyric offset change must not re-measure
      * (use [TimelineWidthCache], or the `measure` overload below). A list of the wrong length for a phrase counts that
      * phrase as 0-wide for the words it lacks and is reported in [TimelineWorld.misalignedPhrases].
@@ -279,13 +276,14 @@ object TimelineWorldLayout {
         val scales = DoubleArray(phrase.words.size)
         val w =
             DoubleArray(phrase.words.size) {
-                val measured = (widths.getOrNull(it)?.toDouble()?.takeIf { v -> v > 0.0 && v.isFinite() } ?: 0.0) * (1.0 + ACTIVE_GROWTH)
+                val measured = widths.getOrNull(it)?.toDouble()?.takeIf { v -> v > 0.0 && v.isFinite() } ?: 0.0
                 scales[it] = if (measured > maxWordDp && measured > 0.0) (maxWordDp / measured).coerceAtLeast(MIN_FIT_SCALE) else 1.0
                 measured * scales[it]
             }
         val content = w.sum() + spacing * max(w.size - 1, 0)
         val width = max(content + 2 * PHRASE_PADDING_DP, MIN_PHRASE_WIDTH_DP)
-        var cursor = (width - content) / 2.0
+        // The words start 12 dp from the entry; a short phrase keeps its spare room on the exit side.
+        var cursor = PHRASE_PADDING_DP
         val slots =
             w.mapIndexed { k, wordWidth ->
                 val center = entry + dir * (cursor + wordWidth / 2.0)
