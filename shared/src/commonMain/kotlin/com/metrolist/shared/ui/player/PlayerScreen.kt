@@ -1162,6 +1162,7 @@ fun PlayerScreen(
     val textBackgroundColor by animateColorAsState(
         targetValue =
             if (
+                ml.lyricsBackdropLight || // MetroLoop: T31 light text and icons over a lyrics style's dark backdrop
                 isCanvasBackdropVisible ||
                 (
                     usesFullscreenThumbnail && currentSong?.displayThumbnail != null && !uiState.isLyricsVisible &&
@@ -1555,7 +1556,7 @@ fun PlayerScreen(
 
                     if (isPlayerContentVisible && !isInPipMode && !isFullscreen) {
                         Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (queueCoversPlayer) 0f else 1f }) {
-                            if (ml.liveBackgroundVisible) { // MetroLoop: T13 Live Background replaces the background style chain
+                            if (ml.liveBackgroundVisible || ml.lyricsBackdropCovers) { // MetroLoop: T13 mesh, T31 lyrics backdrop
                                 mlScene.background(
                                     artworkUrl = currentSong?.displayThumbnail,
                                     crossfade = artworkCrossfade,
@@ -1590,7 +1591,7 @@ fun PlayerScreen(
                                     artworkCrossfade = artworkCrossfade,
                                 )
                             }
-                            if (playerBackground != PlayerBackgroundStyle.SOLID) {
+                            if (playerBackground != PlayerBackgroundStyle.SOLID && !ml.lyricsBackdropCovers) { // MetroLoop: T31 no scrim
                                 val hasArtwork =
                                     playerBackground == PlayerBackgroundStyle.BLURRED_ARTWORK ||
                                         playerBackground == PlayerBackgroundStyle.LIQUID
@@ -1615,6 +1616,7 @@ fun PlayerScreen(
                                     )
                                 }
                             }
+                            mlScene.lyricsBackdrop(currentSong?.displayThumbnail) // MetroLoop: T31 the lyrics style's full-screen backdrop
                             // MetroLoop: T14 the full-bleed artwork of Immersive Player Mode, above the background and behind the controls.
                             mlScene.immersiveArtwork(
                                 uiState = uiState,
