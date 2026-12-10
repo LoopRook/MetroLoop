@@ -138,6 +138,97 @@ object TimelinePaletteResolver {
         )
     }
 
+    /** The backdrop's base colour, which every accent is checked against. */
+    private val Backdrop = Color(TimelineBackdropSpec.BASE)
+
+    /** The least contrast an accent keeps against [Backdrop] (chosen; the WCAG figure for graphics). */
+    const val MIN_ACCENT_CONTRAST = 3.0f
+
+    /**
+     * The colours from the app's colour scheme (T33, ours): the ribbon, word-tint, ring and halo colours come from [primary],
+     * [secondary] and [tertiary], while the washes stay [base]'s (the artwork's), so the backdrop stays dark. Light and dark
+     * themes give the same result. Each colour is made vivid and light enough for the dark stage and kept at
+     * [MIN_ACCENT_CONTRAST] against the backdrop. Colours too close to tell apart are spread: the start accent turns 84 degrees
+     * from the end accent, and the tertiary takes the middle of the widest gap between the other two. An all-grey scheme gives
+     * three light greys of different lightness.
+     */
+    fun fromThemeColors(
+        primary: Color,
+        secondary: Color,
+        tertiary: Color,
+        base: TimelinePalette,
+    ): TimelinePalette {
+        val p0 = slotOf(primary)
+        val s0 = slotOf(secondary)
+        val t0 = slotOf(tertiary)
+        if (p0.saturation < GREY_SATURATION && s0.saturation < GREY_SATURATION && t0.saturation < GREY_SATURATION) {
+            val grey = greyPalette(listOf(p0, s0, t0, t0))
+            return grey.copy(ambientWashTop = base.ambientWashTop, ambientWashBottom = base.ambientWashBottom)
+        }
+        // A grey primary gives the end accent to the more colourful of the other two.
+        val ordered =
+            if (p0.saturation >= GREY_SATURATION) {
+                listOf(p0, s0, t0)
+            } else if (s0.saturation >= t0.saturation) {
+                listOf(s0, t0, p0)
+            } else {
+                listOf(t0, s0, p0)
+            }
+        val p = ordered[0]
+        val s = ordered[1]
+        val t = ordered[2]
+        val endAccent = legible(boostVibrant(p, 0.64f, 0.78f))
+        val startAccent = legible(ensureGradientContrast(boostVibrant(s, 0.6f, 0.76f), endAccent))
+        val endHsl = rgbToHsl(endAccent.toArgb())
+        val startHue = rgbToHsl(startAccent.toArgb())[0]
+        val tertiaryAccent =
+            if (t.saturation >= GREY_SATURATION &&
+                hueDistance(t.hue, endHsl[0]) >= TERTIARY_HUE_SEPARATION &&
+                hueDistance(t.hue, startHue) >= TERTIARY_HUE_SEPARATION
+            ) {
+                boostVibrant(t, 0.62f, 0.78f)
+            } else {
+                hslToColor(widestGapMiddle(endHsl[0], startHue), endHsl[1].coerceIn(0.82f, 0.96f), endHsl[2].coerceIn(0.6f, 0.76f))
+            }
+        return TimelinePalette(
+            accentStart = startAccent,
+            accentEnd = endAccent,
+            accentTertiary = legible(tertiaryAccent),
+            nodeRing = hslToColor(endHsl[0], endHsl[1] * 0.94f, minOf(0.92f, endHsl[2] + 0.18f)),
+            nodeCore = NodeCore,
+            haloGlow = hslToColor(endHsl[0], endHsl[1] * 0.96f, 0.64f),
+            ambientWashTop = base.ambientWashTop,
+            ambientWashBottom = base.ambientWashBottom,
+        )
+    }
+
+    /** The contrast ratio of [color] against the backdrop's base colour. */
+    fun backdropContrast(color: Color): Float = (color.luminance() + 0.05f) / (Backdrop.luminance() + 0.05f)
+
+    /** [color] lightened, keeping its hue and saturation, until it reaches [MIN_ACCENT_CONTRAST] against the backdrop. */
+    private fun legible(color: Color): Color {
+        if (backdropContrast(color) >= MIN_ACCENT_CONTRAST) return color
+        val hsl = rgbToHsl(color.toArgb())
+        var l = hsl[2]
+        var c = color
+        while (backdropContrast(c) < MIN_ACCENT_CONTRAST && l < 0.95f) {
+            l = minOf(0.95f, l + 0.02f)
+            c = hslToColor(hsl[0], hsl[1], l)
+        }
+        return c
+    }
+
+    /** The hue in the middle of the wider of the two arcs between hues [a] and [b] (at least 90 degrees from both). */
+    private fun widestGapMiddle(
+        a: Float,
+        b: Float,
+    ): Float {
+        val from = ((a % 360f) + 360f) % 360f
+        val arc = ((((b - a) % 360f) + 360f) % 360f)
+        // The arc from a to b going up is `arc`; the other way round is 360 - arc. Take the middle of the larger.
+        return if (arc >= 180f) (from + arc / 2f) % 360f else (from + arc + (360f - arc) / 2f) % 360f
+    }
+
     private fun greyPalette(slots: List<Slot>): TimelinePalette =
         TimelinePalette(
             accentStart = hslToColor(0f, 0f, 0.58f),

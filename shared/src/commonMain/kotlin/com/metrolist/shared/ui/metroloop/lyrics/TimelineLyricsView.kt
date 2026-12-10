@@ -82,6 +82,7 @@ import com.metrolist.shared.ui.metroloop.lyrics.timeline.TimelinePlan
 import com.metrolist.shared.ui.metroloop.lyrics.timeline.TimelineStage
 import com.metrolist.shared.ui.metroloop.lyrics.timeline.TimelineTextCache
 import com.metrolist.shared.ui.metroloop.lyrics.timeline.TimelineViewSpec
+import com.metrolist.shared.ui.metroloop.lyrics.timeline.TimelineWordPlacer
 import com.metrolist.shared.ui.metroloop.lyrics.timeline.TimelineWorldLayout
 import com.metrolist.shared.ui.metroloop.lyrics.timeline.buildTimelinePlan
 import com.metrolist.shared.ui.metroloop.lyrics.timeline.drawTimelineRibbon
@@ -363,6 +364,7 @@ internal fun TimelineLyricsView(params: LyricsHostParams) {
         ): Long = stage.hitTest(xPx / px.toDouble(), yPx / px.toDouble(), textHeightDp)
 
         val drawCache = remember { TimelineDrawCache() }
+        val placer = remember { TimelineWordPlacer() }
         val faces = ready.faces
         val edgePaddingDp = metrics.edgePaddingDp
         Box(
@@ -458,7 +460,7 @@ internal fun TimelineLyricsView(params: LyricsHostParams) {
                     onDrawBehind {
                         stage.tick.longValue // Redraw once per frame step; nothing recomposes.
                         drawTimelineRibbon(stage, drawCache, palette)
-                        drawTimelineWords(stage, textCache, faces, palette)
+                        drawTimelineWords(stage, textCache, faces, palette, placer)
                         drawRect(horizontal, blendMode = BlendMode.DstIn)
                         drawRect(vertical, blendMode = BlendMode.DstIn)
                     }
@@ -478,41 +480,58 @@ private fun timelineAllMeasured(
 ): Boolean =
     plan.phrases.indices.all { i ->
         val phrase = plan.phrases[i]
-        phrase.isInstrumental || phrase.words.all { textCache.has(faces[i], it.text) }
+        phrase.isInstrumental || phrase.words.all { textCache.has(faces[i], it.text) && textCache.hasBold(faces[i], it.text) }
     }
 
-/** Every lyric word's width (dp), phrase by phrase; [onNewWord] runs after each word the cache had to measure. */
+/** Every lyric word's Normal and ExtraBold widths (dp), phrase by phrase. */
+private class TimelineWidths(
+    val normal: List<List<Float>>,
+    val bold: List<List<Float>>,
+)
+
+/** Measures [plan]'s words in both weights; [onNewLayout] runs after each layout the cache had to make. */
 private inline fun timelineWidths(
     plan: TimelinePlan,
     faces: Array<LyricsFace>,
     textCache: TimelineTextCache,
     px: Float,
-    onNewWord: () -> Unit,
-): List<List<Float>> {
-    val widths = ArrayList<List<Float>>(plan.size)
+    onNewLayout: () -> Unit,
+): TimelineWidths {
+    val normal = ArrayList<List<Float>>(plan.size)
+    val bold = ArrayList<List<Float>>(plan.size)
     for (i in plan.phrases.indices) {
         val phrase = plan.phrases[i]
         if (phrase.isInstrumental) {
-            widths.add(emptyList())
+            normal.add(emptyList())
+            bold.add(emptyList())
             continue
         }
         val row = ArrayList<Float>(phrase.words.size)
+        val boldRow = ArrayList<Float>(phrase.words.size)
         for (word in phrase.words) {
             val fresh = !textCache.has(faces[i], word.text)
             row.add(textCache.widthDp(faces[i], word.text, px))
-            if (fresh) onNewWord()
+            if (fresh) onNewLayout()
+            val freshBold = !textCache.hasBold(faces[i], word.text)
+            boldRow.add(textCache.boldWidthDp(faces[i], word.text, px))
+            if (freshBold) onNewLayout()
         }
-        widths.add(row)
+        normal.add(row)
+        bold.add(boldRow)
     }
-    return widths
+    return TimelineWidths(normal, bold)
 }
 
 private fun timelineBuild(
     key: TimelineBuildKey,
     faces: Array<LyricsFace>,
-    widths: List<List<Float>>,
+    widths: TimelineWidths,
 ): TimelineBuilt =
-    TimelineBuilt(key, faces, TimelineWorldLayout.build(key.plan, widths, key.metrics, stageWidthDp = key.widthDp.toDouble()))
+    TimelineBuilt(
+        key,
+        faces,
+        TimelineWorldLayout.build(key.plan, widths.normal, key.metrics, stageWidthDp = key.widthDp.toDouble(), boldWidthsDp = widths.bold),
+    )
 
 /** The word style: as the original, the line box centred on the text with nothing trimmed (no font padding is the default). */
 private fun wordStyle(

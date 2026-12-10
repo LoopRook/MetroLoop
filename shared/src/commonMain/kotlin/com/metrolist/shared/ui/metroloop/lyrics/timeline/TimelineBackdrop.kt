@@ -23,6 +23,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -45,7 +46,9 @@ import coil3.compose.LocalPlatformContext
 import com.metrolist.shared.settings.MetroLoopLyricsStyle
 import com.metrolist.shared.settings.MetroLoopToggle
 import com.metrolist.shared.settings.Settings
+import com.metrolist.shared.settings.TimelineColorSource
 import com.metrolist.shared.ui.components.BlurredArtworkBackground
+import com.metrolist.shared.ui.components.LocalPlayerAppColorScheme
 import com.metrolist.shared.ui.metroloop.background.MeshPalette
 import com.metrolist.shared.ui.metroloop.background.MeshPaletteCache
 import com.metrolist.shared.ui.metroloop.background.extractMeshPalette
@@ -122,26 +125,57 @@ internal class TimelinePaletteBlend(
 /**
  * The Timeline colours for [artworkUrl], from the same per-URL palette cache the Live Background fills (extracted here when
  * it is missing). A new artwork fades over 720 ms; with reduced motion or a zero animation scale it snaps. A failed extraction
- * keeps the colours on screen.
+ * keeps the colours on screen. With the "App theme" colour source the ribbon, word, ring and halo colours come from the app's
+ * colour scheme instead ([TimelinePaletteResolver.fromThemeColors]); changing the source or the theme fades the same way.
  */
 @Composable
 internal fun rememberTimelinePalette(artworkUrl: String?): TimelinePaletteBlend {
     val context = LocalPlatformContext.current
     val scale = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
     val motionOn = motionEnabled(scale, rememberReducedMotion())
-    val blend = remember { TimelinePaletteBlend(timelinePaletteOf(MeshPaletteCache[artworkUrl])) }
-    LaunchedEffect(artworkUrl, motionOn) {
-        val mesh =
+    // "Colours from: App theme" (T33): the app's own scheme, as the player keeps it under its artwork-tinted one.
+    val scheme = LocalPlayerAppColorScheme.current ?: MaterialTheme.colorScheme
+    val theme =
+        if (Settings.shared.metroLoopTimelineColors == TimelineColorSource.APP_THEME) {
+            TimelineThemeColors(scheme.primary, scheme.secondary, scheme.tertiary)
+        } else {
+            null
+        }
+    val blend = remember { TimelinePaletteBlend(timelinePaletteFor(timelinePaletteOf(MeshPaletteCache[artworkUrl]), theme)) }
+    LaunchedEffect(artworkUrl, motionOn, theme) {
+        val art =
             if (artworkUrl == null) {
-                null
+                TimelinePaletteResolver.Default
             } else {
-                MeshPaletteCache[artworkUrl] ?: extractMeshPalette(context, artworkUrl)?.also { MeshPaletteCache[artworkUrl] = it }
-                    ?: return@LaunchedEffect
+                (MeshPaletteCache[artworkUrl] ?: extractMeshPalette(context, artworkUrl)?.also { MeshPaletteCache[artworkUrl] = it })
+                    ?.let(::timelinePaletteOf)
+                    // A failed extraction keeps the artwork colours on screen.
+                    ?: blend.to
             }
-        blend.retarget(timelinePaletteOf(mesh), animate = motionOn)
+        blend.retarget(timelinePaletteFor(art, theme), animate = motionOn)
     }
     return blend
 }
+
+/** The three colours of the app's scheme the Timeline takes with "Colours from: App theme". */
+internal data class TimelineThemeColors(
+    val primary: Color,
+    val secondary: Color,
+    val tertiary: Color,
+)
+
+/** The palette to show: the artwork's [art], or with [theme] its ribbon, word, ring and halo colours from the app's scheme. */
+internal fun timelinePaletteFor(
+    art: TimelinePalette,
+    theme: TimelineThemeColors?,
+): TimelinePalette =
+    if (theme ==
+        null
+    ) {
+        art
+    } else {
+        TimelinePaletteResolver.fromThemeColors(theme.primary, theme.secondary, theme.tertiary, art)
+    }
 
 /**
  * Which fork lyrics style wants to draw its own backdrop behind the player right now, or null, and whether the player's backdrop

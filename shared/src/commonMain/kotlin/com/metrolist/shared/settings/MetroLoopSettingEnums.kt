@@ -22,3 +22,7 @@ enum class MetroLoopToggle { AUTO, ON, OFF }
 // The lyrics style is a standalone option outside the presets (T22). METROLIST is Metrolist's own lyrics view, unchanged.
 // Stored as the ordinal under metroloop_lyrics_style: append only, never reorder.
 enum class MetroLoopLyricsStyle { METROLIST, FLUID, TIMELINE, KINETIC }
+
+// Where the Timeline lyrics style takes its ribbon, word-tint and halo colours (T33): the artwork (default) or the app's
+// colour scheme. Stored as the ordinal under metroloop_timeline_colors: append only, never reorder.
+enum class TimelineColorSource { ALBUM_ART, APP_THEME }

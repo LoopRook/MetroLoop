@@ -26,9 +26,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import com.metrolist.shared.ui.metroloop.lyrics.core.LyricsFace
 
 /**
- * The text layouts of one song's words, per face: the Normal layout gives the width the ribbon is laid out with and is what
- * the canvas draws; the ExtraBold layout of a word is made the first time it is the current word. A frame measures at most
- * the one word that just became current. Keep one cache per song and typography (font, size, letter spacing, density).
+ * The text layouts of one song's words, per face and weight: the Normal layout gives the width the ribbon is laid out with
+ * and is what the canvas draws; the ExtraBold layout is the current word's, and its width is the room the sung word is given.
+ * Both are measured when the song is laid out, so a frame measures nothing. Keep one cache per song and typography (font, size, letter spacing, density).
  * Main thread only.
  */
 internal class TimelineTextCache(
@@ -48,7 +48,7 @@ internal class TimelineTextCache(
         text: String,
     ): TextLayoutResult = if (face == LyricsFace.INTER) measure(inter, interStyle, text) else measure(system, systemStyle, text)
 
-    /** The ExtraBold layout the current word is drawn with (the ribbon keeps the Normal width, so it may overhang). */
+    /** The ExtraBold layout the current word is drawn with. */
     fun boldLayout(
         face: LyricsFace,
         text: String,
@@ -59,6 +59,19 @@ internal class TimelineTextCache(
         face: LyricsFace,
         text: String,
     ): Boolean = (if (face == LyricsFace.INTER) inter else system).containsKey(text)
+
+    /** True if [text] in [face] is already measured in ExtraBold. */
+    fun hasBold(
+        face: LyricsFace,
+        text: String,
+    ): Boolean = (if (face == LyricsFace.INTER) interHeavy else systemHeavy).containsKey(text)
+
+    /** The measured ExtraBold width of [text] in dp (the room the sung word is given, see [TimelineWordPlacer]). */
+    fun boldWidthDp(
+        face: LyricsFace,
+        text: String,
+        density: Float,
+    ): Float = boldLayout(face, text).size.width / density
 
     /** The measured width of [text] in dp. */
     fun widthDp(
@@ -79,7 +92,8 @@ internal class TimelineTextCache(
 
 /**
  * Draws the words of the visible lyric phrases as the original: each word hangs from its track, its top edge
- * [TimelineMetrics.railOffsetDp] below it, starting at its slot's left edge and scaled about its own top centre.
+ * [TimelineMetrics.railOffsetDp] below it, centred where [TimelineWordPlacer] puts it (its slot, unless a growing word
+ * needs the room) and scaled about its own top centre. Ours, unlike the original: the sung word never overlaps.
  *
  * - The scale is the phrase's (focus 1, then 0.88, 0.8; 0.94 off the focus while browsing) times the sung word's growth
  *   (up to 13%, with its glow) times the reveal's entry scale (0.92 up to 1), and the slot's fit scale.
@@ -97,6 +111,7 @@ internal fun DrawScope.drawTimelineWords(
     text: TimelineTextCache,
     faces: Array<LyricsFace>,
     palette: TimelinePaletteBlend,
+    placer: TimelineWordPlacer,
 ) {
     val world = stage.world ?: return
     val plan = stage.plan
@@ -107,7 +122,8 @@ internal fun DrawScope.drawTimelineWords(
     // Glow pass first (it lies under the words), then the words.
     for (pass in 0..1) {
         for (i in first..last) {
-            drawPhraseWords(stage, world, plan.phrases[i], i, text, faces.getOrElse(i) { LyricsFace.SYSTEM }, palette, glowPass = pass == 0)
+            if (!placer.place(stage, i)) continue
+            drawPhraseWords(stage, world, plan.phrases[i], i, text, faces.getOrElse(i) { LyricsFace.SYSTEM }, palette, placer, pass == 0)
         }
     }
 }
@@ -120,45 +136,34 @@ private fun DrawScope.drawPhraseWords(
     text: TimelineTextCache,
     face: LyricsFace,
     palette: TimelinePaletteBlend,
+    placer: TimelineWordPlacer,
     glowPass: Boolean,
 ) {
-    if (phrase.isInstrumental) return
-    val r = stage.revealEased.getOrElse(i) { 0f }
-    if (r <= 0.004f) return
     val node = world.nodes[i]
-    val count = minOf(phrase.words.size, node.slots.size)
-    if (count == 0) return
     val d = density
-    val s = stage.sample
-    val phraseScale = stage.phraseScale(i)
     val phraseAlpha = stage.phraseAlpha(i)
     val top = (stage.screenYDp(node.y) * d).toFloat() + world.metrics.railOffsetDp * d
-    val offset = stage.wordOffset.getOrElse(i) { 0 }
-    val glows = stage.wordGlow
     val margin = size.width * 0.25f
-    val current =
-        if (phrase.hasGenuineWordSync && i == s.activePhraseIndex && !s.isLeadInBeforeStart && !stage.onConnector) s.activeWordIndex else -1
     val phraseColor = palette.phraseColor(i)
     val tint = lerp(Color.White, palette.wordAccent(i), TimelineViewSpec.WORD_TINT)
-    for (k in 0 until count) {
+    for (k in 0 until placer.count) {
         val word = phrase.words[k]
         if (word.text.isEmpty()) continue
-        val appear = timelineWordReveal(r, k, count)
+        val appear = placer.appear[k]
         if (appear <= 0.01f) continue
-        val g = if (offset + k < glows.size) glows[offset + k].coerceIn(0f, 1f) else 0f
+        val g = placer.glow[k]
         val slot = node.slots[k]
-        val left = (stage.screenXDp(slot.leftX) * d).toFloat()
-        if (left > size.width + margin || left + slot.widthDp * d < -margin) continue
-        val entering = appear < 0.998f
-        val entryScale = if (entering) TimelineViewSpec.ENTRY_SCALE + (1f - TimelineViewSpec.ENTRY_SCALE) * appear else 1f
-        val drop = if (entering) (1f - appear) * TimelineViewSpec.ENTRY_DROP_DP * d else 0f
-        val scale = phraseScale * (1f + TimelineViewSpec.ACTIVE_GROWTH * g) * entryScale * slot.scale.toFloat()
+        val center = (stage.screenXDp(placer.centerX[k]) * d).toFloat()
+        val half = (placer.halfWidth[k] * d).toFloat()
+        if (center - half > size.width + margin || center + half < -margin) continue
+        val drop = if (appear < 0.998f) (1f - appear) * TimelineViewSpec.ENTRY_DROP_DP * d else 0f
+        val scale = placer.scale[k] * slot.scale.toFloat()
         val y = top - TimelineViewSpec.ACTIVE_LIFT_DP * d * g + drop
         if (glowPass) {
             val strength = g * appear * phraseAlpha
             if (strength <= 0.004f) continue
             val layout = text.layout(face, word.text)
-            drawWord(layout, left, y, scale) {
+            drawWord(layout, center, y, scale) {
                 drawText(
                     layout,
                     color =
@@ -180,25 +185,25 @@ private fun DrawScope.drawPhraseWords(
                 )
             }
         } else {
-            val bold = k == current
+            val bold = k == placer.current
             val layout = if (bold) text.boldLayout(face, word.text) else text.layout(face, word.text)
-            drawWord(layout, left, y, scale) {
+            drawWord(layout, center, y, scale) {
                 drawText(layout, color = if (bold) Color.White else tint, alpha = (phraseAlpha * appear).coerceIn(0f, 1f))
             }
         }
     }
 }
 
-/** Runs [block] with the canvas moved to ([left], [top]) and scaled by [scale] about the top centre of [layout]. */
+/** Runs [block] with [layout]'s top centre moved to ([centerX], [top]) and the canvas scaled by [scale] about it. */
 private inline fun DrawScope.drawWord(
     layout: TextLayoutResult,
-    left: Float,
+    centerX: Float,
     top: Float,
     scale: Float,
     crossinline block: DrawScope.() -> Unit,
 ) {
     withTransform({
-        translate(left, top)
+        translate(centerX - layout.size.width * 0.5f, top)
         scale(scale, scale, Offset(layout.size.width * 0.5f, 0f))
     }) { block() }
 }
