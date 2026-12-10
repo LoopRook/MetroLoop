@@ -142,6 +142,7 @@ Merge note: upstream's native repeat-one (`setRepeatOne`, `repeatLoopCount`) nee
 | 1054 | One block of nine `by preference(...)` properties: master switch, layout, song transition, progress bar, morph, squish, blur-in, Live Background, Immersive. Master defaults off, the rest `AUTO`. |
 | T22 | Lyrics style, `// MetroLoop: lyrics style key` on the two imports (`MetroLoopLyricsStyleKey`, `MetroLoopLyricsBlurKey`) and one block of two properties after the Immersive one: `metroLoopLyricsStyle` (default `METROLIST`) and `metroLoopLyricsBlur` (default `ON`). New keys, so no migration: a missing key reads the default, and `METROLOOP_STYLE_KEYS` and the presets do not include them. |
 | T33 | Timeline colour source: the `MetroLoopTimelineColorsKey` import (`// MetroLoop: T33 Timeline colour source key`) and one property after the blur one, `metroLoopTimelineColors` (`TimelineColorSource`, default `ALBUM_ART`, `// MetroLoop: T33`). A new key with no migration, outside the presets. |
+| T38 | Timeline picked colour: the `MetroLoopTimelineOneColorKey` import and one property after it, `metroLoopTimelineOneColor` (`Long`, default `0L`, same format as `selectedThemeColor`). The fork settings reuse `ThemeSeedColorSetting` and the backdrop reuses `parseThemeSeedColor`. |
 
 ### `shared/src/commonMain/kotlin/com/metrolist/shared/ui/components/BottomSheet.kt` (MetroLoop morph, sheetOverlay)
 
