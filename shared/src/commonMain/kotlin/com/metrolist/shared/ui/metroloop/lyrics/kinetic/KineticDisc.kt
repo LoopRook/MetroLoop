@@ -41,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
@@ -61,7 +62,10 @@ import coil3.request.ImageRequest
 import coil3.size.Precision
 import com.metrolist.shared.ui.metroloop.background.MeshPaletteCache
 import com.metrolist.shared.ui.metroloop.background.extractMeshPalette
+import com.metrolist.shared.ui.metroloop.lyrics.LyricsBackdrop
 import com.metrolist.shared.ui.metroloop.lyrics.core.LyricsMotionTokens
+import com.metrolist.shared.ui.metroloop.lyrics.kineticBackdropAlpha
+import com.metrolist.shared.ui.metroloop.lyrics.kineticWashCentreFraction
 import kotlin.math.roundToInt
 
 /** The near-black the Kinetic style draws on, as recorded. */
@@ -110,16 +114,18 @@ internal fun rememberKineticPalette(
 }
 
 /**
- * The Kinetic style's own backdrop, for the player to draw full window behind the controls in place of the Live Background mesh and
- * the lyrics contrast scrim, while [com.metrolist.shared.ui.metroloop.lyrics.lyricsOwnsBackdropNow] is true and Kinetic is the style
- * (T31 wires it). As recorded: opaque near-black, and a wash of the artwork's tint (0.5) into the accent (0.14) and out to nothing,
- * 0.52 x the longer side in radius, centred on the disc. It assumes it covers the whole window.
+ * The Kinetic style's own backdrop, drawn by the player full window behind the controls in place of the Live Background mesh and the
+ * lyrics contrast scrim while Kinetic draws with the lyrics open (T31, `MetroLoopLyricsBackdropLayer`). As recorded: opaque
+ * near-black, and a wash of the artwork's tint (0.5) into the accent (0.14) and out to nothing, 0.52 x the longer side in radius,
+ * centred on the disc (each axis kept within 15%..85% of the window); over it the dark edges behind the status and navigation bars.
+ * The whole layer follows the open progress, fully drawn at 48% of it. It must cover the whole window.
  */
 @Composable
 internal fun KineticLyricsBackdrop(
     artworkUrl: String?,
     reducedMotion: Boolean,
     modifier: Modifier = Modifier,
+    openProgress: () -> Float = { 1f },
 ) {
     val palette = rememberKineticPalette(artworkUrl, reducedMotion)
     val density = LocalDensity.current
@@ -128,14 +134,19 @@ internal fun KineticLyricsBackdrop(
     val windowHeightDp = window.height / density.density
     val statusTopDp = WindowInsets.statusBars.getTop(density) / density.density
     val navBottomDp = WindowInsets.navigationBars.getBottom(density) / density.density
-    val anchorDp =
+    val metrics =
         remember(windowWidthDp, windowHeightDp, statusTopDp, navBottomDp) {
-            kineticAnchorYDp(resolveKineticMetrics(windowWidthDp, windowHeightDp, statusTopDp, navBottomDp), windowHeightDp)
+            resolveKineticMetrics(windowWidthDp, windowHeightDp, statusTopDp, navBottomDp)
         }
-    val anchorPx = anchorDp * density.density
+    // The stage publishes where it put the disc; before it has, the recorded anchor (the same point while it is not clamped).
+    val centreYDp = LyricsBackdrop.kineticDiscCenterYDp ?: kineticAnchorYDp(metrics, windowHeightDp)
+    val centreX = kineticWashCentreFraction(windowWidthDp / 2f, windowWidthDp)
+    val centreY = kineticWashCentreFraction(centreYDp, windowHeightDp)
+    val shadows = kineticEdgeShadows(statusTopDp, navBottomDp, metrics.topClearanceDp, metrics.bottomClearanceDp)
     Box(
         modifier
             .fillMaxSize()
+            .graphicsLayer { alpha = kineticBackdropAlpha(openProgress()) }
             .drawWithCache {
                 val wash =
                     Brush.radialGradient(
@@ -145,12 +156,34 @@ internal fun KineticLyricsBackdrop(
                                 palette.accent.copy(alpha = KineticViewSpec.WASH_ACCENT_ALPHA),
                                 Color.Transparent,
                             ),
-                        center = Offset(size.width / 2f, anchorPx),
+                        center = Offset(size.width * centreX, size.height * centreY),
                         radius = maxOf(size.width, size.height) * KineticViewSpec.WASH_RADIUS,
+                    )
+                val topPx = shadows.topHeightDp * density.density
+                val bottomPx = shadows.bottomHeightDp * density.density
+                val top =
+                    Brush.verticalGradient(
+                        0f to Color.Black,
+                        shadows.topSolidEnd to Color.Black,
+                        shadows.topSoftEnd to Color.Black.copy(alpha = KineticViewSpec.EDGE_SHADOW_SOFT_ALPHA),
+                        1f to Color.Transparent,
+                        startY = 0f,
+                        endY = topPx,
+                    )
+                val bottom =
+                    Brush.verticalGradient(
+                        0f to Color.Transparent,
+                        shadows.bottomSoftStart to Color.Black.copy(alpha = KineticViewSpec.EDGE_SHADOW_SOFT_ALPHA),
+                        shadows.bottomSolidStart to Color.Black,
+                        1f to Color.Black,
+                        startY = size.height - bottomPx,
+                        endY = size.height,
                     )
                 onDrawBehind {
                     drawRect(KineticBackdropBase)
                     drawRect(wash)
+                    drawRect(top, size = Size(size.width, topPx))
+                    drawRect(bottom, topLeft = Offset(0f, size.height - bottomPx), size = Size(size.width, bottomPx))
                 }
             },
     )

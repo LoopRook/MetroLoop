@@ -161,6 +161,14 @@ internal object KineticViewSpec {
 
     /** Chosen: frames the lyrics area must stay still before the list is corrected to the moved anchor. */
     const val ANCHOR_SETTLE_FRAMES = 2
+
+    /**
+     * The dark edges behind the system bars: a top box 64 dp + the top clearance tall, a bottom box 76 dp + the bottom clearance
+     * tall; black, then black at 0.86, then nothing.
+     */
+    const val EDGE_SHADOW_TOP_DP = 64f
+    const val EDGE_SHADOW_BOTTOM_DP = 76f
+    const val EDGE_SHADOW_SOFT_ALPHA = 0.86f
 }
 
 /** Text size scale from Metrolist's lyrics text size (default 36 sp gives 1). */
@@ -529,4 +537,34 @@ internal fun kineticDisplayEntries(
             entry.copy(text = roman, words = romanWords.takeIf { it.isNotEmpty() })
         }
     }
+}
+
+/** The stops of Kinetic's dark system-bar edges (fractions of each box) and the boxes' heights in dp. */
+internal data class KineticEdgeShadows(
+    val topHeightDp: Float,
+    val topSolidEnd: Float,
+    val topSoftEnd: Float,
+    val bottomHeightDp: Float,
+    val bottomSoftStart: Float,
+    val bottomSolidStart: Float,
+)
+
+/**
+ * As recorded: top box `64 + topClearance`, solid black to `clamp(statusTop / h, 0.14, 0.42)`, black 0.86 at
+ * `clamp(0.72 topClearance / h, solid + 0.08, 0.78)`, clear at the end; bottom box `76 + bottomClearance`, clear at the top, black 0.86
+ * at `clamp(1 - 0.78 bottomClearance / h, 0.24, solid - 0.08)`, solid black from `clamp(1 - navBottom / h, 0.62, 0.9)`.
+ */
+internal fun kineticEdgeShadows(
+    statusTopDp: Float,
+    navBottomDp: Float,
+    topClearanceDp: Float,
+    bottomClearanceDp: Float,
+): KineticEdgeShadows {
+    val topH = KineticViewSpec.EDGE_SHADOW_TOP_DP + topClearanceDp
+    val bottomH = KineticViewSpec.EDGE_SHADOW_BOTTOM_DP + bottomClearanceDp
+    val topSolid = (statusTopDp / topH).coerceIn(0.14f, 0.42f)
+    val topSoft = (0.72f * topClearanceDp / topH).coerceIn(topSolid + 0.08f, 0.78f)
+    val bottomSolid = (1f - navBottomDp / bottomH).coerceIn(0.62f, 0.9f)
+    val bottomSoft = (1f - 0.78f * bottomClearanceDp / bottomH).coerceIn(0.24f, bottomSolid - 0.08f)
+    return KineticEdgeShadows(topH, topSolid, topSoft, bottomH, bottomSoft, bottomSolid)
 }

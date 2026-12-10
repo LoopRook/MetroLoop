@@ -7,7 +7,7 @@
  * (github.com/Varun7009); re-implemented from recorded parameters, no source copied.
  *
  * The style draws on its own near-black backdrop ([com.metrolist.shared.ui.metroloop.lyrics.kinetic.KineticLyricsBackdrop]), which
- * the player puts in place of the Live Background and the contrast scrim while this style draws (T31 wires that).
+ * the player puts in place of the Live Background and the contrast scrim while this style draws ([MetroLoopLyricsBackdropLayer]).
  *
  * Not drawn here, by design for v1: translation and romanization as a second line (plan Q6; "romanize as main" is honoured), text
  * selection, the offset editor. Metrolist's own view still has them (switch the style back, or use landscape).
@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -39,6 +40,7 @@ import com.metrolist.shared.generated.resources.metroloop_lyrics_instrumental_br
 import com.metrolist.shared.model.lyricsProviderUrl
 import com.metrolist.shared.playback.PlaybackSeekSource
 import com.metrolist.shared.repository.isLocalLyricsProvider
+import com.metrolist.shared.settings.MetroLoopLyricsStyle
 import com.metrolist.shared.settings.MetroLoopToggle
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.ui.components.lyrics.rememberSmoothLyricsPositionState
@@ -52,6 +54,7 @@ import com.metrolist.shared.ui.metroloop.lyrics.kinetic.kineticSizeScale
 import com.metrolist.shared.ui.metroloop.lyrics.kinetic.planKineticFromEntries
 import com.metrolist.shared.ui.metroloop.lyrics.kinetic.rememberKineticPalette
 import com.metrolist.shared.ui.metroloop.lyrics.kinetic.resolveKineticMetrics
+import com.metrolist.shared.ui.metroloop.lyrics.timeline.LyricsBackdropSignal
 import com.metrolist.shared.ui.player.LocalPlayerPlatform
 import com.metrolist.shared.ui.player.LocalPlayerPositionActive
 import com.metrolist.shared.ui.player.LyricsViewWithPosition
@@ -119,6 +122,14 @@ internal fun KineticLyricsView(params: LyricsHostParams) {
         return
     }
     val timeline = remember(blocks) { KineticTimeline(blocks) }
+
+    // The player's backdrop gives way to this style's own while the lyrics are open and it really draws here (T31).
+    val hostIsPhonePortrait = rememberLyricsPhonePortraitHost()
+    val ownsBackdrop = uiState.isLyricsVisible && lyricsOwnsBackdropNow(hostIsPhonePortrait, params.lyrics, params.isLoading)
+    DisposableEffect(ownsBackdrop) {
+        if (ownsBackdrop) LyricsBackdropSignal.request(MetroLoopLyricsStyle.KINETIC)
+        onDispose { if (ownsBackdrop) LyricsBackdropSignal.release(MetroLoopLyricsStyle.KINETIC) }
+    }
 
     val songKey = uiState.currentSong?.id
     val isVisible = LocalPlayerPositionActive.current

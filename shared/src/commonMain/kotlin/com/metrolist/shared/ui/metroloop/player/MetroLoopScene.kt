@@ -76,7 +76,7 @@ import com.metrolist.shared.ui.metroloop.layout.metroLoopTitleTextStyle
 import com.metrolist.shared.ui.metroloop.layout.planMetroLoopActions
 import com.metrolist.shared.ui.metroloop.layout.planMetroLoopTitleActions
 import com.metrolist.shared.ui.metroloop.layout.useMetroLoopPortraitLayout
-import com.metrolist.shared.ui.metroloop.lyrics.timeline.MetroLoopLyricsBackdropSwap
+import com.metrolist.shared.ui.metroloop.lyrics.MetroLoopLyricsBackdropLayer
 import com.metrolist.shared.ui.metroloop.motion.metroLoopBlurIn
 import com.metrolist.shared.ui.metroloop.title.metroLoopTitleTransform
 import com.metrolist.shared.ui.metroloop.transition.ArtworkChangeTracker
@@ -159,7 +159,8 @@ internal class MetroLoopScene(
 
     /**
      * Live Background: the mesh that replaces the background style chain while [MetroLoopPlayer.liveBackgroundVisible]. While a
-     * lyrics style that owns its backdrop is drawing (Timeline, T29), that backdrop replaces the mesh, crossfaded.
+     * lyrics style's backdrop covers the player ([MetroLoopPlayer.lyricsBackdropCovers], T31) the player takes this branch with
+     * the mesh on or off, and nothing is drawn: the backdrop layer above shows instead.
      */
     @Composable
     fun background(
@@ -170,17 +171,25 @@ internal class MetroLoopScene(
         occluded: Boolean,
         sheetProgress: () -> Float,
     ) {
-        MetroLoopLyricsBackdropSwap(artworkUrl) {
-            MetroLoopMeshBackground(
-                artworkUrl = artworkUrl,
-                nextArtworkUrl = crossfade.nextArtworkUrl,
-                crossfadeProgress = crossfade.progressProvider,
-                playing = playing,
-                visible = visible,
-                occluded = occluded,
-                sheetProgress = sheetProgress,
-            )
-        }
+        if (player.lyricsBackdropCovers) return
+        MetroLoopMeshBackground(
+            artworkUrl = artworkUrl,
+            nextArtworkUrl = crossfade.nextArtworkUrl,
+            crossfadeProgress = crossfade.progressProvider,
+            playing = playing,
+            visible = visible,
+            occluded = occluded,
+            sheetProgress = sheetProgress,
+        )
+    }
+
+    /**
+     * T31: the backdrop of the lyrics style that draws with the lyrics open (Kinetic, Timeline), full size, over the background
+     * and the contrast scrim and under the Immersive art. Draws nothing for every other style and case.
+     */
+    @Composable
+    fun lyricsBackdrop(artworkUrl: String?) {
+        MetroLoopLyricsBackdropLayer(artworkUrl)
     }
 
     /**

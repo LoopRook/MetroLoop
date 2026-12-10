@@ -38,6 +38,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
@@ -71,7 +72,10 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.metrolist.shared.settings.MetroLoopLyricsStyle
+import com.metrolist.shared.ui.metroloop.lyrics.LyricsBackdrop
 import com.metrolist.shared.ui.metroloop.lyrics.core.LyricsMotionTokens
+import com.metrolist.shared.ui.metroloop.lyrics.kineticDiscOpenAlpha
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -370,6 +374,10 @@ internal fun KineticStage(
                     settleKineticScroll(listState, timeline.scrollTarget(inputs.positionMs()).index, settled, snap = reduced)
                 }
         }
+        // The player's full-window wash centres on this disc (T31), so it gets the disc centre in window coordinates.
+        val discCentreWindowDp = areaTopDp + anchorDp
+        // Kept when the stage leaves (a song gap holds the backdrop), so the wash never jumps to the unclamped window anchor.
+        SideEffect { LyricsBackdrop.kineticDiscCenterYDp = discCentreWindowDp }
         with(density) {
             KineticArtworkDisc(
                 artworkUrl = inputs.artworkUrl,
@@ -381,6 +389,13 @@ internal fun KineticStage(
                 rotating = inputs.playing && inputs.visible,
                 reducedMotion = inputs.reducedMotion,
                 blurOn = inputs.blurOn,
+                // As recorded, the disc and its halo come in after the backdrop: between 52% and 78% of the open progress. Only while
+                // the player's layer shows Kinetic's backdrop; anywhere else (desktop, any other host) the disc simply shows.
+                modifier =
+                    Modifier.graphicsLayer {
+                        val shown = LyricsBackdrop.layerShows(MetroLoopLyricsStyle.KINETIC)
+                        alpha = if (shown) kineticDiscOpenAlpha(LyricsBackdrop.open) else 1f
+                    },
             )
         }
 

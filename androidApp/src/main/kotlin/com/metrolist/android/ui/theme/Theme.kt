@@ -66,11 +66,14 @@ fun MetrolistTheme(
     val context = LocalContext.current
     val view = LocalView.current
     val lightStatusBars = SystemBarAppearance.playerLightStatusBars ?: (!darkTheme && SystemBarAppearance.imageOwners == 0)
+    val mlBackdropLight =
+        com.metrolist.shared.ui.metroloop.lyrics
+            .metroLoopLyricsBackdropLightSystemBars() // MetroLoop: T31
     SideEffect {
         context.findActivity()?.window?.let { window ->
             WindowCompat.getInsetsController(window, view).apply {
                 isAppearanceLightStatusBars = lightStatusBars
-                isAppearanceLightNavigationBars = !darkTheme
+                isAppearanceLightNavigationBars = !darkTheme && !mlBackdropLight // MetroLoop: T31 light icons on the lyrics backdrop
             }
         }
     }
