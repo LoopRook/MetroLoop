@@ -24,7 +24,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -50,6 +49,7 @@ import com.metrolist.shared.ui.components.BlurredArtworkBackground
 import com.metrolist.shared.ui.metroloop.background.MeshPalette
 import com.metrolist.shared.ui.metroloop.background.MeshPaletteCache
 import com.metrolist.shared.ui.metroloop.background.extractMeshPalette
+import com.metrolist.shared.ui.metroloop.lyrics.LyricsBackdropSpec
 import com.metrolist.shared.ui.metroloop.motionEnabled
 import com.metrolist.shared.ui.theme.rememberReducedMotion
 import com.metrolist.shared.ui.utils.supportsNativeBlur
@@ -144,8 +144,8 @@ internal fun rememberTimelinePalette(artworkUrl: String?): TimelinePaletteBlend 
 }
 
 /**
- * Which fork lyrics style wants to draw its own backdrop behind the player right now, or null, and whether a player backdrop
- * slot that can show it ([MetroLoopLyricsBackdropSwap]) is on screen. A style's view requests it while it draws and the lyrics
+ * Which fork lyrics style wants to draw its own backdrop behind the player right now, or null, and whether the player's backdrop
+ * layer that shows it (`MetroLoopLyricsBackdropLayer`, T31) is on screen. A style's view requests it while it draws and the lyrics
  * are open and releases it when it leaves; every requester is kept, so one leaving never clears another's request (the most
  * recent one shows). Snapshot state, so the backdrop follows without any other wiring.
  */
@@ -156,7 +156,7 @@ internal object LyricsBackdropSignal {
     /** The style whose backdrop shows: the most recent requester still holding a request. */
     val style: MetroLoopLyricsStyle? get() = owners.lastOrNull()
 
-    /** True while a player backdrop slot that swaps to the style's backdrop is composed. */
+    /** True while the player's backdrop layer is composed (not on desktop, not in the fullscreen sheet or picture-in-picture). */
     val hostPresent: Boolean get() = hostCount > 0
 
     fun request(owner: MetroLoopLyricsStyle) {
@@ -181,40 +181,6 @@ internal object LyricsBackdropSignal {
     internal fun resetForTest() {
         owners.clear()
         hostCount = 0
-    }
-}
-
-private const val BACKDROP_FADE_MS = 400
-
-/**
- * The Live Background slot of the player (MetroLoopScene.background): draws [mesh], or, while a lyrics style that owns its
- * backdrop is drawing ([LyricsBackdropSignal]), that style's backdrop instead, with a 400 ms crossfade (a snap with reduced
- * motion). While the style's backdrop fully covers it the mesh is not composed at all, so it costs nothing.
- */
-@Composable
-internal fun MetroLoopLyricsBackdropSwap(
-    artworkUrl: String?,
-    mesh: @Composable () -> Unit,
-) {
-    DisposableEffect(Unit) {
-        LyricsBackdropSignal.hostEntered()
-        onDispose { LyricsBackdropSignal.hostLeft() }
-    }
-    val requested = LyricsBackdropSignal.style == MetroLoopLyricsStyle.TIMELINE
-    val scale = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
-    val motionOn = motionEnabled(scale, rememberReducedMotion())
-    val cover = remember { Animatable(if (requested) 1f else 0f) }
-    LaunchedEffect(requested, motionOn) {
-        val target = if (requested) 1f else 0f
-        if (motionOn) cover.animateTo(target, tween(BACKDROP_FADE_MS, easing = FastOutSlowInEasing)) else cover.snapTo(target)
-    }
-    val shown = cover.value
-    if (shown < 1f) mesh()
-    if (shown > 0f) {
-        TimelineBackdrop(
-            artworkUrl = artworkUrl,
-            modifier = Modifier.fillMaxSize().graphicsLayer { alpha = cover.value },
-        )
     }
 }
 
@@ -284,6 +250,7 @@ internal fun timelineArtworkLook(
 internal fun TimelineBackdrop(
     artworkUrl: String?,
     modifier: Modifier = Modifier,
+    openProgress: () -> Float = { 1f },
 ) {
     val palette = rememberTimelinePalette(artworkUrl)
     val look = timelineArtworkLook(Settings.shared.metroLoopLyricsBlur, supportsNativeBlur())
@@ -320,11 +287,15 @@ internal fun TimelineBackdrop(
         }
         Box(
             Modifier.fillMaxSize().drawBehind {
+                // As recorded, the open progress scales three of the stops (the top and middle wash, the halo's accent), and below
+                // 0.4% nothing is drawn.
+                val open = openProgress().coerceIn(0f, 1f)
+                if (open <= LyricsBackdropSpec.TIMELINE_WASH_MIN_OPEN) return@drawBehind
                 drawRect(
                     Brush.verticalGradient(
-                        0f to palette.washTop.copy(alpha = TimelineBackdropSpec.WASH_TOP_ALPHA),
+                        0f to palette.washTop.copy(alpha = open * TimelineBackdropSpec.WASH_TOP_ALPHA),
                         TimelineBackdropSpec.WASH_MIDDLE_STOP to
-                            Color(TimelineBackdropSpec.WASH_MIDDLE).copy(alpha = TimelineBackdropSpec.WASH_MIDDLE_ALPHA),
+                            Color(TimelineBackdropSpec.WASH_MIDDLE).copy(alpha = open * TimelineBackdropSpec.WASH_MIDDLE_ALPHA),
                         1f to palette.washBottom.copy(alpha = TimelineBackdropSpec.WASH_BOTTOM_ALPHA),
                     ),
                 )
@@ -332,7 +303,7 @@ internal fun TimelineBackdrop(
                     Brush.radialGradient(
                         listOf(
                             palette.haloGlow.copy(alpha = TimelineBackdropSpec.HALO_ALPHA),
-                            palette.accentStart.copy(alpha = TimelineBackdropSpec.HALO_ACCENT_ALPHA),
+                            palette.accentStart.copy(alpha = open * TimelineBackdropSpec.HALO_ACCENT_ALPHA),
                             Color.Transparent,
                         ),
                         center = Offset(size.width * TimelineBackdropSpec.HALO_X, size.height * TimelineBackdropSpec.HALO_Y),

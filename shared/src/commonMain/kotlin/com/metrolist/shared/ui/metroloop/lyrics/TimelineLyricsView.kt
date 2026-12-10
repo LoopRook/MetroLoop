@@ -211,7 +211,7 @@ internal fun TimelineLyricsView(params: LyricsHostParams) {
     val instrumentalLabel = stringResource(Res.string.metroloop_lyrics_instrumental_break)
 
     BoxWithConstraints(modifier = params.modifier.fillMaxSize()) {
-        // Where no player backdrop slot can show the style's backdrop (Live Background off), the stage draws it itself.
+        // Where the player has no backdrop layer to show the style's backdrop (desktop), the stage draws it itself.
         TimelineInlineBackdrop(uiState.currentSong?.displayThumbnail, motion)
         val widthDp = maxWidth.value
         val heightDp = maxHeight.value
@@ -548,8 +548,8 @@ internal fun timelineMainEntries(
 }
 
 /**
- * The style's backdrop drawn inside the stage, for when no player backdrop slot is on screen to show it (Live Background
- * off). It fades in, so the frame before a slot registers never flashes it.
+ * The style's backdrop drawn inside the stage, for when the player's backdrop layer is not on screen to show it (desktop, see
+ * `MetroLoopLyricsBackdropLayer`). It fades in, so the frame before the layer registers never flashes it.
  */
 @Composable
 private fun TimelineInlineBackdrop(

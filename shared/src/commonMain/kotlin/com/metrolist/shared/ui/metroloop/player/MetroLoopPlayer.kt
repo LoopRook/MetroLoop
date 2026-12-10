@@ -28,6 +28,8 @@ import com.metrolist.shared.ui.metroloop.immersive.rememberMetroLoopImmersive
 import com.metrolist.shared.ui.metroloop.immersive.rememberVideoCoverChange
 import com.metrolist.shared.ui.metroloop.layout.isMetroLoopPhone
 import com.metrolist.shared.ui.metroloop.layout.metroLoopArtworkShape
+import com.metrolist.shared.ui.metroloop.lyrics.LyricsBackdrop
+import com.metrolist.shared.ui.metroloop.lyrics.LyricsBackdropDriver
 import com.metrolist.shared.ui.metroloop.motionEnabled
 import com.metrolist.shared.ui.metroloop.rememberResolvedStyle
 import com.metrolist.shared.ui.player.CanvasLayers
@@ -123,6 +125,15 @@ internal class MetroLoopPlayer(
      */
     fun backgroundStyle(chosen: PlayerBackgroundStyle): PlayerBackgroundStyle =
         if (liveBackgroundVisible || immersiveCapable) PlayerBackgroundStyle.BLURRED_ARTWORK else chosen
+
+    /**
+     * T31: a lyrics style draws its own dark backdrop over the whole player (or is moving to it). The player's text, controls and
+     * status bar icons turn light for it, whatever the background style would choose.
+     */
+    val lyricsBackdropOwned: Boolean get() = LyricsBackdrop.target != null
+
+    /** T31: the lyrics style's backdrop covers the player, so the background chain and the contrast scrim are not composed. */
+    val lyricsBackdropCovers: Boolean get() = LyricsBackdrop.covers
 }
 
 /**
@@ -182,6 +193,12 @@ internal fun rememberMetroLoopPlayer(
             motionEnabled = style.style.transition != SongTransitionKind.NONE,
         )
     val immersiveLayerVisible = remember(immersive) { derivedStateOf { immersive.progress.value > 0.001f } }
+    // T31: which lyrics style's backdrop the player shows, and its open progress.
+    LyricsBackdropDriver(
+        lyricsOpen = uiState.isLyricsVisible,
+        lyricsEmpty = uiState.lyrics.isEmpty(),
+        lyricsLoading = uiState.isLyricsLoading,
+    )
     val meshCoveredByArtwork = !uiState.isLyricsVisible && ((usesFullscreenThumbnail && hasArtwork) || usesCanvasThumbnail)
     val liveBackgroundVisible = style.style.liveBackground && !meshCoveredByArtwork
     // Remembered by its inputs, so the instance only changes when one of them does and the hooks that take it can skip.
