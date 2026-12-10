@@ -139,8 +139,11 @@ internal object TimelineViewSpec {
     const val EDGE_FADE_BOTTOM_SOLID_DP = 6f
     const val EDGE_FADE_BOTTOM_DP = 16f
 
-    /** Words measured per frame while a new song's ribbon is laid out (chosen). */
-    const val MEASURE_WORDS_PER_FRAME = 48
+    /**
+     * New text layouts made per frame (chosen): while a new song's ribbon is laid out (one Normal layout per word), and
+     * for the ExtraBold layouts of the phrases coming within reach (always finishing the phrase begun).
+     */
+    const val MEASURE_LAYOUTS_PER_FRAME = 48
 
     /** The frame clock re-anchors on a position jump larger than this (a seek), and otherwise pulls in this share per frame (chosen). */
     const val CLOCK_JUMP_MS = 150.0
@@ -477,6 +480,40 @@ internal fun timelineBrowseX(
     return (startX + forwardDp * direction).coerceIn(lo - overrun, hi + overrun)
 }
 
+/**
+ * The word of a placed phrase under world x [x]: the nearest drawn word, if [x] lies within [slack] of the first word's
+ * outer edge and the last's (so the gaps are shared between their neighbours), else -1.
+ */
+internal fun timelineDrawnWordAt(
+    placed: TimelineWordPlacer,
+    x: Double,
+    slack: Double,
+): Int {
+    var best = -1
+    var bestDistance = Double.MAX_VALUE
+    var lo = Double.MAX_VALUE
+    var hi = -Double.MAX_VALUE
+    for (k in 0 until placed.count) {
+        val left = placed.centerX[k] - placed.halfWidth[k]
+        val right = placed.centerX[k] + placed.halfWidth[k]
+        lo = min(lo, left)
+        hi = max(hi, right)
+        val d =
+            if (x < left) {
+                left - x
+            } else if (x > right) {
+                x - right
+            } else {
+                0.0
+            }
+        if (d < bestDistance) {
+            bestDistance = d
+            best = k
+        }
+    }
+    return if (x < lo - slack || x > hi + slack) -1 else best
+}
+
 /** No word is under the finger. */
 internal const val TIMELINE_NO_HIT = -1L
 
@@ -494,6 +531,8 @@ internal fun timelineHitWord(hit: Long): Int = hit.toInt()
  * What a touch at world point ([x], [y]) is on, searching phrases [first]..[last]. The words hang below their track (the
  * original puts their top [railOffsetDp] under it), so a phrase's touch band runs from [aboveDp] above its track down to
  * [railOffsetDp] + [textHeightDp] below it. Inside the band, a word slot (widened by half the word spacing) gives that word;
+ * with [drawn] (the phrase as placed this frame, or null for its slots) the nearest drawn word does instead, so a word pushed
+ * aside by the sung word is tapped where it is seen (T33 review L3);
  * elsewhere on the phrase (padding, an instrumental phrase's dots) gives the phrase with word -1. [TIMELINE_NO_HIT] when
  * nothing is there. Where two bands overlap the phrase whose words are nearer wins.
  */
@@ -506,6 +545,7 @@ internal fun timelineHitTest(
     textHeightDp: Double,
     railOffsetDp: Double,
     aboveDp: Double,
+    drawn: ((phrase: Int) -> TimelineWordPlacer?)? = null,
 ): Long {
     if (world.size == 0) return TIMELINE_NO_HIT
     val slack = world.metrics.wordSpacingDp / 2.0
@@ -514,12 +554,23 @@ internal fun timelineHitTest(
     for (i in max(0, first)..min(world.size - 1, last)) {
         val node = world.nodes[i]
         if (y < node.y - aboveDp || y > node.y + railOffsetDp + textHeightDp) continue
-        if (x < node.minX - slack || x > node.maxX + slack) continue
+        val placed = if (node.isInstrumental) null else drawn?.invoke(i)?.takeIf { it.count > 0 }
+        var minX = node.minX
+        var maxX = node.maxX
+        if (placed != null) {
+            for (k in 0 until placed.count) {
+                minX = min(minX, placed.centerX[k] - placed.halfWidth[k])
+                maxX = max(maxX, placed.centerX[k] + placed.halfWidth[k])
+            }
+        }
+        if (x < minX - slack || x > maxX + slack) continue
         val distance = abs(y - (node.y + railOffsetDp + textHeightDp / 2.0))
         if (distance >= bestDistance) continue
         bestDistance = distance
         var word = -1
-        if (!node.isInstrumental) {
+        if (placed != null) {
+            word = timelineDrawnWordAt(placed, x, slack)
+        } else if (!node.isInstrumental) {
             for (k in node.slots.indices) {
                 val slot = node.slots[k]
                 if (x >= slot.leftX - slack && x <= slot.leftX + slot.widthDp + slack) {

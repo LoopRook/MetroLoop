@@ -486,7 +486,7 @@ class TimelineViewMathTest {
     }
 
     @Test
-    fun reducedMotionSnapsTheCameraAndTheGlows() {
+    fun reducedMotionSnapsTheCameraAndTheDotGlows() {
         val stage = boundStage(songPlan())
         stage.setMotion(false)
         var nanos = 1_000_000_000L
@@ -498,7 +498,8 @@ class TimelineViewMathTest {
         stage.step(nanos, 18_017L, playing = true, speed = 1f)
         assertTrue(abs(stage.cameraX - target) < 10.0)
         for (v in stage.dotGlow) assertTrue(v == 0f || v == 1f)
-        for (v in stage.wordGlow) assertTrue(v == 0f || v == 1f)
+        // The word glows still ease (T33): they set the sung word's room, and snapping them would make the line hop. The
+        // placement test checks that the line slides smoothly under reduced motion.
     }
 
     @Test

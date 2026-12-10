@@ -118,6 +118,14 @@ internal class TimelineStage {
         private set
     var wordGlow = FloatArray(0)
         private set
+
+    /**
+     * Each word's ExtraBold width in dp, before its fit scale, once measured (NaN until then); see [setBoldWidths]. The view
+     * measures them a few phrases at a time as the phrases come within reach, not when the song opens (T33).
+     */
+    var boldWidthDp = FloatArray(0)
+        private set
+    private var boldReady = BooleanArray(0)
     private var estimated = BooleanArray(0)
 
     // The word pass covers only the phrases that can move or be seen (see [animate]). Every other phrase holds its exact
@@ -199,13 +207,18 @@ internal class TimelineStage {
         dotGlow = FloatArray(total)
         dotSung = FloatArray(total)
         wordGlow = FloatArray(total)
+        boldWidthDp = FloatArray(total) { Float.NaN }
+        boldReady = BooleanArray(n)
         // Fresh arrays are not yet at rest for the position: the first pass covers every phrase.
         pendingFirst = 0
         pendingLast = n - 1
         lastIndex = -1
     }
 
-    /** Reduced motion: the camera, the reveals and the glows go straight to where they are heading. */
+    /**
+     * Reduced motion: the camera, the reveals and the dot glows go straight to where they are heading. The word glows still
+     * ease (about 60 ms in, 180 ms out), so the room the sung word takes changes smoothly and the line never hops (T33).
+     */
     fun setMotion(enabled: Boolean) {
         motion = enabled
     }
@@ -275,7 +288,8 @@ internal class TimelineStage {
         cameraX = camera.x
         cameraY = camera.y
         val dt = follower.lastDtSeconds
-        val snapped = settle || !motion || follower.lastStep == TimelineCameraStep.CUT
+        val cut = settle || follower.lastStep == TimelineCameraStep.CUT
+        val snapped = cut || !motion
         railX =
             if (snapped || !onConnector) {
                 ring.x
@@ -284,13 +298,16 @@ internal class TimelineStage {
             }
         focusIndex = if (browsing) timelineNearestPhrase(world, cameraX, browseHint) else index
         cull(world)
-        val settling = animate(world, s, index, dt, snapped, showNext || !motion)
+        val settling = animate(world, s, index, dt, snapped, cut, showNext || !motion)
         if (activePhraseState.intValue != index) activePhraseState.intValue = index
         return settling
     }
 
     /**
      * One frame of the reveals and glows (or, with [snap], straight to their targets). True while anything still moves.
+     * The word glows snap only with [snapWords] (a cut or a settle): under reduced motion they still ease, because they set
+     * how much room the sung word takes and so where its neighbours stand ([TimelineWordPlacer]); snapping them would make
+     * the line hop at every word.
      *
      * The reveals are one value per phrase and are stepped for all of them. The words are stepped only for the phrases that can
      * change or be seen: the visible range, the active phrase with its neighbours, every phrase not yet at rest, and, when the
@@ -304,6 +321,7 @@ internal class TimelineStage {
         index: Int,
         dt: Double,
         snap: Boolean,
+        snapWords: Boolean,
         showNext: Boolean,
     ): Boolean {
         var moving = false
@@ -347,7 +365,7 @@ internal class TimelineStage {
             val from = max(max(ranges[2 * r], 0), done + 1)
             val to = min(ranges[2 * r + 1], last)
             for (i in from..to) {
-                if (animateWords(world, s, index, i, dt, snap)) moving = true
+                if (animateWords(world, s, index, i, dt, snap, snapWords)) moving = true
                 count++
                 if (!wordsAtRest(world, i, index)) {
                     restlessFirst = min(restlessFirst, i)
@@ -377,7 +395,7 @@ internal class TimelineStage {
         return true
     }
 
-    /** One frame of phrase [i]'s dot glow, sung fill and word glow. True when any of them moved. */
+    /** One frame of phrase [i]'s dot glow, sung fill and word glow ([snapWords] snaps the word glow). True when any moved. */
     private fun animateWords(
         world: TimelineWorld,
         s: TimelinePlaybackSample,
@@ -385,6 +403,7 @@ internal class TimelineStage {
         i: Int,
         dt: Double,
         snap: Boolean,
+        snapWords: Boolean,
     ): Boolean {
         val node = world.nodes[i]
         val count = node.slots.size
@@ -396,15 +415,16 @@ internal class TimelineStage {
         val est = estimated[i]
         val lastWord = count - 1
         val activeWord = s.activeWordIndex.coerceIn(0, lastWord)
+        val nextWord = s.nextWordIndex.coerceIn(activeWord + 1, max(lastWord, activeWord + 1))
         // The glow hands to the next word near the end of a word, or as the ribbon point comes close to its dot.
         var handoff = false
         if (i == index && !est && activeWord < lastWord) {
             val share = if (node.isInstrumental) TimelineViewSpec.HANDOFF_SHARE_INSTRUMENTAL else TimelineViewSpec.HANDOFF_SHARE
             val nextRadius =
-                radius * (if (!node.isInstrumental && activeWord + 1 == lastWord) TimelineViewSpec.LAST_DOT_HANDOFF_SCALE else 1f)
+                radius * (if (!node.isInstrumental && nextWord == lastWord) TimelineViewSpec.LAST_DOT_HANDOFF_SCALE else 1f)
             handoff =
                 s.wordGlideFraction >= share ||
-                abs(ringX - node.slots[activeWord + 1].centerX) <= TimelineViewSpec.HANDOFF_RADII * nextRadius
+                abs(ringX - node.slots[nextWord].centerX) <= TimelineViewSpec.HANDOFF_RADII * nextRadius
         }
         for (k in 0 until count) {
             val w = offset + k
@@ -433,11 +453,11 @@ internal class TimelineStage {
                     }
 
                     i != index || leadIn || s.connectorFraction > TimelineViewSpec.OWN_DOT_UNTIL -> {
-                        i == index + 1 && k == 0 && !leadIn && s.connectorFraction >= TimelineViewSpec.NEXT_DOT_FROM
+                        i == index + 1 && k == s.entryWordIndex && !leadIn && s.connectorFraction >= TimelineViewSpec.NEXT_DOT_FROM
                     }
 
                     handoff -> {
-                        k == activeWord + 1
+                        k == nextWord
                     }
 
                     else -> {
@@ -446,7 +466,7 @@ internal class TimelineStage {
                 }
             val wordLit = !est && !node.isInstrumental && i == index && !leadIn && !onConnector && k == activeWord
             // Paused before the song starts, the first dot breathes (the original's lead-in cue).
-            val breathe = !glow && !playing && leadIn && i == 0 && k == 0
+            val breathe = !glow && !playing && leadIn && i == 0 && k == activeWord
             val breath =
                 if (breathe) {
                     TimelineViewSpec.LEAD_IN_GLOW_BASE + TimelineViewSpec.LEAD_IN_GLOW_SPAN * timelinePulse(frameMs / 1000.0, 0)
@@ -456,10 +476,19 @@ internal class TimelineStage {
             val g0 = dotGlow[w]
             val p0 = dotSung[w]
             val q0 = wordGlow[w]
+            if (snapWords) {
+                wordGlow[w] = if (wordLit) 1f else 0f
+            } else {
+                wordGlow[w] =
+                    when {
+                        wordLit -> timelineApproach(q0, 1f, TimelineViewSpec.WORD_GLOW_RISE, dt)
+                        sung -> timelineApproach(q0, 0f, TimelineViewSpec.WORD_GLOW_FALL, dt)
+                        else -> 0f
+                    }
+            }
             if (snap) {
                 dotGlow[w] = if (glow) 1f else breath
                 dotSung[w] = if (sung && !glow) 1f else 0f
-                wordGlow[w] = if (wordLit) 1f else 0f
             } else {
                 dotGlow[w] =
                     when {
@@ -473,12 +502,6 @@ internal class TimelineStage {
                         !sung -> 0f
                         glow -> timelineApproach(p0, 0f, TimelineViewSpec.SUNG_FALL, dt)
                         else -> timelineApproach(p0, 1f, TimelineViewSpec.SUNG_RISE, dt)
-                    }
-                wordGlow[w] =
-                    when {
-                        wordLit -> timelineApproach(q0, 1f, TimelineViewSpec.WORD_GLOW_RISE, dt)
-                        sung -> timelineApproach(q0, 0f, TimelineViewSpec.WORD_GLOW_FALL, dt)
-                        else -> 0f
                     }
             }
             if (abs(dotGlow[w] - g0) > 5e-4f || abs(dotSung[w] - p0) > 5e-4f || abs(wordGlow[w] - q0) > 5e-4f) moving = true
@@ -572,6 +595,24 @@ internal class TimelineStage {
         return x in 0.0..stageWidthDp && y in 0.0..stageHeightDp
     }
 
+    // ---- ExtraBold widths ------------------------------------------------------------------------------------------------
+
+    /** True once phrase [i]'s ExtraBold widths are in ([setBoldWidths]). Its words are drawn only then, so they never move for them. */
+    fun boldWidthsReady(i: Int): Boolean = boldReady.getOrElse(i) { false }
+
+    /** Takes phrase [i]'s ExtraBold widths (dp, before the fit scale), word by word: [widthOf] is asked for each slot. */
+    fun setBoldWidths(
+        i: Int,
+        widthOf: (Int) -> Float,
+    ) {
+        val world = world ?: return
+        val node = world.nodes.getOrNull(i) ?: return
+        if (i >= boldReady.size) return
+        val offset = wordOffset[i]
+        for (k in node.slots.indices) boldWidthDp[offset + k] = widthOf(k)
+        boldReady[i] = true
+    }
+
     // ---- Hit testing -----------------------------------------------------------------------------------------------------
 
     /** What a touch at ([xDp], [yDp]) on the stage is on; see [timelineHitTest]. */
@@ -592,8 +633,13 @@ internal class TimelineStage {
             textHeightDp = textHeightDp,
             railOffsetDp = world.metrics.railOffsetDp.toDouble(),
             aboveDp = world.metrics.drawnRingRadiusDp * TimelineViewSpec.LAST_DOT_SCALE + world.metrics.lineStrokeDp.toDouble(),
+            drawn = hitWords,
         )
     }
+
+    // The words as drawn this frame, for the hit test (its own placer: taps come between frames, never during a draw).
+    private val hitPlacer = TimelineWordPlacer()
+    private val hitWords: (Int) -> TimelineWordPlacer? = { i -> if (hitPlacer.place(this, i)) hitPlacer else null }
 
     /**
      * The phrases worth drawing: the stage plus max(0.65 W, 260) dp each side, plus one phrase at both ends. The same window

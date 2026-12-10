@@ -142,17 +142,23 @@ object TimelineCamera {
         if (world.size == 0) return TimelineRingPose(WorldPoint(0.0, 0.0), 0.0)
         val node = world.nodes[sample.activePhraseIndex.coerceIn(0, world.size - 1)]
         if (node.slots.isEmpty()) return TimelineRingPose(node.entryPoint, 0.0)
-        if (sample.isLeadInBeforeStart) return TimelineRingPose(node.wordCenter(0), 0.0)
+        if (sample.isLeadInBeforeStart) {
+            return TimelineRingPose(
+                node.wordCenter(sample.activeWordIndex.coerceIn(0, node.slots.lastIndex)),
+                0.0,
+            )
+        }
         val next = world.nodes.getOrNull(node.phraseIndex + 1)
         if (sample.connectorFraction > 0f && next != null) {
-            return connectorPose(world, node, next, sample.connectorFraction.toDouble())
+            return connectorPose(world, node, next, sample.connectorFraction.toDouble(), sample.entryWordIndex)
         }
         val wordIndex = sample.activeWordIndex.coerceIn(0, node.slots.lastIndex)
         val here = node.wordCenter(wordIndex)
         val glide = sample.wordGlideFraction.toDouble()
         if (wordIndex < node.slots.lastIndex && glide > GLIDE_START) {
             val t = ease((glide - GLIDE_START) / (1.0 - GLIDE_START))
-            return TimelineRingPose(lerp(here, node.wordCenter(wordIndex + 1), t), 0.0)
+            val target = sample.nextWordIndex.coerceIn(wordIndex + 1, node.slots.lastIndex)
+            return TimelineRingPose(lerp(here, node.wordCenter(target), t), 0.0)
         }
         return TimelineRingPose(here, 0.0)
     }
@@ -162,6 +168,7 @@ object TimelineCamera {
         node: TimelineNode,
         next: TimelineNode,
         fraction: Double,
+        entryWord: Int,
     ): TimelineRingPose {
         val f = fraction.coerceIn(0.0, 1.0)
         if (f <= CONNECTOR_EXIT_END) {
@@ -173,7 +180,7 @@ object TimelineCamera {
             val t = ease((f - CONNECTOR_EXIT_END) / (CONNECTOR_CURVE_END - CONNECTOR_EXIT_END))
             return TimelineRingPose(curve.pointAt(t), t)
         }
-        val end = if (next.slots.isEmpty()) next.entryPoint else next.wordCenter(0)
+        val end = if (next.slots.isEmpty()) next.entryPoint else next.wordCenter(entryWord.coerceIn(0, next.slots.lastIndex))
         return TimelineRingPose(lerp(next.entryPoint, end, ease((f - CONNECTOR_CURVE_END) / (1.0 - CONNECTOR_CURVE_END))), 1.0)
     }
 

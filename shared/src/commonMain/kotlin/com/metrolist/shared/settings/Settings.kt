@@ -170,6 +170,7 @@ import com.metrolist.shared.constants.MetroLoopPressSquishKey // MetroLoop: styl
 import com.metrolist.shared.constants.MetroLoopProgressBarKey // MetroLoop: style key
 import com.metrolist.shared.constants.MetroLoopSongTransitionKey // MetroLoop: style key
 import com.metrolist.shared.constants.MetroLoopTextBlurInKey // MetroLoop: style key
+import com.metrolist.shared.constants.MetroLoopTimelineColorsKey // MetroLoop: T33 Timeline colour source key
 import com.metrolist.shared.constants.MinimumSongDurationSecondsKey
 import com.metrolist.shared.constants.MonochromePlayerControlsKey
 import com.metrolist.shared.constants.MultilineSongTitlesKey
@@ -1080,6 +1081,7 @@ class Settings(
     // MetroLoop: lyrics style (standalone, outside the presets). Metrolist is the default; blur applies to the fork styles only.
     var metroLoopLyricsStyle by preference(MetroLoopLyricsStyleKey, MetroLoopLyricsStyle.METROLIST)
     var metroLoopLyricsBlur by preference(MetroLoopLyricsBlurKey, MetroLoopToggle.ON)
+    var metroLoopTimelineColors by preference(MetroLoopTimelineColorsKey, TimelineColorSource.ALBUM_ART) // MetroLoop: T33
 
     // MetroLoop: Automix (track analysis for smart transitions), off by default
     var metroLoopAutomix by preference(MetroLoopAutomixKey, false)
