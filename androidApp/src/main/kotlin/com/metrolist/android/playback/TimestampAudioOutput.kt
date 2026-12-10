@@ -5,6 +5,7 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.util.Util
 import androidx.media3.exoplayer.audio.AudioOutput
 import androidx.media3.exoplayer.audio.ForwardingAudioOutput
+import com.metrolist.shared.playback.automix.MeasurementSource // MetroLoop: Automix B4
 import java.nio.ByteBuffer
 
 internal class TimestampAudioOutput(
@@ -22,15 +23,28 @@ internal class TimestampAudioOutput(
     private var currentRouteId = routeId()
     private var lastPositionUs = 0L
 
+    /**
+     * MetroLoop: Automix B4. Where the last reported position came from: the audio timestamp, the playhead fallback, or nothing
+     * (paused). The phase lock compares two players' positions and only trusts the comparison when both come from the same kind
+     * of source (see [MeasurementSource]); it logs the source with every nudge.
+     */
+    @Volatile var positionSource: String = MeasurementSource.UNKNOWN
+        private set
+
     override fun getPositionUs(): Long {
         val fallbackUs = super.getPositionUs()
-        if (!playing) return pausedPositionUs ?: fallbackUs
+        if (!playing) {
+            positionSource = MeasurementSource.PAUSED
+            return pausedPositionUs ?: fallbackUs
+        }
         val route = routeId()
         if (route != currentRouteId) {
             currentRouteId = route
             clock.reset()
         }
-        val positionUs = clock.positionUs(writtenBytes / bytesPerFrame, playbackParameters.speed, sampleTimestamp = !stopped) ?: fallbackUs
+        val fromClock = clock.positionUs(writtenBytes / bytesPerFrame, playbackParameters.speed, sampleTimestamp = !stopped)
+        positionSource = if (fromClock != null) MeasurementSource.TIMESTAMP else MeasurementSource.FALLBACK
+        val positionUs = fromClock ?: fallbackUs
         lastPositionUs = maxOf(lastPositionUs, positionUs)
         return lastPositionUs
     }

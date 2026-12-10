@@ -86,9 +86,15 @@ data class MixTiming(
         return FadeWindow(startMs = from, endMs = end)
     }
 
-    /** The two gains (0..1) at fade [progress]: the plan's curve, with the headroom trim for the pair. */
-    fun gainsAt(progress: Float): MixGains {
-        val incoming = curve.incoming(progress)
+    /**
+     * The two gains (0..1) at fade [progress]: the plan's curve, with the headroom trim for the pair. [incomingCap] holds the
+     * incoming gain at or below a level while the nudge of phase B4 corrects the beat (see [NudgePolicy]); 1 changes nothing.
+     */
+    fun gainsAt(
+        progress: Float,
+        incomingCap: Float = 1f,
+    ): MixGains {
+        val incoming = minOf(curve.incoming(progress), incomingCap)
         val outgoing = curve.outgoing(progress)
         val headroom = curve.headroom(incoming, outgoing)
         return MixGains(outgoing = outgoing * headroom, incoming = incoming * headroom)

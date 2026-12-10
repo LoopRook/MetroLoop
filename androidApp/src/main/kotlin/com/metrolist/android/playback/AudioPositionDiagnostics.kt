@@ -13,6 +13,7 @@ import androidx.media3.exoplayer.audio.AudioOutputProvider
 import androidx.media3.exoplayer.audio.AudioTrackAudioOutput
 import androidx.media3.exoplayer.audio.ForwardingAudioOutput
 import androidx.media3.exoplayer.audio.ForwardingAudioOutputProvider
+import com.metrolist.shared.playback.automix.MeasurementSource // MetroLoop: Automix B4
 
 internal class AudioPositionDiagnostics {
     @Volatile private var audioTrack: AudioTrack? = null
@@ -23,6 +24,7 @@ internal class AudioPositionDiagnostics {
         val track: AudioTrack,
         val config: AudioOutputProvider.OutputConfig,
         val output: AudioOutput,
+        val timestampOutput: TimestampAudioOutput?, // MetroLoop: Automix B4
     ) {
         var lastPositionUs: Long = Long.MIN_VALUE
 
@@ -49,6 +51,15 @@ internal class AudioPositionDiagnostics {
             }.getOrElse { mapOf("audioPositionDiagnosticError" to it.javaClass.simpleName) }
         }
 
+    /** MetroLoop: Automix B4. Where this output's reported position comes from now (see [MeasurementSource]). */
+    val positionSource: String get() = activeOutput?.timestampOutput?.positionSource ?: MeasurementSource.UNKNOWN
+
+    /** MetroLoop: Automix B4. The output latency the platform reports for this track (hidden API, null when unavailable). */
+    val outputLatencyMs: Int? get() = activeOutput?.track?.let { runCatching { latencyMethod?.invoke(it) as? Int }.getOrNull() }
+
+    /** MetroLoop: Automix B4. The type of the device this track is routed to (speaker, wired, Bluetooth...). */
+    val routeType: Int? get() = activeOutput?.track?.let { runCatching { it.routedDevice?.type }.getOrNull() }
+
     fun playbackHeadPosition(): Long? =
         audioTrack?.let { track ->
             runCatching { Integer.toUnsignedLong(track.playbackHeadPosition) }.getOrNull()
@@ -71,7 +82,8 @@ internal class AudioPositionDiagnostics {
                 val diagnosticOutput =
                     onOutputEvent?.let { DiagnosticAudioOutput(platformOutput, config, it, onOutputSignal = onOutputSignal) }
                         ?: platformOutput
-                val output =
+                // MetroLoop: Automix B4. The timestamp output is kept (not only wrapped) so its position source can be read.
+                val timestampOutput =
                     if (Util.isEncodingLinearPcm(config.encoding) && !config.isOffload && !config.isTunneling) {
                         TimestampAudioOutput(
                             diagnosticOutput,
@@ -80,9 +92,10 @@ internal class AudioPositionDiagnostics {
                             { track.routedDevice?.id },
                         )
                     } else {
-                        diagnosticOutput
+                        null
                     }
-                val active = ActiveOutput(track, config, output)
+                val output: AudioOutput = timestampOutput ?: diagnosticOutput
+                val active = ActiveOutput(track, config, output, timestampOutput)
                 activeOutput = active
                 return object : ForwardingAudioOutput(output) {
                     @Volatile private var released = false

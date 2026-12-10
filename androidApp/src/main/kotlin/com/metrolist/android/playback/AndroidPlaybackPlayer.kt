@@ -16,6 +16,14 @@ import com.metrolist.shared.youtube.playback.PlaybackResource
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 
+/**
+ * MetroLoop: Automix B4. Where each player's reported position comes from ([com.metrolist.shared.playback.automix.MeasurementSource]),
+ * the output latency the platform reports for each (ms, null when it cannot say) and the type of the device each is routed to.
+ * The B4 fix round moved the type to shared code ([com.metrolist.shared.playback.automix.PositionSources]), where the trust
+ * test and the engine step that use it are tested.
+ */
+typealias AutomixPositionSources = com.metrolist.shared.playback.automix.PositionSources
+
 data class AndroidPlaybackRecoveryRequest(
     val transitionId: Long,
     val failure: PlaybackFailure,
@@ -238,6 +246,13 @@ interface AndroidPlaybackPlayer {
     fun getAudioSessionId(): Int
 
     fun getRealtimePositionMs(): Long
+
+    /**
+     * MetroLoop: Automix B4. See [AutomixPositionSources]. A player that cannot say reports everything unknown, and unknown sources
+     * are not trusted ([com.metrolist.shared.playback.automix.MeasurementSource.trusted]): its matched mixes run without the
+     * nudge, on the slow lock, and do not calibrate the start latency.
+     */
+    fun automixPositionSources(): AutomixPositionSources = AutomixPositionSources()
 
     fun setVideoSurface(surface: Any?)
 

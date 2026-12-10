@@ -64,6 +64,11 @@ internal class SilenceSkippingSupport(
     val positionDiagnostics: Map<String, String> get() = audioPositionDiagnostics.details
     val playbackHeadPosition: Long? get() = audioPositionDiagnostics.playbackHeadPosition()
 
+    // MetroLoop: Automix B4. What the phase lock needs to know about this player's reported position.
+    val positionSource: String get() = audioPositionDiagnostics.positionSource
+    val outputLatencyMs: Int? get() = audioPositionDiagnostics.outputLatencyMs
+    val outputRouteType: Int? get() = audioPositionDiagnostics.routeType
+
     @Volatile private var equalizer: EqualizerAudioProcessor? = null
 
     @Volatile
