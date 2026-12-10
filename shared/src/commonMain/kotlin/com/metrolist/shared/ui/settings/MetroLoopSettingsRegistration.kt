@@ -122,7 +122,19 @@ internal fun SettingsPageRegistryBuilder.metroLoopStyleGroup(
             selectedChoiceId = options.progress.name,
         ) { settings.metroLoopProgressBar = ProgressBarStyle.valueOf(it) }
     }
-    // The lyrics style is its own option, outside the presets: choosing a preset never changes it (plan 5.2).
+}
+
+/**
+ * The lyrics style and its blur, at the top of Settings > Lyrics next to the preview, which follows the style (T32; they used to sit
+ * in Appearance > MetroLoop style). The style is its own option, outside the presets: choosing a preset never changes it (plan 5.2).
+ * Not on desktop, where no fork style draws. The keys (`metroloop_lyrics_style`, `metroloop_lyrics_blur`) are unchanged.
+ */
+@Composable
+internal fun SettingsPageRegistryBuilder.metroLoopLyricsGroup(
+    settings: Settings,
+    host: SharedSettingsHost,
+) {
+    if (host.platform == SettingsPlatform.DESKTOP) return
     group("metroloopLyrics", stringResource(Res.string.metroloop_group_lyrics)) {
         val lyricsChoices = MetroLoopLyricsStyle.entries.map { SettingsChoice(it.name, lyricsStyleLabel(it)) }
         val lyricsStyle = settings.metroLoopLyricsStyle

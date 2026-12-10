@@ -63,6 +63,7 @@ internal fun SettingsUiRegistryBuilder.registerLyricsSettings(host: SharedSettin
         icon = MetrolistIcons.Outlined.Lyrics,
         tone = SettingsTone.ROSE,
     ) {
+        metroLoopLyricsGroup(settings, host) // MetroLoop: lyrics style and blur, first on the page (T32)
         group("alignment", stringResource(Res.string.lyrics_alignment)) {
             val positionLock = metroLoopRowLock(settings, host, MetroLoopOverriddenRow.LYRICS_TEXT_POSITION) // MetroLoop: lyrics style
             choice(

@@ -132,70 +132,18 @@ class RealPairsReplayTest {
             .take(3)
             .sorted()[1]
 
-    private fun freshPlayerBias(t: Long): Double =
-        when {
-            t < 100 -> 165.0
-            t < 400 -> 165.0 * (400 - t) / 300.0
-            else -> 0.0
-        }
-
-    /** Runs the loop over one matched plan with the real grids; returns (samples, within 20 ms, max rate swing in 1 s, corrections). */
+    /** The B3 loop over one matched plan with the real grids (see [LoopReplay]). */
     private fun runLoop(
         p: AutomixPlan,
         startErrorMs: Double,
-    ): LoopStats {
-        val out = tracks.getValue(p.trackId)
-        val inc = tracks.getValue(p.nextTrackId)
-        val match = p.match!!
-        val outBeats = out.beatTimesMs()
-        val incBeats = inc.beatTimesMs()
-        val rampMs = RateEase.outgoingRampMs(p.fadeDurationMs)
-        val loop =
-            PhaseLockLoop(
-                match.incomingRate,
-                outBeats,
-                incBeats,
-                match.beatMs,
-                outgoingTarget = match.outgoingRate,
-                outgoingRampMs = rampMs,
-                horizonMs = PhaseLock.horizonFor(p.fadeDurationMs),
-            )
-        var outPos = outBeats[MatchedMixPlanner.nearestIndex(outBeats, p.transitionStartMs)].toDouble()
-        var incPos = incBeats[MatchedMixPlanner.nearestIndex(incBeats, p.incomingCueMs)] + startErrorMs * match.incomingRate
-        val durationMs = p.fadeDurationMs
-        val rates = ArrayList<Pair<Long, Float>>()
-        var t = 0L
-        while (t <= durationMs) {
-            val progress = (t.toFloat() / durationMs).coerceAtMost(1f)
-            val tick = loop.tick(5_000_000L + t, progress, outPos.toLong(), (incPos + freshPlayerBias(t)).toLong())
-            if (tick != null) rates += t to tick.incomingRate
-            outPos += 50.0 * loop.outgoingRate
-            incPos += 50.0 * loop.incomingRate
-            t += 50
-        }
-        var swing = 0f
-        for (i in rates.indices) {
-            val j = rates.indexOfLast { it.first <= rates[i].first + 1_000 }
-            swing = maxOf(swing, abs(rates[j].second - rates[i].second))
-        }
-        return LoopStats(
-            loop.allSamples,
-            loop.allWithinTwentyMs,
-            swing,
-            loop.corrections,
-            rates.minOf { it.second },
-            rates.maxOf { it.second },
+    ): LoopReplay.Stats =
+        LoopReplay.run(
+            p,
+            tracks.getValue(p.trackId).beatTimesMs(),
+            tracks.getValue(p.nextTrackId).beatTimesMs(),
+            startErrorMs,
+            LoopReplay.B3,
         )
-    }
-
-    private class LoopStats(
-        val samples: Int,
-        val within: Int,
-        val swingPerSecond: Float,
-        val corrections: Int,
-        val minHeard: Float,
-        val maxHeard: Float,
-    )
 
     private val matchedPlans get() = plans.filter { it.match?.isMatched == true }
 
@@ -208,8 +156,8 @@ class RealPairsReplayTest {
         for ((i, p) in matchedPlans.withIndex()) {
             for (e in startErrors(i)) {
                 val s = runLoop(p, e)
-                samples += s.samples
-                within += s.within
+                samples += s.loggedAll
+                within += s.loggedAllWithin
                 swing = maxOf(swing, s.swingPerSecond)
                 lo = minOf(lo, s.minHeard)
                 hi = maxOf(hi, s.maxHeard)
@@ -272,5 +220,76 @@ class RealPairsReplayTest {
         // The slew alone allows 3% in a second; on this noise the rate has to stay well inside that and not chatter.
         assertTrue(worstSwing <= 0.03f + 1e-4f, "swing $worstSwing")
         assertTrue(worstReversals <= 10, "reversals $worstReversals")
+    }
+
+    // ---- B4: the nudge against the B3 loop, on the real grids with the +-100 ms start latency spread -----------------------------------
+
+    private fun pooledSpread(
+        variant: LoopReplay.Variant,
+        noiseMs: Double,
+        spread: List<Double>,
+        leadMs: Long = 0L,
+    ): LoopReplay.Pooled {
+        val pooled = LoopReplay.Pooled()
+        for ((i, p) in matchedPlans.withIndex()) {
+            for ((j, e) in spread.withIndex()) {
+                pooled.add(
+                    LoopReplay.run(
+                        p,
+                        tracks.getValue(p.trackId).beatTimesMs(),
+                        tracks.getValue(p.nextTrackId).beatTimesMs(),
+                        e,
+                        variant,
+                        noiseMs,
+                        seed = 100 * i + j,
+                        leadMs = leadMs,
+                    ),
+                )
+            }
+        }
+        return pooled
+    }
+
+    @Test
+    fun theNudgeAgainstTheB3LoopOnTheLatencySpread() {
+        // The start latency swings by about 100 ms either way from mix to mix (B3 review); every matched plan of the log is run at each.
+        val spread = listOf(-100.0, -75.0, -50.0, -25.0, 0.0, 25.0, 50.0, 75.0, 100.0)
+        println(
+            "NUDGE blends ms ${matchedPlans.map { it.fadeDurationMs }.sorted()} cues ms ${matchedPlans.map { it.incomingCueMs }.sorted()}",
+        )
+        println("NUDGE ${matchedPlans.size} matched plans x ${spread.size} start errors; rate changes heard 150 ms late")
+        println("NUDGE yardsticks: smoothed = the smoothed grids (the B4 loop's own model), raw = the analyser's grids (B3's model)")
+        val measured = HashMap<String, LoopReplay.Pooled>()
+        for (noise in listOf(0.0, 10.0, 25.0)) {
+            println("NUDGE noise +-${noise.toInt()} ms")
+            for (v in LoopReplay.ALL) {
+                val r = pooledSpread(v, noise, spread)
+                println("NUDGE   " + r.line(v.name))
+                if (noise == 10.0) measured[v.name] = r
+            }
+            if (noise == 10.0) {
+                val lead = pooledSpread(LoopReplay.B4, noise, spread, leadMs = 2_000L)
+                println("NUDGE   " + lead.line("what-if, not built: B4 with a 2 s muted lead-in before the blend"))
+            }
+        }
+        val b3 = measured.getValue(LoopReplay.B3.name)
+        val b3s = measured.getValue(LoopReplay.B3_SMOOTH.name)
+        val b4 = measured.getValue(LoopReplay.B4.name)
+        println(
+            "NUDGE decomposition at +-10 ms, smoothed yardstick: B3 ${"%.0f".format(b3.pct("smoothed"))}% -> grid change " +
+                "${"%.0f".format(b3s.pct("smoothed"))}% -> nudge ${"%.0f".format(b4.pct("smoothed"))}%; raw yardstick: B3 " +
+                "${"%.0f".format(b3.pct("raw"))}%, B4 ${"%.0f".format(b4.pct("raw"))}%",
+        )
+        assertTrue(b4.hi <= 1.1f + 1e-4f && b4.lo >= 0.9f - 1e-4f, "heard ${b4.lo}..${b4.hi}")
+        // The nudge must add to the grid change on the smoothed yardstick (see reports/automix-b4.md).
+        assertTrue(
+            b4.pct("smoothed") >= b3s.pct("smoothed") + 3.0,
+            "nudge over the grid change: ${b4.pct("smoothed")} vs ${b3s.pct("smoothed")}",
+        )
+        // Second review (M10): floors just under the second-pass figures (raw 40%, audible 45%, smoothed 52%; B3 raw 33%).
+        assertTrue(b4.pct("raw") >= 39.0, "raw yardstick: B4 ${b4.pct("raw")}")
+        assertTrue(b4.audiblePct("raw") >= 43.0, "audible raw yardstick: B4 ${b4.audiblePct("raw")}")
+        assertTrue(b4.pct("smoothed") >= 50.0, "smoothed yardstick: B4 ${b4.pct("smoothed")}")
+        assertTrue(b4.pct("raw") >= b3.pct("raw") + 5.0, "raw yardstick: B4 ${b4.pct("raw")} against B3 ${b3.pct("raw")}")
     }
 }

@@ -52,6 +52,8 @@ import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.local
 import com.metrolist.shared.generated.resources.lyrics_not_found
 import com.metrolist.shared.generated.resources.lyrics_provided_by
+import com.metrolist.shared.model.AgentInfo
+import com.metrolist.shared.model.LyricsEntry
 import com.metrolist.shared.model.lyricsProviderUrl
 import com.metrolist.shared.playback.PlaybackSeekSource
 import com.metrolist.shared.repository.isLocalLyricsProvider
@@ -81,22 +83,30 @@ private const val TEXT_MEASURER_CACHE = 384
 internal fun FluidLyricsView(params: LyricsHostParams) {
     val viewModel = params.viewModel
     val uiState by viewModel.uiState.collectWhilePlayerActive(LocalPlayerPositionActive.current)
-    val noLyricsText = stringResource(Res.string.lyrics_not_found)
-    val globalOffsetMs = Settings.shared.globalLyricsOffsetMs
-    val respectAgents = Settings.shared.respectAgentPositioning
-    val rows =
-        remember(params.lyrics, params.agents, params.timingOffsetMs, globalOffsetMs, respectAgents, noLyricsText) {
-            buildStyledRows(
-                entries = params.lyrics,
-                agents = params.agents,
-                songOffsetMs = params.timingOffsetMs,
-                globalOffsetMs = globalOffsetMs,
-                trackDurationMs = null,
-                respectAgents = respectAgents,
-                placeholderTexts = listOf(noLyricsText),
-            )
-        }
-    if (rows.isEmpty()) {
+    val playbackSpeed by viewModel.playbackSpeed.collectAsState()
+    val playback =
+        LyricsPlayback(
+            songKey = uiState.currentSong?.id,
+            isPlaying = uiState.isPlaying,
+            playbackSpeed = playbackSpeed,
+            positionFlow = viewModel.currentPosition,
+            positionReader = viewModel::currentPositionMs,
+            active = LocalPlayerPositionActive.current,
+            isCasting = params.isCasting,
+            isBuffering = params.isBuffering,
+            providerUrl = lyricsProviderUrl(params.provider, uiState.lyricsMeta?.sourceId, uiState.lyricsMeta?.lyricSource),
+            shareLyrics = LocalPlayerPlatform.current.lyricsShareAction(viewModel),
+        )
+    FluidLyrics(
+        params.lyrics,
+        params.agents,
+        params.provider,
+        params.timingOffsetMs,
+        params.onSeek,
+        params.textColor,
+        playback,
+        params.modifier,
+    ) {
         // Nothing the style can draw (the host gates this already, so this is a safety net): Metrolist's own view.
         LyricsViewWithPosition(
             viewModel = viewModel,
@@ -113,27 +123,62 @@ internal fun FluidLyricsView(params: LyricsHostParams) {
             hostIsPhonePortrait = false,
             modifier = params.modifier,
         )
+    }
+}
+
+/**
+ * The Fluid list itself, fed by [playback] instead of the player's view model, so the Lyrics settings preview can draw it with its
+ * own clock (T32). [fallback] draws when there is no line the style can show.
+ */
+@Composable
+internal fun FluidLyrics(
+    lyrics: List<LyricsEntry>,
+    agents: Map<String, AgentInfo>,
+    provider: String?,
+    timingOffsetMs: Int,
+    onSeek: (Long, PlaybackSeekSource) -> Unit,
+    textColorIn: Color,
+    playback: LyricsPlayback,
+    modifier: Modifier,
+    fallback: @Composable () -> Unit,
+) {
+    val noLyricsText = stringResource(Res.string.lyrics_not_found)
+    val globalOffsetMs = Settings.shared.globalLyricsOffsetMs
+    val respectAgents = Settings.shared.respectAgentPositioning
+    val rows =
+        remember(lyrics, agents, timingOffsetMs, globalOffsetMs, respectAgents, noLyricsText) {
+            buildStyledRows(
+                entries = lyrics,
+                agents = agents,
+                songOffsetMs = timingOffsetMs,
+                globalOffsetMs = globalOffsetMs,
+                trackDurationMs = null,
+                respectAgents = respectAgents,
+                placeholderTexts = listOf(noLyricsText),
+            )
+        }
+    if (rows.isEmpty()) {
+        fallback()
         return
     }
 
-    val songKey = uiState.currentSong?.id
-    val isVisible = LocalPlayerPositionActive.current
-    val playbackSpeed by viewModel.playbackSpeed.collectAsState()
+    val songKey = playback.songKey
+    val isVisible = playback.active
     val positionState =
         rememberSmoothLyricsPositionState(
-            positionFlow = viewModel.currentPosition,
-            isPlaying = uiState.isPlaying,
+            positionFlow = playback.positionFlow,
+            isPlaying = playback.isPlaying,
             songId = songKey,
-            playbackSpeed = playbackSpeed,
-            isCasting = params.isCasting,
-            isBuffering = params.isBuffering,
+            playbackSpeed = playback.playbackSpeed,
+            isCasting = playback.isCasting,
+            isBuffering = playback.isBuffering,
             enabled = isVisible,
-            positionReader = viewModel::currentPositionMs,
+            positionReader = playback.positionReader,
         )
     val positionMs: () -> Long = remember(positionState) { { positionState.longValue } }
 
     val lyricOffsetMs =
-        remember(params.timingOffsetMs, globalOffsetMs) { LyricsUtils.combinedLyricsOffsetMs(params.timingOffsetMs, globalOffsetMs) }
+        remember(timingOffsetMs, globalOffsetMs) { LyricsUtils.combinedLyricsOffsetMs(timingOffsetMs, globalOffsetMs) }
     val activeMask by remember(rows) { derivedStateOf { fluidActiveMask(rows, positionState.longValue) } }
     val primaryIndex by remember(rows) { derivedStateOf { fluidPrimaryIndex(rows, positionState.longValue) } }
     val focusIndex by remember(rows) { derivedStateOf { fluidFocusIndex(rows, positionState.longValue) } }
@@ -143,7 +188,7 @@ internal fun FluidLyricsView(params: LyricsHostParams) {
     val reducedMotion = rememberReducedMotion() || motionScale == 0f
     val latestReducedMotion by rememberUpdatedState(reducedMotion)
 
-    val initialFocus = remember(rows, songKey) { fluidFocusIndex(rows, viewModel.currentPositionMs()) }
+    val initialFocus = remember(rows, songKey) { fluidFocusIndex(rows, playback.positionReader()) }
     val listState = key(songKey, rows) { rememberLazyListState(initialFirstVisibleItemIndex = initialFocus) }
     val cascade = remember(songKey, rows) { FluidCascade() }
 
@@ -173,19 +218,19 @@ internal fun FluidLyricsView(params: LyricsHostParams) {
         }
     }
 
-    val textColor = resolveLyricsTextColor(params.textColor)
+    val textColor = resolveLyricsTextColor(textColorIn)
     val textMeasurer = rememberTextMeasurer(cacheSize = TEXT_MEASURER_CACHE)
     val sizeScale = (Settings.shared.lyricsTextSize / FluidSpec.TEXT_SIZE_REFERENCE_SP).coerceIn(0.5f, 2f)
     val blurEnabled = Settings.shared.metroLoopLyricsBlur != MetroLoopToggle.OFF
     val platformBlur = supportsNativeBlur()
     val seekEnabled = Settings.shared.lyricsClickToSeek
     // Long press shares or copies the line through the same platform action Metrolist's own view uses (null where there is none).
-    val shareLyrics = LocalPlayerPlatform.current.lyricsShareAction(viewModel)
+    val shareLyrics = playback.shareLyrics
     val uriHandler = LocalUriHandler.current
-    val providerUrl = lyricsProviderUrl(params.provider, uiState.lyricsMeta?.sourceId, uiState.lyricsMeta?.lyricSource)
-    val displayedProvider = if (isLocalLyricsProvider(params.provider)) stringResource(Res.string.local) else params.provider
+    val providerUrl = playback.providerUrl
+    val displayedProvider = if (isLocalLyricsProvider(provider)) stringResource(Res.string.local) else provider
 
-    BoxWithConstraints(modifier = params.modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val focusTop = minOf(FluidSpec.FOCUS_TOP_DP.dp, maxHeight * FluidSpec.FOCUS_TOP_MAX_FRACTION)
         val bottomPadding = maxHeight * FluidSpec.BOTTOM_PADDING_FRACTION
 
@@ -236,7 +281,7 @@ internal fun FluidLyricsView(params: LyricsHostParams) {
                     is StyledRow.Line -> {
                         FluidLineItem(
                             line = row.line,
-                            entry = params.lyrics.getOrNull(row.line.index),
+                            entry = lyrics.getOrNull(row.line.index),
                             isActive = active,
                             distance = distance,
                             browsing = browsing,
@@ -245,12 +290,12 @@ internal fun FluidLyricsView(params: LyricsHostParams) {
                             songHasEndLane = songHasEndLane,
                             lyricOffsetMs = lyricOffsetMs,
                             positionMs = positionMs,
-                            isPlaying = uiState.isPlaying,
+                            isPlaying = playback.isPlaying,
                             textColor = textColor,
                             textMeasurer = textMeasurer,
                             sizeScale = sizeScale,
                             seekEnabled = seekEnabled,
-                            onClick = { seekTo(params, row.line.startMs, index, "line") { browsing = false } },
+                            onClick = { seekTo(onSeek, row.line.startMs, index, "line") { browsing = false } },
                             onLongClick = shareLyrics,
                             modifier = cascadeShift,
                         )
@@ -264,7 +309,7 @@ internal fun FluidLyricsView(params: LyricsHostParams) {
                             positionMs = positionMs,
                             color = textColor,
                             seekEnabled = seekEnabled,
-                            onClick = { seekTo(params, row.startMs, index, "gap") { browsing = false } },
+                            onClick = { seekTo(onSeek, row.startMs, index, "gap") { browsing = false } },
                             modifier = cascadeShift,
                         )
                     }
@@ -290,14 +335,14 @@ internal fun FluidLyricsView(params: LyricsHostParams) {
 }
 
 private inline fun seekTo(
-    params: LyricsHostParams,
+    onSeek: (Long, PlaybackSeekSource) -> Unit,
     positionMs: Long,
     rowIndex: Int,
     kind: String,
     afterSeek: () -> Unit,
 ) {
     afterSeek()
-    params.onSeek(
+    onSeek(
         positionMs,
         PlaybackSeekSource("lyrics_tap", mapOf("style" to "fluid", "rowIndex" to rowIndex.toString(), "rowKind" to kind)),
     )

@@ -2,15 +2,34 @@
 
 MetroLoop's player work lives in fork-owned files under `shared/src/*/kotlin/com/metrolist/shared/ui/metroloop/`, which never conflict. The rest is a small set of hooks inside upstream files, each marked with a `// MetroLoop:` comment.
 
-Line numbers below are from `main` at `bdabcf56`. They move when upstream lands; always re-run the grep after a merge.
+Line numbers below are from `main` at `bdabcf56`, except in the sections a later task changed (those give the task and are current as of it; T32 rechecked the T31, T32 and newly listed sections). They move when upstream lands, so refresh them after every merge.
 
-```powershell
-git -C C:/dev/wt/t10-docs grep -n "MetroLoop:"
-```
+**Refreshing the line numbers** (run in the worktree; any shell):
+
+1. Every tagged line, by file: `git grep -n "MetroLoop:" -- . ":!**/metroloop/**"`. Fork-owned files (the `MetroLoop (Metrolist fork)` header) are listed in NOTICE.md, not here; skip them. The workflows' tags are described in `ci.md`.
+2. For one file: `git grep -n "MetroLoop:" -- <path>`, then copy the numbers into that file's table. A row named by code (for example `` `ml.lyricsBackdropCovers` ``) needs no number; search for the code.
+3. The tagged-line count of a file: `git grep -c "MetroLoop:" -- <path>`.
+4. Untagged edits: `git diff --stat $(git merge-base HEAD upstream/main) HEAD -- . ":!**/metroloop/**"` lists every upstream file the fork has changed. Each must have a section below or a row in the untagged table; `git diff -U0 <merge-base> HEAD -- <path>` gives the line numbers.
 
 As of T31, `PlayerScreen.kt` has 58 tagged lines (T17 left 52, T21 added 1, T22 added 2, T31 added 3 and changed 1); the other files below are unchanged by T17. Their counts in the tables are from `bdabcf56`.
 
 ## Hook list
+
+### `androidApp/src/main/kotlin/com/metrolist/android/di/AppModule.kt` (Automix)
+
+| Lines | Purpose |
+|---|---|
+| 14, 30–32, 45 | Imports (untagged): `AutomixAnalysisScheduler`, `AnalysisStore`, `FileAnalysisDirectory`, `Settings`, `java.io.File`. |
+| 80 | `SongDownloadManager(onDownloaded = ...)`: a finished download is handed to the Automix analysis scheduler (untagged). |
+| 84–99 | `// MetroLoop: Automix analysis cache, shared with the planner.`: the `AnalysisStore` (files under `automix_analysis`) and `AutomixAnalysisScheduler` singletons; the scheduler runs only while `metroLoopAutomix` is on. |
+
+### `androidApp/src/main/kotlin/com/metrolist/android/playback/AndroidPlaybackPlayer.kt` (T15, Automix)
+
+| Lines | Purpose |
+|---|---|
+| 14, 41–42 | T15: `playedAudioFormat`, the format the player selected for the current song (tagged import and KDoc). |
+| 114–121 | Automix (untagged): `holdNextPlaybackAtStart` takes a position (default 0, so upstream callers are unchanged), and `releaseNextPlaybackHold`. |
+| 125–137 | `// MetroLoop: Automix phase B.`: `setNextPlaybackRate`, `setPrimaryPlaybackRate` and `setAutomixPollLead`, implemented in `ExoPlaybackPlayer.kt`. |
 
 ### `androidApp/src/main/kotlin/com/metrolist/android/playback/AndroidQueueTransitions.kt` (T12)
 
@@ -42,6 +61,7 @@ Phase B (tempo matching, `// MetroLoop: Automix phase B`). Everything here is be
 | `startAndroidCrossfade(mix)` | For a matched mix: sets the incoming rate (`setNextPlaybackRate`), parks the incoming track at a pre-rolled cue (`BeatPhase.preRolledCueMs`, from the measured start latency `startLatency`), runs the phase lock in the frame loop (`MatchRun.step`, logs `phase err=…` under the `Automix` tag), and after the swap eases the rate back to 1.0 (from above or below) over 8 bars of the playing song, 10 to 20 s, on a cosine curve every 100 ms (B2: `easeRateBack(from, durationMs)`, `RateEase.backMs`; cancelled by `cancelAndroidCrossfade`). `maxGainStep` is only measured while no skip ramp runs. |
 | B3 (`// MetroLoop: Automix phase B`, same function) | The pre-roll uses `usedLatencyMs` from `StartLatencyTracker` (a prior, calibrated per mix, not timed). Once the phase lock has its first settled error (`PhaseLockLoop.settledErrorMs`, taken after the 400 ms in which a fresh player's position is ignored) `MatchRun.takeSettledError` feeds `StartLatencyTracker.calibrate`; a pre-roll the planner's limit cut (`preRollClamped`) never calibrates, and one mix moves the estimate by at most 80 ms. The loop gets its correction horizon from the blend length (`PhaseLock.horizonFor`) and holds the heard rate to 0.9-1.1. Log lines (tag `Automix`): `match start ... preRoll(cue= outAtPreRoll= behind= renderedAfterMs= incStepMs= clamped= unclampedHold=)`, `phase err=...ms(settling) ... outPos= incPos=`, `latency calibrated usedMs= settledErrorMs= inferredLatencyMs= recordedMs= preRollClamped= nextEstimateMs=`, `mix skip requested ...` (also `... before the first frame (setup)` from `finishCrossfadeForSkip`), `mix done ... atProgress= elapsedMs= plannedMs= ended=completed|skipped@p`, `match done ... within20msAll= settledMs=`. |
 | B3 planner changes (shared, no hook; they apply with Automix on whatever Match tempo says) | `AutomixPlanner.beatOnlyMix` ends a window at the last beat when a quiet tail (`tailIsRingOut`: tail energy at most half the 16 s before it) of up to 8 s and 16 beats follows it, where phase A fell back to a timed fade. Intentional, also with Match tempo off (`RealPairsReplayTest.theMatchTempoOffPlansAreAlsoFreeOfFallbacksOnTheseSongs`); with Between songs set to Off or Crossfade the planner is not called. Fallback plans carry `note=` with the numbers. Matched blends are at least 16 beats (12 s cap); a long blend needs one calm edge, is 8/16 bars with a trusted downbeat and 32 beats (`bars=0`) without. |
+| B4 nudge (`// MetroLoop: Automix B4` comments in `startAndroidCrossfade`, `matchRunFor`, `MatchRun`) | `matchRunFor` builds the loop with `nudgeEnabled = true` and the blend length, and `MatchRun` gets the player. In the frame loop the incoming gain is `mix.gainsAt(progress, incomingCap)` with `incomingCap = matchRun.incomingCap(now, progress)` (-18 dB while the nudge waits and on the burst's ramp, -14 dB for the rest of the burst and until the rate is back within 1% of its base, then released at 0.6 a second, one frame counting for at most 100 ms; 1 during a skip and for a mix that starts past 25% of its blend). B4 fix round: `MatchRun.step(now, progress, gain)` delegates to the shared `MatchStepper` (`MatchStep.kt`, tested with a fake player) through a `MatchPlayer` adapter over the player; the stepper reads `automixPositionSources()` every tick while the nudge is open and once a second after, and passes `MeasurementSource.trusted(...)` (two timestamps, one route, latencies within 15 ms) and `MeasurementSource.measurable(...)` (no player paused) to the loop. `MatchRun.takeSettledError()` takes the stepper's `takeCalibrationError()`, which is null for a mix whose slow lock settled on untrusted samples (logged once as `latency not calibrated reason=untrusted-source`), so such a mix never calibrates the start latency. A skip calls `matchRun.onSkip` (stops a running burst) and keeps stepping only while `matchRun.unwinding`. Log lines: `nudge=start method=rate measuredMs= direction= expectedMs= partial=`, `nudge=burst|none|off method=rate result=settled|deadline|tiny|skip|untrusted-source|window-closed|no-rate-room|lost-measurement|no-measurement measuredMs= residualMs= burstMs= peakPct= source=out/in trusted= measurable= outLatencyMs= incLatencyMs= outRoute= incRoute= latencyGate=on|off progress= incomingGain=`; `phase err=…` adds `raw= src= gain= nudge=`; `match start` adds `source= outLatencyMs= incLatencyMs= outRoute= incRoute=`; `match done` adds `within20msRawAll= nudge= nudgeMeasuredMs= nudgeResidualMs= nudgeBurstMs= audibleSamples= within20msAudible= within20msRawAudible=` (and keeps `within20msAll=`). |
 | `App.onCreate`, debug branch | `AutomixFileLogTree.createOrNull(File(filesDir, "automix-log"), BuildConfig.DEBUG)` (`// MetroLoop: Automix`): debug builds only copy the `Automix` and `MetroLoopAutomix` log tags to `files/automix-log/automix.log` and `automix.log.1` (1 MB each). Pull with `adb exec-out run-as com.metroloop.music.debug cat files/automix-log/automix.log`. Release builds never create the tree. |
 | B2 tuning (`// MetroLoop: Automix B2`): meet in the middle | The tempo change is split. `MatchRun` moves the outgoing track too (`setPrimaryPlaybackRate`, `outgoingMoved`, the loop's `outgoingRate`) from 1.0 (or from the speed of an ease-back that is still running, `easingRate`) to the meeting tempo over half the blend (2 to 6 s), and the incoming rate is the locked relative rate times the outgoing speed. Every abort, cancel and no-swap path gives the outgoing track its own speed back (`abandonMatch`, `restore` in `cancelAndroidCrossfade`). |
 | `fadeWindowFrom(position, trackEndMs)` | A late fade is capped to the end of the outgoing track (at least 300 ms), so it never runs past `transitionEndMs` into the next song's start. |
@@ -67,6 +87,7 @@ Phase B adds to this file (all `// MetroLoop: Automix phase B`):
 | `primaryRateFactor` / `primaryRatePlayer`, `nextRateFactor` / `nextRatePlayer`, `primaryFactor()`, `nextFactor()`, `scaled(...)` | A rate factor (0.9 to 1.1) for the incoming (next) and the playing (primary) player. It is bound to the player instance it was set for, so a stale factor never leaks onto a replaced player. It multiplies the user's own speed and goes through the same tempo/pitch-lock path (Sonic), so pitch is unchanged. |
 | `setNextPlaybackRate`, `setPrimaryPlaybackRate` | The interface calls the engine uses. `applyTempoPitch`, `setPlaybackSpeed` and `setPlaybackPitch` multiply the factor in, so a speed change in the middle of a mix keeps both. |
 | `swapToPreloaded` | The next player's factor moves to the primary at the swap (`carriedRate`), so the incoming track keeps its speed until the ease-back lowers it. |
+| `automixPositionSources()` (B4, `// MetroLoop: Automix B4` and the `MeasurementSource` import) | Reports, for the playing and the next player, where its reported position comes from now (`SilenceSkippingSupport.positionSource`: audio timestamp, playhead fallback or paused), the platform's output latency and the routed device type. Read-only; used by the nudge's trust test and its log lines. |
 | `automixPollLeadMs`, `setAutomixPollLead` | The fine-poll lead is the plan's (window start to file end, 20 s to 120 s) instead of a fixed 20 s; used in the progress poll `Triple(...)` only with Automix on. |
 
 Merge note: upstream's native repeat-one (`setRepeatOne`, `repeatLoopCount`) needs no hook: Automix never mixes on repeat-one (the planner decision is NoMix) and the repeat-one queue schedules no preload.
@@ -248,10 +269,25 @@ Merge notes:
 
 | Lines | Purpose |
 |---|---|
-| 363 | Calls `metroLoopStyleGroup(settings)` in the Appearance page, non-desktop block. |
+| 363 | Calls `metroLoopStyleGroup(settings, host)` in the Appearance page, non-desktop block. Since T32 the lyrics style and its blur are not in it: they are on the Lyrics page (see `LyricsSettingsRegistration.kt`). |
 | `disableAnimatedArtworkOnMobileData` switch (T36) | The description points at `metroloop_animated_artwork_mobile_data_desc` in `metroloop_strings.xml` instead of upstream's `disable_animated_artwork_on_mobile_data_desc`, which does not mention Canvas videos. One tagged line (`// MetroLoop: Canvas wording`); the title is upstream's. If a merge conflicts here, take upstream's block and re-apply the one line. The upstream string stays in `strings.xml`, unused by this switch. |
 
+### `shared/src/commonMain/kotlin/com/metrolist/shared/ui/settings/LyricsSettingsPreview.kt` (T32, lyrics style)
+
+The preview at the top of the Lyrics page follows the chosen lyrics style. Seven tagged lines; the fork side is `ui/metroloop/lyrics/LyricsPreview.kt`.
+
+| Lines | Purpose |
+|---|---|
+| 58–59 | Imports of `MetroLoopLyricsPreviewNote` and `metroLoopLyricsPreview`. |
+| 179–180 | `@Suppress("ktlint")` and `val mlStyle = metroLoopLyricsPreview(...)`: the chosen style's content for the preview (Fluid, with the preview's lyrics and clock, or the playing song's), or null. The call is kept on one line on purpose (`@Suppress("ktlint")`), so a merge shows it as one line. Null for Metrolist, Kinetic, Timeline, unsynced lyrics and any window but the portrait phone. |
+| 184 | `MetroLoopLyricsPreviewNote()` under the "Preview" label: one note when the preview cannot show the chosen style (Kinetic and Timeline fill the whole player; any style outside the portrait phone). Draws nothing otherwise. |
+| 214–215 | A `when` branch before `else`: `mlStyle != null -> { mlStyle() }` (its closing brace is untagged), so Metrolist's `LyricsView` is not drawn while the style is. |
+
+Merge note: the call passes the preview's own values by position (`useCurrentLyrics`, the lyrics, agents, `provider`, `timingOffsetMs`, `position`, `currentPosition`, `positionReader`, `isPlaying`, `previewPlaying`, `playbackSpeed`, `songId`, `isCasting`, `isBuffering`, `onSeek`, and a lambda that sets `seekPosition`). If upstream renames one, the call stops compiling; pass the new name. The `key(...)` list of the `else` branch is upstream's and was not changed. Do not turn the branch into an early `return@key` inside `else`: a non-local return out of that inline composable block fails dexing for Android (`$$$$$NON_LOCAL_RETURN$$$$$`).
+
 ### `shared/src/commonMain/kotlin/com/metrolist/shared/ui/settings/LyricsSettingsRegistration.kt` (T22, lyrics style)
+
+Line 66 (T32): `metroLoopLyricsGroup(settings, host)`, the first line of the Lyrics page, registers the "Lyrics" group with the lyrics style choice (`metroloopLyricsStyle`) and "Blur unfocused lines" (`metroloopLyricsBlur`). They used to sit in Appearance > MetroLoop style; that group is gone from there, so there is one place, and the settings search (built from the registry) finds them here. The stored keys `metroloop_lyrics_style` and `metroloop_lyrics_blur` did not change. The function is in `MetroLoopSettingsRegistration.kt`; it registers nothing on desktop. `SettingsOrdering.kt` puts the group first.
 
 Up to eight Metrolist rows are locked while a fork lyrics style is **ready** (its renderer has landed) and does not read them: six under Fluid, all eight under Kinetic and Timeline. The lock is **static**: the settings page has no song context, so it cannot know whether the style draws for the song on screen. Metrolist's own view still draws, and still reads these rows, for unsynced, placeholder and loading lyrics, landscape, tablets and the fullscreen sheet. The lock text says so (`isLyricsRowOverridden`, which takes the host's readiness set, so nothing locks while a style is still a stub). Each locked row has the same three tagged lines: a `val xLock = metroLoopRowLock(settings, host, MetroLoopOverriddenRow.LYRICS_…, <its own description>)` before the row, then `description = xLock.description` and `enabled = xLock.enabled` inside it. One import is tagged too. Find them with `git grep -n "MetroLoop: lyrics style" -- shared/src/commonMain/kotlin/com/metrolist/shared/ui/settings/LyricsSettingsRegistration.kt`. The lock text is "Not used by the <Style> lyrics style".
 
@@ -284,6 +320,13 @@ Phase B: `metroLoopBetweenSongsRow` (in `MetroLoopSettingsRegistration.kt`) adds
 
 Merge notes: the function and the choice are in `MetroLoopSettingsRegistration.kt`; the row keeps the id `crossfadeEnabled`. If upstream changes the switch's text or behaviour, copy the change into the non-Android branch of `metroLoopBetweenSongsRow`. The Between songs choice used to sit in Appearance > MetroLoop style; that group, its order entry and its string are gone.
 
+### `shared/src/commonMain/kotlin/com/metrolist/shared/ui/settings/SettingsOrdering.kt` (MetroLoop style, T32)
+
+| Lines | Purpose |
+|---|---|
+| 11–16 | Appearance: the MetroLoop style groups (`metroloopStyle`, `metroloopLayout`, `metroloopBackground`, `metroloopMotion`, `metroloopProgressBar`) right after `theme`. One tagged comment line; the five ids are untagged. |
+| 30 | Lyrics: `"metroloopLyrics"` first in the page's order, so the lyrics style sits right under the preview (T32, tagged). |
+
 ### `shared/src/commonMain/kotlin/com/metrolist/shared/viewmodels/PlayerViewModel.kt` (song-change transition)
 
 | Lines | Purpose |
@@ -291,12 +334,24 @@ Merge notes: the function and the choice are in `MetroLoopSettingsRegistration.k
 | 72 | Imports `ManualSkipSignal`. |
 | 1121, 1126 | Marks next and previous as manual skips, so the transition does not treat them as a track end. |
 
+### `androidApp/src/main/kotlin/com/metrolist/android/playback/`: `AndroidPlaybackPlayer.kt`, `AudioPositionDiagnostics.kt`, `SilenceSkippingSupport.kt`, `TimestampAudioOutput.kt` (Automix B4)
+
+All tagged `// MetroLoop: Automix B4`; all read-only additions, nothing upstream computes changed.
+
+| Hook | Purpose |
+|---|---|
+| `AndroidPlaybackPlayer`: `AutomixPositionSources`, `automixPositionSources()` with a default | The interface call, and `AutomixPositionSources` as a type alias of the shared `PositionSources` (B4 fix round: the trust test and the engine step that read it are shared and tested). The default reports everything unknown: the nudge does not trust it (it stays off and the slow lock runs as in B3), so other players (fakes, tests) need nothing. |
+| `TimestampAudioOutput.positionSource` | Set in `getPositionUs()`: `timestamp` when the AudioTrack timestamp clock gave the position, `fallback` when Media3's own position was used, `paused` while not playing. The position returned is unchanged. |
+| `AudioPositionDiagnostics`: `ActiveOutput.timestampOutput`, `positionSource`, `outputLatencyMs`, `routeType` | The timestamp output is kept next to the wrapped one so its source can be read; the latency is the hidden `AudioTrack.getLatency()` the diagnostics already call (null when blocked). |
+| `SilenceSkippingSupport.positionSource`, `outputLatencyMs`, `outputRouteType` | Pass-throughs to the player's own `AudioPositionDiagnostics` (each player has its own, built by `createPlayer`). |
+
 ## Untagged changes (found by diff)
 
 Some of these carry no `// MetroLoop:` tag, so grep alone will miss them. Verify them with `git diff upstream/main...HEAD --stat`.
 
 | File | Where | Change |
 |---|---|---|
+| `androidApp/src/main/kotlin/com/metrolist/android/playback/SongDownloadManager.kt` | 65, 323, 558–566 | Automix: an `onDownloaded` listener (default no-op), called after a download is stored and not cancelled, through `notifyDownloaded`, which logs and swallows a listener failure so it never fails the download. `AppModule.kt` passes the Automix analysis scheduler. |
 | `androidApp/build.gradle.kts` | `import java.util.Properties`; the `branding` block (`brand(key)`) | T19: reads `metroloop.properties`. Followed by the `sharedAppName` check (`app_name` equals `displayName`, parsed with the DOM parser, so attribute order does not matter) and the `iconResource` existence check. Line numbers are left out on purpose: they move with every upstream edit, so search for these names. |
 | `androidApp/build.gradle.kts` | `applicationId = brand("appId")` | The value is `com.metroloop.music`, from `metroloop.properties`. Tagged. |
 | `androidApp/build.gradle.kts` | `buildConfigField("String", "RELEASE_APK_NAME", ...)` and `manifestPlaceholders["appIcon"]` | The updater's asset name and the launcher icon placeholder. Tagged. |

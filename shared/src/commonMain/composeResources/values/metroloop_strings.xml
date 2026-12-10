@@ -41,6 +41,8 @@
     <string name="metroloop_lyrics_blur">Blur unfocused lines</string>
     <string name="metroloop_lyrics_blur_timeline_desc">Timeline has no blurred lines. This blurs the artwork behind the lyrics instead.</string>
     <string name="metroloop_lyrics_not_used_by">Not used by the %1$s lyrics style. Metrolist's own view still uses it for unsynced lyrics, landscape and tablets.</string>
+    <string name="metroloop_lyrics_preview_full_screen">%1$s fills the whole player, so it can't be shown in this preview. Open the lyrics in the player to see it. Below is Metrolist's view, which is still used for unsynced lyrics, landscape and tablets.</string>
+    <string name="metroloop_lyrics_preview_not_here">%1$s is drawn on the phone player in portrait. In this window the player shows Metrolist's view, as below.</string>
     <string name="metroloop_lyrics_fluid">Fluid</string>
     <string name="metroloop_lyrics_kinetic">Kinetic</string>
     <string name="metroloop_lyrics_timeline">Timeline</string>

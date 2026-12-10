@@ -10,6 +10,7 @@ import com.metrolist.shared.constants.MetroLoopLegacyMasterKey
 import com.metrolist.shared.constants.MetroLoopLyricsBlurKey
 import com.metrolist.shared.constants.MetroLoopLyricsStyleKey
 import com.russhwolf.settings.MapSettings
+import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -137,4 +138,76 @@ class MetroLoopLyricsStyleSettingTest {
         assertEquals(MetroLoopLyricsStyle.TIMELINE, target.metroLoopLyricsStyle)
         assertEquals(MetroLoopToggle.OFF, target.metroLoopLyricsBlur)
     }
+
+    // T32: the same round trip as the app's backup file (the settings entry is JSON, read back with ignoreUnknownKeys), for every
+    // style, into a device that already holds other values, both as a merge import and as a full restore.
+    private val backupJson = Json { ignoreUnknownKeys = true }
+
+    @Test
+    fun everyStyleSurvivesTheBackupFileIntoADeviceWithOtherValues() {
+        for (style in MetroLoopLyricsStyle.entries) {
+            for (blur in MetroLoopToggle.entries) {
+                // Chosen in the settings, so stored even when it is the default (a value never changed is not stored; see below).
+                val source = Settings(MapSettings())
+                source.metroLoopLyricsStyle = otherStyle(style)
+                source.metroLoopLyricsStyle = style
+                source.metroLoopLyricsBlur = otherToggle(blur)
+                source.metroLoopLyricsBlur = blur
+                val file = backupJson.encodeToString(PortableSettings.serializer(), source.exportBackupSettings())
+                val read = backupJson.decodeFromString(PortableSettings.serializer(), file)
+
+                val merged = Settings(MapSettings())
+                merged.metroLoopLyricsStyle = otherStyle(style)
+                merged.metroLoopLyricsBlur = otherToggle(blur)
+                merged.importBackupSettings(read)
+                assertEquals(style, merged.metroLoopLyricsStyle, "merge $style $blur")
+                assertEquals(blur, merged.metroLoopLyricsBlur, "merge $style $blur")
+
+                val restored = Settings(MapSettings())
+                restored.metroLoopLyricsStyle = otherStyle(style)
+                restored.metroLoopLyricsBlur = otherToggle(blur)
+                restored.restoreBackupSettingsSnapshot(read)
+                assertEquals(style, restored.metroLoopLyricsStyle, "restore $style $blur")
+                assertEquals(blur, restored.metroLoopLyricsBlur, "restore $style $blur")
+            }
+        }
+    }
+
+    @Test
+    fun aBackupFromADeviceThatNeverChoseAStyleFollowsTheUsualMergeAndRestoreRules() {
+        // Like every Metrolist setting, a value never changed from its default is not stored, so the backup does not carry it.
+        val backup = Settings(MapSettings()).exportBackupSettings()
+        assertTrue(backup.entries.none { it.key == MetroLoopLyricsStyleKey || it.key == MetroLoopLyricsBlurKey })
+        // A merge import keeps the device's own choice for a key the backup does not mention...
+        val merged = Settings(MapSettings())
+        merged.metroLoopLyricsStyle = MetroLoopLyricsStyle.KINETIC
+        merged.importBackupSettings(backup)
+        assertEquals(MetroLoopLyricsStyle.KINETIC, merged.metroLoopLyricsStyle)
+        // ...and a full restore returns it to the default, as on the device the backup came from.
+        val restored = Settings(MapSettings())
+        restored.metroLoopLyricsStyle = MetroLoopLyricsStyle.KINETIC
+        restored.metroLoopLyricsBlur = MetroLoopToggle.OFF
+        restored.restoreBackupSettingsSnapshot(backup)
+        assertEquals(MetroLoopLyricsStyle.METROLIST, restored.metroLoopLyricsStyle)
+        assertEquals(MetroLoopToggle.ON, restored.metroLoopLyricsBlur)
+    }
+
+    @Test
+    fun theBackupCarriesBothKeysUnderTheirStoredNames() {
+        val source = Settings(MapSettings())
+        source.metroLoopLyricsStyle = MetroLoopLyricsStyle.KINETIC
+        source.metroLoopLyricsBlur = MetroLoopToggle.OFF
+        val entries = source.exportBackupSettings().entries.associateBy { it.key }
+        assertEquals(MetroLoopLyricsStyle.KINETIC.ordinal.toString(), entries.getValue(MetroLoopLyricsStyleKey).value)
+        assertEquals(SettingType.INT, entries.getValue(MetroLoopLyricsBlurKey).type)
+        assertEquals(MetroLoopToggle.OFF.ordinal.toString(), entries.getValue(MetroLoopLyricsBlurKey).value)
+    }
+
+    private fun otherStyle(style: MetroLoopLyricsStyle) =
+        MetroLoopLyricsStyle.entries[
+            (style.ordinal + 1) %
+                MetroLoopLyricsStyle.entries.size,
+        ]
+
+    private fun otherToggle(toggle: MetroLoopToggle) = MetroLoopToggle.entries[(toggle.ordinal + 1) % MetroLoopToggle.entries.size]
 }

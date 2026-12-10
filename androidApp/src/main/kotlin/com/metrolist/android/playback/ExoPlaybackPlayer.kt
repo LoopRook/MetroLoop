@@ -82,6 +82,7 @@ import com.metrolist.shared.playback.TokenlessStreamRenewal
 import com.metrolist.shared.playback.YouTubePlaybackReporter
 import com.metrolist.shared.playback.asManuallyAddedQueueItem
 import com.metrolist.shared.playback.automix.AutomixTransitions // MetroLoop: Automix
+import com.metrolist.shared.playback.automix.MeasurementSource // MetroLoop: Automix B4
 import com.metrolist.shared.playback.ffmpeg.DirectPlaybackCache
 import com.metrolist.shared.playback.ffmpeg.HttpRangeInputStream
 import com.metrolist.shared.playback.ffmpeg.SabrInputStream
@@ -1650,6 +1651,22 @@ class ExoPlaybackPlayer(
         } else {
             liveSessionAccumulatedMs
         }
+    }
+
+    // MetroLoop: Automix B4. Both players are built by createPlayer with the same sink chain, so each has its own AudioTrack and
+    // its own timestamp clock; this reports which source each one's position comes from right now and what the platform says
+    // their output latencies and routes are, for the nudge's trust test and the log.
+    override fun automixPositionSources(): AutomixPositionSources {
+        val outgoing = silenceSupport[exo]
+        val incoming = nextPlayer?.let { silenceSupport[it] }
+        return AutomixPositionSources(
+            outgoing = outgoing?.positionSource ?: MeasurementSource.UNKNOWN,
+            incoming = incoming?.positionSource ?: MeasurementSource.UNKNOWN,
+            outgoingLatencyMs = outgoing?.outputLatencyMs,
+            incomingLatencyMs = incoming?.outputLatencyMs,
+            outgoingRouteType = outgoing?.outputRouteType,
+            incomingRouteType = incoming?.outputRouteType,
+        )
     }
 
     override fun getRealtimePositionMs(): Long =
