@@ -212,7 +212,7 @@ internal fun TimelineLyricsView(params: LyricsHostParams) {
 
     BoxWithConstraints(modifier = params.modifier.fillMaxSize()) {
         // Where the player has no backdrop layer to show the style's backdrop (desktop), the stage draws it itself.
-        TimelineInlineBackdrop(uiState.currentSong?.displayThumbnail, motion)
+        TimelineInlineBackdrop(uiState.currentSong?.displayThumbnail, motion, ownsBackdrop)
         val widthDp = maxWidth.value
         val heightDp = maxHeight.value
         val metrics =
@@ -555,8 +555,10 @@ internal fun timelineMainEntries(
 private fun TimelineInlineBackdrop(
     artworkUrl: String?,
     motion: Boolean,
+    ownsBackdrop: Boolean,
 ) {
-    val needed = !LyricsBackdropSignal.hostPresent
+    // Needed while this style draws with the lyrics open and no player layer shows its backdrop (desktop, or any other host).
+    val needed = ownsBackdrop && !LyricsBackdrop.layerShows(MetroLoopLyricsStyle.TIMELINE)
     val shown = remember { Animatable(0f) }
     LaunchedEffect(needed, motion) {
         val target = if (needed) 1f else 0f

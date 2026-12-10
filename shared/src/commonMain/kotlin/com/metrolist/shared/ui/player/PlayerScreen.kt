@@ -1162,7 +1162,7 @@ fun PlayerScreen(
     val textBackgroundColor by animateColorAsState(
         targetValue =
             if (
-                ml.lyricsBackdropOwned || // MetroLoop: T31 light text and icons over a lyrics style's dark backdrop
+                ml.lyricsBackdropLight || // MetroLoop: T31 light text and icons over a lyrics style's dark backdrop
                 isCanvasBackdropVisible ||
                 (
                     usesFullscreenThumbnail && currentSong?.displayThumbnail != null && !uiState.isLyricsVisible &&

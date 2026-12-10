@@ -34,11 +34,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
-import androidx.compose.ui.graphics.graphicsLayer
 import com.metrolist.shared.settings.MetroLoopLyricsStyle
 import com.metrolist.shared.ui.metroloop.lyrics.kinetic.KineticLyricsBackdrop
 import com.metrolist.shared.ui.metroloop.lyrics.timeline.LyricsBackdropSignal
 import com.metrolist.shared.ui.metroloop.lyrics.timeline.TimelineBackdrop
+import com.metrolist.shared.ui.metroloop.lyrics.timeline.TimelineBackdropSpec
 import com.metrolist.shared.ui.metroloop.motionEnabled
 import com.metrolist.shared.ui.theme.rememberReducedMotion
 import com.metrolist.shared.utils.isDesktop
@@ -73,8 +73,17 @@ internal object LyricsBackdropSpec {
     /** Chosen: the crossfade when the style changes from one backdrop to the other while the lyrics stay open. */
     const val STYLE_SWAP_MS = 400
 
-    /** Chosen: from this open progress the backdrop counts as covering the player, so the mesh and the scrim are not composed. */
+    /**
+     * Chosen: from this backdrop alpha it counts as covering the player, so the mesh and the scrim are not composed. Kinetic reaches
+     * it at 48% of the open progress, Timeline (whose base fades with the open progress) at 99.5%.
+     */
     const val COVERED_AT = 0.995f
+
+    /**
+     * Chosen: while the backdrop on screen is at least this opaque, the player's text, controls and system bar icons are light; below
+     * it they follow the player's own background again. Half way is where the dark backdrop and the player's background weigh the same.
+     */
+    const val LIGHT_CONTENT_AT = 0.5f
 }
 
 /**
@@ -106,11 +115,56 @@ fun lyricsBetweenSongs(
     gapHoldOver: Boolean,
 ): Boolean = lyricsLoading || (lyricsEmpty && !gapHoldOver)
 
-/** True once the style's backdrop covers the whole player, so the mesh, the background style and the scrim need not be composed. */
+/**
+ * How opaque [style]'s backdrop is at an open progress: Kinetic as recorded (`clamp(open / 0.48)`); Timeline's base and artwork follow
+ * the open progress itself (chosen: the recording does not show how they fade). 0 for anything else.
+ */
+fun lyricsBackdropAlpha(
+    style: MetroLoopLyricsStyle?,
+    open: Float,
+): Float =
+    when (style) {
+        MetroLoopLyricsStyle.KINETIC -> kineticBackdropAlpha(open)
+        MetroLoopLyricsStyle.TIMELINE -> open.coerceIn(0f, 1f)
+        else -> 0f
+    }
+
+/**
+ * True while the style's backdrop covers the whole player on its way in or held, so the mesh, the background style and the scrim need
+ * not be composed. On the way out ([target] null, or another style) it is false from the first frame, so they are back under it before
+ * it starts to show through.
+ */
 fun lyricsBackdropCovers(
+    target: MetroLoopLyricsStyle?,
     drawn: MetroLoopLyricsStyle?,
     open: Float,
-): Boolean = drawn != null && open >= LyricsBackdropSpec.COVERED_AT
+): Boolean = target != null && drawn == target && lyricsBackdropAlpha(drawn, open) >= LyricsBackdropSpec.COVERED_AT
+
+/**
+ * True while the player's text, controls and status and navigation bar icons must be light: the backdrop actually on screen is at
+ * least half opaque. Follows the backdrop's own fade both ways, so on close they stay light until it has faded enough for the player's
+ * own colours, and on open they turn light once it is dark enough.
+ */
+fun lyricsBackdropLightContent(
+    drawn: MetroLoopLyricsStyle?,
+    open: Float,
+): Boolean = drawn != null && lyricsBackdropAlpha(drawn, open) >= LyricsBackdropSpec.LIGHT_CONTENT_AT
+
+/**
+ * Timeline's wash and halo alphas at an open progress, as recorded: every stop is multiplied by it once, and below 0.004 nothing is
+ * drawn. In order: the top wash, the middle stop, the bottom wash, the halo glow, the halo accent.
+ */
+fun timelineWashAlphas(open: Float): FloatArray {
+    val o = open.coerceIn(0f, 1f)
+    if (o <= LyricsBackdropSpec.TIMELINE_WASH_MIN_OPEN) return FloatArray(5)
+    return floatArrayOf(
+        o * TimelineBackdropSpec.WASH_TOP_ALPHA,
+        o * TimelineBackdropSpec.WASH_MIDDLE_ALPHA,
+        o * TimelineBackdropSpec.WASH_BOTTOM_ALPHA,
+        o * TimelineBackdropSpec.HALO_ALPHA,
+        o * TimelineBackdropSpec.HALO_ACCENT_ALPHA,
+    )
+}
 
 /** Kinetic's backdrop alpha for an open progress: `clamp(open / 0.48)`. */
 fun kineticBackdropAlpha(open: Float): Float = (open / LyricsBackdropSpec.KINETIC_OPEN_FULL).coerceIn(0f, 1f)
@@ -139,22 +193,47 @@ internal object LyricsBackdrop {
     var open by mutableFloatStateOf(0f)
         internal set
 
-    /** Where the Kinetic stage put its disc centre, in window dp, or null before it has; the wash centres on the same point. */
+    /**
+     * Where the Kinetic stage last put its disc centre, in window dp, or null before it ever has; the wash centres on the same point.
+     * Kept when the stage leaves (a song gap), so the wash does not jump while the backdrop is held.
+     */
     var kineticDiscCenterYDp: Float? by mutableStateOf(null)
 
-    private val coversState = derivedStateOf { lyricsBackdropCovers(drawn, open) }
+    private val coversState = derivedStateOf { lyricsBackdropCovers(target, drawn, open) }
+    private val lightState = derivedStateOf { lyricsBackdropLightContent(drawn, open) }
 
     /** True while the backdrop covers the player completely. Changes twice per open and close, not every frame. */
     val covers: Boolean get() = coversState.value
 
-    /** Test hook. */
-    internal fun resetForTest() {
+    /** True while the player's text and the system bar icons must be light ([lyricsBackdropLightContent]). Flips, never per frame. */
+    val lightContent: Boolean get() = lightState.value
+
+    /**
+     * True while the player's backdrop layer is on screen and shows, or is about to show, [style]'s backdrop. What the Kinetic disc
+     * and the inline Timeline backdrop ask, rather than whether some player is on screen.
+     */
+    fun layerShows(style: MetroLoopLyricsStyle): Boolean =
+        LyricsBackdropSignal.layerPresent && (drawn == style || LyricsBackdropSignal.style == style)
+
+    /** The player left: nothing is shown or fading, so a returning player never flashes the last backdrop. */
+    internal fun resetForPlayer() {
         target = null
         drawn = null
         open = 0f
+    }
+
+    /** Test hook. */
+    internal fun resetForTest() {
+        resetForPlayer()
         kineticDiscCenterYDp = null
     }
 }
+
+/**
+ * For the Android theme (T31): true while a lyrics style's dark backdrop is on screen, so the navigation bar icons are light whatever
+ * the app theme; false otherwise, which gives the theme its own value back.
+ */
+fun metroLoopLyricsBackdropLightSystemBars(): Boolean = LyricsBackdrop.lightContent
 
 /**
  * Decides the backdrop each composition and drives its open progress: the recorded `spring(0.88, 235)` of Kinetic and Timeline, a
@@ -183,7 +262,7 @@ internal fun LyricsBackdropDriver(
             lyricsOpen = lyricsOpen,
             betweenSongs = lyricsBetweenSongs(lyricsEmpty, lyricsLoading, gapHoldOver),
             isDesktop = isDesktop,
-            layerOnScreen = LyricsBackdropSignal.hostPresent,
+            layerOnScreen = LyricsBackdropSignal.layerPresent,
         )
     SideEffect {
         LyricsBackdrop.target = target
@@ -205,6 +284,7 @@ internal fun LyricsBackdropDriver(
         }
         if (!shown) LyricsBackdrop.drawn = null
     }
+    DisposableEffect(Unit) { onDispose { LyricsBackdrop.resetForPlayer() } }
 }
 
 /**
@@ -219,8 +299,12 @@ internal fun MetroLoopLyricsBackdropLayer(
 ) {
     if (isDesktop) return
     DisposableEffect(Unit) {
-        LyricsBackdropSignal.hostEntered()
-        onDispose { LyricsBackdropSignal.hostLeft() }
+        LyricsBackdropSignal.layerEntered()
+        onDispose {
+            LyricsBackdropSignal.layerLeft()
+            // The player is leaving (sheet collapsed, dismissed, fullscreen or picture-in-picture): forget what was shown.
+            LyricsBackdrop.resetForPlayer()
+        }
     }
     val visible by remember { derivedStateOf { LyricsBackdrop.drawn != null && LyricsBackdrop.open > 0f } }
     if (!visible) return
@@ -232,8 +316,9 @@ internal fun MetroLoopLyricsBackdropLayer(
         targetState = LyricsBackdrop.drawn,
         transitionSpec = {
             if (motionOn) {
+                // The new backdrop fades in over the old one, which stays opaque until it is covered, so nothing shows through.
                 fadeIn(tween(LyricsBackdropSpec.STYLE_SWAP_MS, easing = FastOutSlowInEasing)) togetherWith
-                    fadeOut(tween(LyricsBackdropSpec.STYLE_SWAP_MS, easing = FastOutSlowInEasing))
+                    fadeOut(tween(durationMillis = 0, delayMillis = LyricsBackdropSpec.STYLE_SWAP_MS))
             } else {
                 fadeIn(snap()) togetherWith fadeOut(snap())
             }
@@ -252,11 +337,13 @@ internal fun MetroLoopLyricsBackdropLayer(
             }
 
             MetroLoopLyricsStyle.TIMELINE -> {
-                // The recording does not show how the base and the artwork fade in, so the whole layer follows the open progress.
+                // The wash and halo fade with the open progress as recorded; the base and the artwork, whose fade the recording does
+                // not show, follow it too (chosen). Each part fades once.
                 TimelineBackdrop(
                     artworkUrl = artworkUrl,
                     openProgress = open,
-                    modifier = Modifier.fillMaxSize().graphicsLayer { alpha = open() },
+                    baseAlpha = { lyricsBackdropAlpha(MetroLoopLyricsStyle.TIMELINE, open()) },
+                    modifier = Modifier.fillMaxSize(),
                 )
             }
 

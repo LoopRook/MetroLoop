@@ -127,10 +127,10 @@ internal class MetroLoopPlayer(
         if (liveBackgroundVisible || immersiveCapable) PlayerBackgroundStyle.BLURRED_ARTWORK else chosen
 
     /**
-     * T31: a lyrics style draws its own dark backdrop over the whole player (or is moving to it). The player's text, controls and
-     * status bar icons turn light for it, whatever the background style would choose.
+     * T31: a lyrics style's dark backdrop is on screen and at least half opaque, on the way in or out. The player's text, controls and
+     * status bar icons are light while it is, whatever the background style would choose; they follow the backdrop's own fade.
      */
-    val lyricsBackdropOwned: Boolean get() = LyricsBackdrop.target != null
+    val lyricsBackdropLight: Boolean get() = LyricsBackdrop.lightContent
 
     /** T31: the lyrics style's backdrop covers the player, so the background chain and the contrast scrim are not composed. */
     val lyricsBackdropCovers: Boolean get() = LyricsBackdrop.covers

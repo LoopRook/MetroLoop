@@ -7,6 +7,9 @@
 
 package com.metrolist.shared.ui.metroloop.lyrics
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import com.metrolist.shared.model.LyricsEntry
 import com.metrolist.shared.settings.MetroLoopLyricsStyle
 import com.metrolist.shared.settings.MetroLoopLyricsStyle.FLUID
 import com.metrolist.shared.settings.MetroLoopLyricsStyle.KINETIC
@@ -14,6 +17,8 @@ import com.metrolist.shared.settings.MetroLoopLyricsStyle.METROLIST
 import com.metrolist.shared.settings.MetroLoopLyricsStyle.TIMELINE
 import com.metrolist.shared.ui.metroloop.lyrics.kinetic.KineticViewSpec
 import com.metrolist.shared.ui.metroloop.lyrics.kinetic.kineticEdgeShadows
+import com.metrolist.shared.ui.metroloop.lyrics.timeline.LyricsBackdropSignal
+import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -24,10 +29,14 @@ class LyricsBackdropGateTest {
     private val ready = MetroLoopLyricsStyle.entries.toSet()
     private val phonePortrait = isLyricsPhonePortraitHost(isTv = false, smallestWidthDp = 411f, isPortrait = true)
 
+    private val syncedLyrics = listOf(LyricsEntry(time = 0, text = "a"), LyricsEntry(time = 4000, text = "b"))
+    private val unsyncedLyrics = listOf(LyricsEntry(time = 0, text = "a"), LyricsEntry(time = 0, text = "b"))
+
     /**
      * The whole decision as the player makes it: the view asks when the lyrics are open and its style really draws here
-     * (`lyricsOpen && lyricsOwnsBackdrop(...)`, the expression in KineticLyricsView and TimelineLyricsView), then the player
-     * picks the backdrop. Live Background is not an input: the same backdrop shows with it on or off.
+     * (`isLyricsVisible && lyricsOwnsBackdropNow(...)`, in KineticLyricsView and TimelineLyricsView, here with the style passed in
+     * instead of read from the settings), then the player picks the backdrop. Live Background is not an input: the same backdrop
+     * shows with it on or off.
      */
     private fun backdrop(
         style: MetroLoopLyricsStyle,
@@ -38,10 +47,11 @@ class LyricsBackdropGateTest {
         desktop: Boolean = false,
         held: MetroLoopLyricsStyle? = null,
         betweenSongs: Boolean = false,
+        layerOnScreen: Boolean = true,
     ): MetroLoopLyricsStyle? {
-        val drawable = synced && !loading
-        val requested = style.takeIf { lyricsOpen && lyricsOwnsBackdrop(style, host, drawable, ready) }
-        return lyricsBackdropTarget(requested, held, lyricsOpen, betweenSongs, desktop)
+        val lyrics = if (synced) syncedLyrics else unsyncedLyrics
+        val requested = style.takeIf { lyricsOpen && lyricsOwnsBackdropNow(style, ready, host, lyrics, loading) }
+        return lyricsBackdropTarget(requested, held, lyricsOpen, betweenSongs, desktop, layerOnScreen)
     }
 
     @Test
@@ -126,11 +136,16 @@ class LyricsBackdropGateTest {
 
     @Test
     fun theBackgroundAndScrimStepAsideOnlyOnceTheBackdropCoversThePlayer() {
-        assertFalse(lyricsBackdropCovers(null, 1f))
-        assertFalse(lyricsBackdropCovers(KINETIC, 0.5f))
-        assertFalse(lyricsBackdropCovers(TIMELINE, 0.99f))
-        assertTrue(lyricsBackdropCovers(KINETIC, 1f))
-        assertTrue(lyricsBackdropCovers(TIMELINE, 1.003f)) // the spring's small overshoot still covers
+        assertFalse(lyricsBackdropCovers(null, null, 1f))
+        // Kinetic is opaque from 48% of the open progress, Timeline (its base follows the open progress) only at the end.
+        assertFalse(lyricsBackdropCovers(KINETIC, KINETIC, 0.47f))
+        assertTrue(lyricsBackdropCovers(KINETIC, KINETIC, 0.48f))
+        assertFalse(lyricsBackdropCovers(TIMELINE, TIMELINE, 0.99f))
+        assertTrue(lyricsBackdropCovers(TIMELINE, TIMELINE, 1.003f)) // the spring's small overshoot still covers
+        // On the way out the mesh and scrim come back at once, while the backdrop is still opaque over them.
+        assertFalse(lyricsBackdropCovers(null, KINETIC, 1f))
+        // While another style's backdrop crossfades in, the old one is kept under it; covering waits for the new one.
+        assertFalse(lyricsBackdropCovers(TIMELINE, KINETIC, 1f))
     }
 
     // ---- the recorded open progress -------------------------------------------------------------------------------------
@@ -188,5 +203,141 @@ class LyricsBackdropGateTest {
         assertEquals(0.22f, none.topSoftEnd, 1e-5f)
         assertEquals(0.9f, none.bottomSolidStart)
         assertEquals(0.82f, none.bottomSoftStart, 1e-5f)
+    }
+
+    // ---- review fixes --------------------------------------------------------------------------------------------------------
+
+    @AfterTest
+    fun forgetTheGlobalState() {
+        LyricsBackdrop.resetForTest()
+        LyricsBackdropSignal.resetForTest()
+    }
+
+    /**
+     * The player's text colour as PlayerScreen picks it: white while [lyricsBackdropLightContent], else what its own rule chose. On
+     * a light app theme with the Solid background that rule picks the theme's dark `onSurface`.
+     */
+    private fun textColour(
+        drawn: MetroLoopLyricsStyle?,
+        open: Float,
+        themed: Color = lightThemeOnSurface,
+    ): Color = if (lyricsBackdropLightContent(drawn, open)) Color.White else themed
+
+    private val lightThemeOnSurface = Color(0xFF1C1B1F)
+
+    /** PlayerScreen: dark status bar icons when the text is dark (`luminance < 0.5`). */
+    private fun darkStatusIcons(text: Color) = text.luminance() < 0.5f
+
+    /** Theme.kt: `isAppearanceLightNavigationBars = !darkTheme && !backdropLight` (light app theme here). */
+    private fun darkNavIcons(
+        drawn: MetroLoopLyricsStyle?,
+        open: Float,
+    ) = !lyricsBackdropLightContent(drawn, open)
+
+    @Test
+    fun onALightThemeTheContentStaysLightUntilTheKineticBackdropHasFadedEnough() {
+        // Closing: the target is gone at once but the backdrop fades on its spring; the text follows the backdrop, not the target.
+        for (open in listOf(1f, 0.8f, 0.48f, 0.3f, 0.24f)) {
+            assertEquals(Color.White, textColour(KINETIC, open), "open $open")
+            assertFalse(darkStatusIcons(textColour(KINETIC, open)), "status bar at $open")
+            assertFalse(darkNavIcons(KINETIC, open), "navigation bar at $open")
+        }
+        // Below half opacity (open < 0.24, as Kinetic is fully drawn at 0.48) the theme's dark colours are readable again.
+        for (open in listOf(0.2f, 0.1f, 0f)) {
+            assertEquals(lightThemeOnSurface, textColour(KINETIC, open), "open $open")
+            assertTrue(darkStatusIcons(textColour(KINETIC, open)), "status bar at $open")
+            assertTrue(darkNavIcons(KINETIC, open), "navigation bar at $open")
+        }
+        // Once the fade has finished nothing is drawn, and the theme has its own colours back.
+        assertTrue(darkNavIcons(null, 0f))
+        assertEquals(lightThemeOnSurface, textColour(null, 1f))
+    }
+
+    @Test
+    fun onALightThemeTimelineTurnsTheContentLightHalfWay() {
+        assertEquals(lightThemeOnSurface, textColour(TIMELINE, 0.4f)) // opening: the backdrop is still mostly see-through
+        assertEquals(Color.White, textColour(TIMELINE, 0.5f))
+        assertEquals(Color.White, textColour(TIMELINE, 1f))
+        assertEquals(lightThemeOnSurface, textColour(TIMELINE, 0.49f)) // closing: dark again once it is mostly gone
+    }
+
+    @Test
+    fun theLightStateOfTheGlobalBackdropFollowsWhatIsDrawn() {
+        LyricsBackdrop.target = null
+        LyricsBackdrop.drawn = KINETIC
+        LyricsBackdrop.open = 1f
+        assertTrue(LyricsBackdrop.lightContent) // closing has begun (no target) but the backdrop is still on screen
+        assertTrue(metroLoopLyricsBackdropLightSystemBars())
+        LyricsBackdrop.open = 0.1f
+        assertFalse(LyricsBackdrop.lightContent)
+    }
+
+    @Test
+    fun aPlayerThatLeavesForgetsItsBackdrop() {
+        LyricsBackdrop.target = KINETIC
+        LyricsBackdrop.drawn = KINETIC
+        LyricsBackdrop.open = 1f
+        LyricsBackdrop.kineticDiscCenterYDp = 402f
+        LyricsBackdrop.resetForPlayer()
+        assertNull(LyricsBackdrop.drawn)
+        assertEquals(0f, LyricsBackdrop.open)
+        assertFalse(LyricsBackdrop.lightContent)
+        assertFalse(LyricsBackdrop.covers)
+        // The disc centre is kept: it is where the stage last put the disc, and the stage reports it again when it returns.
+        assertEquals(402f, LyricsBackdrop.kineticDiscCenterYDp)
+    }
+
+    @Test
+    fun theDiscAndTheInlineTimelineAskWhetherTheLayerShowsTheirStyle() {
+        // No layer (desktop, any other host): neither style is shown by it, so the disc shows and Timeline draws its own backdrop.
+        LyricsBackdropSignal.request(KINETIC)
+        assertFalse(LyricsBackdrop.layerShows(KINETIC))
+        // The layer is on screen and Kinetic asks: it shows Kinetic, not Timeline.
+        LyricsBackdropSignal.layerEntered()
+        assertTrue(LyricsBackdrop.layerShows(KINETIC))
+        assertFalse(LyricsBackdrop.layerShows(TIMELINE))
+        // Fading out after the request is gone: still shown while drawn.
+        LyricsBackdropSignal.release(KINETIC)
+        LyricsBackdrop.drawn = KINETIC
+        assertTrue(LyricsBackdrop.layerShows(KINETIC))
+        LyricsBackdropSignal.layerLeft()
+        assertFalse(LyricsBackdrop.layerShows(KINETIC))
+    }
+
+    @Test
+    fun timelinesWashFadesEveryStopOnceWithTheOpenProgress() {
+        // TV:6997-6999: 0.62, 0.42, 0.74, 0.16 and 0.07, each multiplied by the clamped open progress; nothing at or below 0.004.
+        assertEquals(listOf(0.62f, 0.42f, 0.74f, 0.16f, 0.07f), timelineWashAlphas(1f).toList())
+        val half = timelineWashAlphas(0.5f)
+        listOf(0.31f, 0.21f, 0.37f, 0.08f, 0.035f).forEachIndexed { i, want -> assertEquals(want, half[i], 1e-5f, "stop $i") }
+        assertEquals(listOf(0f, 0f, 0f, 0f, 0f), timelineWashAlphas(0.004f).toList())
+        assertEquals(timelineWashAlphas(1f).toList(), timelineWashAlphas(1.01f).toList())
+        // The base and the artwork fade once too, in the layer, by the open progress itself; nothing else multiplies the wash.
+        assertEquals(0.5f, lyricsBackdropAlpha(TIMELINE, 0.5f))
+        assertEquals(0.5f, lyricsBackdropAlpha(KINETIC, 0.24f), 1e-5f)
+        assertEquals(0f, lyricsBackdropAlpha(FLUID, 1f))
+    }
+
+    @Test
+    fun aSongChangeWithTheLyricsOpenStepByStep() {
+        // The driver's inputs frame by frame through a change to a song with synced lyrics, then to one with none.
+        var shown: MetroLoopLyricsStyle? = KINETIC
+
+        fun step(
+            requested: MetroLoopLyricsStyle?,
+            empty: Boolean,
+            loading: Boolean,
+            gapOver: Boolean,
+        ): MetroLoopLyricsStyle? {
+            shown = lyricsBackdropTarget(requested, shown, true, lyricsBetweenSongs(empty, loading, gapOver), false)
+            return shown
+        }
+        assertEquals(KINETIC, step(null, empty = true, loading = false, gapOver = false)) // new song, lyrics cleared
+        assertEquals(KINETIC, step(null, empty = true, loading = true, gapOver = false)) // fetch started
+        assertEquals(KINETIC, step(null, empty = true, loading = true, gapOver = true)) // a slow fetch still holds it
+        assertEquals(KINETIC, step(KINETIC, empty = false, loading = false, gapOver = false)) // synced lyrics: the view asks again
+        assertEquals(KINETIC, step(null, empty = true, loading = false, gapOver = false)) // next song
+        assertNull(step(null, empty = true, loading = false, gapOver = true)) // nothing found: the player's background returns
+        assertNull(step(null, empty = false, loading = false, gapOver = false)) // and it does not come back by itself
     }
 }

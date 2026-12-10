@@ -74,9 +74,16 @@ internal fun lyricsOwnsBackdropNow(
     hostIsPhonePortrait: Boolean,
     lyrics: List<LyricsEntry>,
     isLoading: Boolean,
+): Boolean = lyricsOwnsBackdropNow(Settings.shared.metroLoopLyricsStyle, readyLyricsStyles(), hostIsPhonePortrait, lyrics, isLoading)
+
+/** [lyricsOwnsBackdropNow] with the style and the ready renderers passed in, so it can be tested without the settings. */
+internal fun lyricsOwnsBackdropNow(
+    style: MetroLoopLyricsStyle,
+    ready: Set<MetroLoopLyricsStyle>,
+    hostIsPhonePortrait: Boolean,
+    lyrics: List<LyricsEntry>,
+    isLoading: Boolean,
 ): Boolean {
-    val style = Settings.shared.metroLoopLyricsStyle
-    val ready = readyLyricsStyles()
     if (!hostIsPhonePortrait || style == MetroLoopLyricsStyle.METROLIST || style !in ready) return false
     return lyricsOwnsBackdrop(style, hostIsPhonePortrait, lyricsCanUseForkStyle(lyrics, isLoading), ready)
 }

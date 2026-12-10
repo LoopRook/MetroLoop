@@ -49,7 +49,7 @@ import com.metrolist.shared.ui.components.BlurredArtworkBackground
 import com.metrolist.shared.ui.metroloop.background.MeshPalette
 import com.metrolist.shared.ui.metroloop.background.MeshPaletteCache
 import com.metrolist.shared.ui.metroloop.background.extractMeshPalette
-import com.metrolist.shared.ui.metroloop.lyrics.LyricsBackdropSpec
+import com.metrolist.shared.ui.metroloop.lyrics.timelineWashAlphas
 import com.metrolist.shared.ui.metroloop.motionEnabled
 import com.metrolist.shared.ui.theme.rememberReducedMotion
 import com.metrolist.shared.ui.utils.supportsNativeBlur
@@ -151,13 +151,13 @@ internal fun rememberTimelinePalette(artworkUrl: String?): TimelinePaletteBlend 
  */
 internal object LyricsBackdropSignal {
     private val owners = mutableStateListOf<MetroLoopLyricsStyle>()
-    private var hostCount by mutableIntStateOf(0)
+    private var layerCount by mutableIntStateOf(0)
 
     /** The style whose backdrop shows: the most recent requester still holding a request. */
     val style: MetroLoopLyricsStyle? get() = owners.lastOrNull()
 
     /** True while the player's backdrop layer is composed (not on desktop, not in the fullscreen sheet or picture-in-picture). */
-    val hostPresent: Boolean get() = hostCount > 0
+    val layerPresent: Boolean get() = layerCount > 0
 
     fun request(owner: MetroLoopLyricsStyle) {
         owners.add(owner)
@@ -169,18 +169,18 @@ internal object LyricsBackdropSignal {
         if (at >= 0) owners.removeAt(at)
     }
 
-    fun hostEntered() {
-        hostCount++
+    fun layerEntered() {
+        layerCount++
     }
 
-    fun hostLeft() {
-        hostCount = (hostCount - 1).coerceAtLeast(0)
+    fun layerLeft() {
+        layerCount = (layerCount - 1).coerceAtLeast(0)
     }
 
     /** Test hook: forget every request and host. */
     internal fun resetForTest() {
         owners.clear()
-        hostCount = 0
+        layerCount = 0
     }
 }
 
@@ -251,59 +251,61 @@ internal fun TimelineBackdrop(
     artworkUrl: String?,
     modifier: Modifier = Modifier,
     openProgress: () -> Float = { 1f },
+    baseAlpha: () -> Float = { 1f },
 ) {
     val palette = rememberTimelinePalette(artworkUrl)
     val look = timelineArtworkLook(Settings.shared.metroLoopLyricsBlur, supportsNativeBlur())
     val scale = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
     val motionOn = motionEnabled(scale, rememberReducedMotion())
-    Box(modifier.background(Color(TimelineBackdropSpec.BASE))) {
-        AnimatedContent(
-            targetState = artworkUrl,
-            transitionSpec = {
-                if (motionOn) {
-                    fadeIn(tween(TimelineBackdropSpec.ART_FADE_IN_MS, easing = FastOutSlowInEasing)) togetherWith
-                        fadeOut(tween(TimelineBackdropSpec.ART_FADE_OUT_MS, easing = FastOutSlowInEasing))
+    Box(modifier) {
+        // The opaque base and the artwork: fully drawn, or fading with the player's open progress ([baseAlpha]).
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = baseAlpha() }.background(Color(TimelineBackdropSpec.BASE))) {
+            AnimatedContent(
+                targetState = artworkUrl,
+                transitionSpec = {
+                    if (motionOn) {
+                        fadeIn(tween(TimelineBackdropSpec.ART_FADE_IN_MS, easing = FastOutSlowInEasing)) togetherWith
+                            fadeOut(tween(TimelineBackdropSpec.ART_FADE_OUT_MS, easing = FastOutSlowInEasing))
+                    } else {
+                        fadeIn(snap()) togetherWith fadeOut(snap())
+                    }
+                },
+                modifier = Modifier.fillMaxSize(),
+                label = "timelineArtwork",
+            ) { url ->
+                if (url != null) {
+                    BlurredArtworkBackground(
+                        url = url,
+                        modifier =
+                            Modifier.fillMaxSize().graphicsLayer {
+                                scaleX = look.scale
+                                scaleY = look.scale
+                                alpha = look.alpha
+                            },
+                        blurRadiusPx = look.blurPx,
+                    )
                 } else {
-                    fadeIn(snap()) togetherWith fadeOut(snap())
+                    Box(Modifier.fillMaxSize())
                 }
-            },
-            modifier = Modifier.fillMaxSize(),
-            label = "timelineArtwork",
-        ) { url ->
-            if (url != null) {
-                BlurredArtworkBackground(
-                    url = url,
-                    modifier =
-                        Modifier.fillMaxSize().graphicsLayer {
-                            scaleX = look.scale
-                            scaleY = look.scale
-                            alpha = look.alpha
-                        },
-                    blurRadiusPx = look.blurPx,
-                )
-            } else {
-                Box(Modifier.fillMaxSize())
             }
         }
         Box(
             Modifier.fillMaxSize().drawBehind {
-                // As recorded, the open progress scales three of the stops (the top and middle wash, the halo's accent), and below
-                // 0.4% nothing is drawn.
-                val open = openProgress().coerceIn(0f, 1f)
-                if (open <= LyricsBackdropSpec.TIMELINE_WASH_MIN_OPEN) return@drawBehind
+                // As recorded, every stop is multiplied by the open progress once, and at or below 0.4% nothing is drawn.
+                val a = timelineWashAlphas(openProgress())
+                if (a[0] == 0f) return@drawBehind
                 drawRect(
                     Brush.verticalGradient(
-                        0f to palette.washTop.copy(alpha = open * TimelineBackdropSpec.WASH_TOP_ALPHA),
-                        TimelineBackdropSpec.WASH_MIDDLE_STOP to
-                            Color(TimelineBackdropSpec.WASH_MIDDLE).copy(alpha = open * TimelineBackdropSpec.WASH_MIDDLE_ALPHA),
-                        1f to palette.washBottom.copy(alpha = TimelineBackdropSpec.WASH_BOTTOM_ALPHA),
+                        0f to palette.washTop.copy(alpha = a[0]),
+                        TimelineBackdropSpec.WASH_MIDDLE_STOP to Color(TimelineBackdropSpec.WASH_MIDDLE).copy(alpha = a[1]),
+                        1f to palette.washBottom.copy(alpha = a[2]),
                     ),
                 )
                 drawRect(
                     Brush.radialGradient(
                         listOf(
-                            palette.haloGlow.copy(alpha = TimelineBackdropSpec.HALO_ALPHA),
-                            palette.accentStart.copy(alpha = open * TimelineBackdropSpec.HALO_ACCENT_ALPHA),
+                            palette.haloGlow.copy(alpha = a[3]),
+                            palette.accentStart.copy(alpha = a[4]),
                             Color.Transparent,
                         ),
                         center = Offset(size.width * TimelineBackdropSpec.HALO_X, size.height * TimelineBackdropSpec.HALO_Y),
