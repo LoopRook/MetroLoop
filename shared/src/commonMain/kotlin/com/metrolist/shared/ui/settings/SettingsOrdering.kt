@@ -27,7 +27,7 @@ internal fun List<SettingsGroupRegistration>.prioritized(page: SettingsPageId): 
             }
 
             SettingsPageId.LYRICS -> {
-                listOf("behavior", "lyricsAdvanced", "display", "accessibility", "alignment")
+                listOf("metroloopLyrics", "behavior", "lyricsAdvanced", "display", "accessibility", "alignment") // MetroLoop: lyrics style
             }
 
             SettingsPageId.CONTENT -> {
