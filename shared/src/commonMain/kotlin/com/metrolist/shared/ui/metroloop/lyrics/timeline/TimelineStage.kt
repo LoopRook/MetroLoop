@@ -120,6 +120,20 @@ internal class TimelineStage {
         private set
     private var estimated = BooleanArray(0)
 
+    // The word pass covers only the phrases that can move or be seen (see [animate]). Every other phrase holds its exact
+    // resting values: all 0 after the active phrase, sung 1 with no glow before it.
+    private var pendingFirst = Int.MAX_VALUE
+    private var pendingLast = Int.MIN_VALUE
+    private var lastIndex = -1
+    private val passRanges = IntArray(6)
+
+    /** Phrases whose words the last frame stepped (for tests: the pass stays near the ring and the screen). */
+    var animatedPhrases = 0
+        private set
+
+    /** Tests only: step every phrase's words each frame, the reference the limited pass must match exactly. */
+    internal var animateEveryPhrase = false
+
     // Browse.
     var browsing = false
         private set
@@ -185,6 +199,10 @@ internal class TimelineStage {
         dotGlow = FloatArray(total)
         dotSung = FloatArray(total)
         wordGlow = FloatArray(total)
+        // Fresh arrays are not yet at rest for the position: the first pass covers every phrase.
+        pendingFirst = 0
+        pendingLast = n - 1
+        lastIndex = -1
     }
 
     /** Reduced motion: the camera, the reveals and the glows go straight to where they are heading. */
@@ -265,13 +283,21 @@ internal class TimelineStage {
                 railX + (ring.x - railX) * TimelineCameraFollower.followShare(TimelineCameraFollower.RAIL_RATE, dt)
             }
         focusIndex = if (browsing) timelineNearestPhrase(world, cameraX, browseHint) else index
-        val settling = animate(world, s, index, dt, snapped, showNext || !motion)
         cull(world)
+        val settling = animate(world, s, index, dt, snapped, showNext || !motion)
         if (activePhraseState.intValue != index) activePhraseState.intValue = index
         return settling
     }
 
-    /** One frame of the reveals and glows (or, with [snap], straight to their targets). True while anything still moves. */
+    /**
+     * One frame of the reveals and glows (or, with [snap], straight to their targets). True while anything still moves.
+     *
+     * The reveals are one value per phrase and are stepped for all of them. The words are stepped only for the phrases that can
+     * change or be seen: the visible range, the active phrase with its neighbours, every phrase not yet at rest, and, when the
+     * active phrase changes, every phrase between the old and the new one. Any other phrase already holds its resting values
+     * exactly ([timelineApproach] lands on 0 and 1), and a full pass would leave them as they are, so the picture is the same as
+     * stepping every word of the song.
+     */
     private fun animate(
         world: TimelineWorld,
         s: TimelinePlaybackSample,
@@ -281,9 +307,8 @@ internal class TimelineStage {
         showNext: Boolean,
     ): Boolean {
         var moving = false
-        val radius = world.metrics.drawnRingRadiusDp.toDouble()
-        val leadIn = s.isLeadInBeforeStart
-        for (i in 0 until world.size) {
+        val last = world.size - 1
+        for (i in 0..last) {
             val before = revealEased[i]
             if (snap) {
                 val shown = browsing || i <= index || (showNext && i == index + 1)
@@ -293,103 +318,188 @@ internal class TimelineStage {
             }
             revealEased[i] = timelineRevealEased(revealLinear[i])
             if (abs(revealEased[i] - before) > 5e-4f) moving = true
+        }
 
-            val node = world.nodes[i]
-            val count = node.slots.size
-            if (count == 0) continue
-            val offset = wordOffset[i]
-            val est = estimated[i]
-            val lastWord = count - 1
-            val activeWord = s.activeWordIndex.coerceIn(0, lastWord)
-            // The glow hands to the next word near the end of a word, or as the ribbon point comes close to its dot.
-            var handoff = false
-            if (i == index && !est && activeWord < lastWord) {
-                val share = if (node.isInstrumental) TimelineViewSpec.HANDOFF_SHARE_INSTRUMENTAL else TimelineViewSpec.HANDOFF_SHARE
-                val nextRadius =
-                    radius * (if (!node.isInstrumental && activeWord + 1 == lastWord) TimelineViewSpec.LAST_DOT_HANDOFF_SCALE else 1f)
-                handoff =
-                    s.wordGlideFraction >= share ||
-                    abs(ringX - node.slots[activeWord + 1].centerX) <= TimelineViewSpec.HANDOFF_RADII * nextRadius
-            }
-            for (k in 0 until count) {
-                val w = offset + k
-                val centre = node.slots[k].centerX
-                val passed =
-                    if (node.direction >
-                        0
-                    ) {
-                        ringX >= centre - TimelineViewSpec.SUNG_RADII * radius
-                    } else {
-                        ringX <= centre + TimelineViewSpec.SUNG_RADII * radius
-                    }
-                val sung =
-                    when {
-                        i < index -> true
-                        i > index || leadIn -> false
-                        onConnector -> true
-                        est -> passed
-                        k <= activeWord -> true
-                        else -> passed
-                    }
-                val glow =
-                    when {
-                        est -> {
-                            false
-                        }
-
-                        i != index || leadIn || s.connectorFraction > TimelineViewSpec.OWN_DOT_UNTIL -> {
-                            i == index + 1 && k == 0 && !leadIn && s.connectorFraction >= TimelineViewSpec.NEXT_DOT_FROM
-                        }
-
-                        handoff -> {
-                            k == activeWord + 1
-                        }
-
-                        else -> {
-                            k == activeWord
-                        }
-                    }
-                val wordLit = !est && !node.isInstrumental && i == index && !leadIn && !onConnector && k == activeWord
-                // Paused before the song starts, the first dot breathes (the original's lead-in cue).
-                val breathe = !glow && !playing && leadIn && i == 0 && k == 0
-                val breath =
-                    if (breathe) {
-                        TimelineViewSpec.LEAD_IN_GLOW_BASE + TimelineViewSpec.LEAD_IN_GLOW_SPAN * timelinePulse(frameMs / 1000.0, 0)
-                    } else {
-                        0f
-                    }
-                val g0 = dotGlow[w]
-                val p0 = dotSung[w]
-                val q0 = wordGlow[w]
-                if (snap) {
-                    dotGlow[w] = if (glow) 1f else breath
-                    dotSung[w] = if (sung && !glow) 1f else 0f
-                    wordGlow[w] = if (wordLit) 1f else 0f
-                } else {
-                    dotGlow[w] =
-                        when {
-                            glow -> timelineApproach(g0, 1f, TimelineViewSpec.DOT_GLOW_RISE, dt)
-                            breathe -> timelineApproach(g0, breath, TimelineViewSpec.DOT_GLOW_RISE, dt)
-                            sung -> timelineApproach(g0, 0f, TimelineViewSpec.DOT_GLOW_FALL, dt)
-                            else -> 0f
-                        }
-                    dotSung[w] =
-                        when {
-                            !sung -> 0f
-                            glow -> timelineApproach(p0, 0f, TimelineViewSpec.SUNG_FALL, dt)
-                            else -> timelineApproach(p0, 1f, TimelineViewSpec.SUNG_RISE, dt)
-                        }
-                    wordGlow[w] =
-                        when {
-                            wordLit -> timelineApproach(q0, 1f, TimelineViewSpec.WORD_GLOW_RISE, dt)
-                            sung -> timelineApproach(q0, 0f, TimelineViewSpec.WORD_GLOW_FALL, dt)
-                            else -> 0f
-                        }
+        // A new active phrase changes the resting values of every phrase between the old and the new one.
+        if (lastIndex >= 0 && lastIndex != index) {
+            pendingFirst = min(pendingFirst, min(lastIndex, index) - 1)
+            pendingLast = max(pendingLast, max(lastIndex, index) + 1)
+        }
+        lastIndex = index
+        val ranges = passRanges
+        if (animateEveryPhrase) {
+            ranges[0] = 0
+            ranges[1] = last
+        } else {
+            ranges[0] = visibleFirst
+            ranges[1] = visibleLast
+        }
+        ranges[2] = index - 1
+        ranges[3] = index + 1
+        ranges[4] = pendingFirst
+        ranges[5] = pendingLast
+        sortRangePairs(ranges)
+        var restlessFirst = Int.MAX_VALUE
+        var restlessLast = Int.MIN_VALUE
+        var done = -1
+        var count = 0
+        for (r in 0 until 3) {
+            val from = max(max(ranges[2 * r], 0), done + 1)
+            val to = min(ranges[2 * r + 1], last)
+            for (i in from..to) {
+                if (animateWords(world, s, index, i, dt, snap)) moving = true
+                count++
+                if (!wordsAtRest(world, i, index)) {
+                    restlessFirst = min(restlessFirst, i)
+                    restlessLast = max(restlessLast, i)
                 }
-                if (abs(dotGlow[w] - g0) > 5e-4f || abs(dotSung[w] - p0) > 5e-4f || abs(wordGlow[w] - q0) > 5e-4f) moving = true
             }
+            if (to > done) done = to
+        }
+        animatedPhrases = count
+        pendingFirst = restlessFirst
+        pendingLast = restlessLast
+        return moving
+    }
+
+    /** True when phrase [i]'s words hold their resting values for active phrase [index] (the active phrase never does). */
+    private fun wordsAtRest(
+        world: TimelineWorld,
+        i: Int,
+        index: Int,
+    ): Boolean {
+        if (i == index) return false
+        val sungRest = if (i < index) 1f else 0f
+        val offset = wordOffset[i]
+        for (w in offset until offset + world.nodes[i].slots.size) {
+            if (dotGlow[w] != 0f || wordGlow[w] != 0f || dotSung[w] != sungRest) return false
+        }
+        return true
+    }
+
+    /** One frame of phrase [i]'s dot glow, sung fill and word glow. True when any of them moved. */
+    private fun animateWords(
+        world: TimelineWorld,
+        s: TimelinePlaybackSample,
+        index: Int,
+        i: Int,
+        dt: Double,
+        snap: Boolean,
+    ): Boolean {
+        val node = world.nodes[i]
+        val count = node.slots.size
+        if (count == 0) return false
+        var moving = false
+        val radius = world.metrics.drawnRingRadiusDp.toDouble()
+        val leadIn = s.isLeadInBeforeStart
+        val offset = wordOffset[i]
+        val est = estimated[i]
+        val lastWord = count - 1
+        val activeWord = s.activeWordIndex.coerceIn(0, lastWord)
+        // The glow hands to the next word near the end of a word, or as the ribbon point comes close to its dot.
+        var handoff = false
+        if (i == index && !est && activeWord < lastWord) {
+            val share = if (node.isInstrumental) TimelineViewSpec.HANDOFF_SHARE_INSTRUMENTAL else TimelineViewSpec.HANDOFF_SHARE
+            val nextRadius =
+                radius * (if (!node.isInstrumental && activeWord + 1 == lastWord) TimelineViewSpec.LAST_DOT_HANDOFF_SCALE else 1f)
+            handoff =
+                s.wordGlideFraction >= share ||
+                abs(ringX - node.slots[activeWord + 1].centerX) <= TimelineViewSpec.HANDOFF_RADII * nextRadius
+        }
+        for (k in 0 until count) {
+            val w = offset + k
+            val centre = node.slots[k].centerX
+            val passed =
+                if (node.direction >
+                    0
+                ) {
+                    ringX >= centre - TimelineViewSpec.SUNG_RADII * radius
+                } else {
+                    ringX <= centre + TimelineViewSpec.SUNG_RADII * radius
+                }
+            val sung =
+                when {
+                    i < index -> true
+                    i > index || leadIn -> false
+                    onConnector -> true
+                    est -> passed
+                    k <= activeWord -> true
+                    else -> passed
+                }
+            val glow =
+                when {
+                    est -> {
+                        false
+                    }
+
+                    i != index || leadIn || s.connectorFraction > TimelineViewSpec.OWN_DOT_UNTIL -> {
+                        i == index + 1 && k == 0 && !leadIn && s.connectorFraction >= TimelineViewSpec.NEXT_DOT_FROM
+                    }
+
+                    handoff -> {
+                        k == activeWord + 1
+                    }
+
+                    else -> {
+                        k == activeWord
+                    }
+                }
+            val wordLit = !est && !node.isInstrumental && i == index && !leadIn && !onConnector && k == activeWord
+            // Paused before the song starts, the first dot breathes (the original's lead-in cue).
+            val breathe = !glow && !playing && leadIn && i == 0 && k == 0
+            val breath =
+                if (breathe) {
+                    TimelineViewSpec.LEAD_IN_GLOW_BASE + TimelineViewSpec.LEAD_IN_GLOW_SPAN * timelinePulse(frameMs / 1000.0, 0)
+                } else {
+                    0f
+                }
+            val g0 = dotGlow[w]
+            val p0 = dotSung[w]
+            val q0 = wordGlow[w]
+            if (snap) {
+                dotGlow[w] = if (glow) 1f else breath
+                dotSung[w] = if (sung && !glow) 1f else 0f
+                wordGlow[w] = if (wordLit) 1f else 0f
+            } else {
+                dotGlow[w] =
+                    when {
+                        glow -> timelineApproach(g0, 1f, TimelineViewSpec.DOT_GLOW_RISE, dt)
+                        breathe -> timelineApproach(g0, breath, TimelineViewSpec.DOT_GLOW_RISE, dt)
+                        sung -> timelineApproach(g0, 0f, TimelineViewSpec.DOT_GLOW_FALL, dt)
+                        else -> 0f
+                    }
+                dotSung[w] =
+                    when {
+                        !sung -> 0f
+                        glow -> timelineApproach(p0, 0f, TimelineViewSpec.SUNG_FALL, dt)
+                        else -> timelineApproach(p0, 1f, TimelineViewSpec.SUNG_RISE, dt)
+                    }
+                wordGlow[w] =
+                    when {
+                        wordLit -> timelineApproach(q0, 1f, TimelineViewSpec.WORD_GLOW_RISE, dt)
+                        sung -> timelineApproach(q0, 0f, TimelineViewSpec.WORD_GLOW_FALL, dt)
+                        else -> 0f
+                    }
+            }
+            if (abs(dotGlow[w] - g0) > 5e-4f || abs(dotSung[w] - p0) > 5e-4f || abs(wordGlow[w] - q0) > 5e-4f) moving = true
         }
         return moving
+    }
+
+    /** Sorts the three (first, last) pairs in [r] by first, in place (no allocation per frame). */
+    private fun sortRangePairs(r: IntArray) {
+        for (a in 1 until 3) {
+            var b = a
+            while (b > 0 && r[2 * b] < r[2 * (b - 1)]) {
+                val f = r[2 * b]
+                val l = r[2 * b + 1]
+                r[2 * b] = r[2 * (b - 1)]
+                r[2 * b + 1] = r[2 * (b - 1) + 1]
+                r[2 * (b - 1)] = f
+                r[2 * (b - 1) + 1] = l
+                b--
+            }
+        }
     }
 
     // ---- Browse --------------------------------------------------------------------------------------------------------
@@ -435,7 +545,10 @@ internal class TimelineStage {
         browseX = timelineBrowseX(world, browseX, forwardDp, node.direction, stageWidthDp)
     }
 
-    /** Back to following the ring: the camera returns on the original's timed curve (680 ms; 460 ms after a tap). */
+    /**
+     * Back to following the ring on the original's timed curve: 460 ms after a tap on a word, otherwise the 680 ms of its
+     * Resume Sync button (our timed return after a browse uses that glide).
+     */
     fun endBrowse(afterTap: Boolean = false) {
         val wasBrowsing = browsing
         browsing = false
@@ -446,13 +559,13 @@ internal class TimelineStage {
                 } else if (afterTap) {
                     TimelineCameraFollower.RETURN_AFTER_TAP_MS
                 } else {
-                    TimelineCameraFollower.RETURN_AFTER_BROWSE_MS
+                    TimelineCameraFollower.RESUME_SYNC_RETURN_MS
                 },
             )
         }
     }
 
-    /** True when the ring is on the stage, so browsing may end soon (the Fluid rule). */
+    /** True when the ring is on the stage. */
     fun ringOnStage(): Boolean {
         val x = ringX - cameraX + stageWidthDp / 2.0
         val y = ringY - cameraY + anchorYDp

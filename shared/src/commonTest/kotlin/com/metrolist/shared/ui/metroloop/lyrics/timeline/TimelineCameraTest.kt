@@ -446,14 +446,14 @@ class TimelineCameraTest {
     @Test
     fun theReturnAfterBrowsingStartsWhereTheCameraIsAndArrivesOnTime() {
         val f = follower(WorldPoint(300.0, 0.0))
-        f.beginReturn(TimelineCameraFollower.RETURN_AFTER_BROWSE_MS)
+        f.beginReturn(TimelineCameraFollower.RESUME_SYNC_RETURN_MS)
         val target = WorldPoint(0.0, 0.0)
         val start = f.step(1000.0, target, browsing = false, stageWidthDp = viewport, stepDropDp = stepDrop)
         assertEquals(300.0, start.x, 1e-9, "the first frame of the return is where the camera was")
         assertEquals(TimelineCameraStep.RETURNING, f.lastStep)
         val half =
             f.step(
-                1000.0 + TimelineCameraFollower.RETURN_AFTER_BROWSE_MS / 2,
+                1000.0 + TimelineCameraFollower.RESUME_SYNC_RETURN_MS / 2,
                 target,
                 browsing = false,
                 stageWidthDp = viewport,
@@ -462,7 +462,7 @@ class TimelineCameraTest {
         assertTrue(half.x in 1.0..299.0, "on the way at half time (${half.x})")
         val end =
             f.step(
-                1000.0 + TimelineCameraFollower.RETURN_AFTER_BROWSE_MS,
+                1000.0 + TimelineCameraFollower.RESUME_SYNC_RETURN_MS,
                 target,
                 browsing = false,
                 stageWidthDp = viewport,

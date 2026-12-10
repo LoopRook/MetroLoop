@@ -136,7 +136,21 @@ internal fun SettingsPageRegistryBuilder.metroLoopStyleGroup(
         ) { settings.metroLoopLyricsStyle = MetroLoopLyricsStyle.valueOf(it) }
         // The per-line blur belongs to the fork styles, so it is not offered while Metrolist draws the lyrics.
         if (lyricsStyle != MetroLoopLyricsStyle.METROLIST) {
-            toggle("metroloopLyricsBlur", Res.string.metroloop_lyrics_blur, settings.metroLoopLyricsBlur != MetroLoopToggle.OFF) {
+            // Timeline blurs no lines; there the setting blurs the artwork behind the ribbon, as in the original.
+            val description =
+                if (lyricsStyle ==
+                    MetroLoopLyricsStyle.TIMELINE
+                ) {
+                    stringResource(Res.string.metroloop_lyrics_blur_timeline_desc)
+                } else {
+                    null
+                }
+            toggle(
+                "metroloopLyricsBlur",
+                Res.string.metroloop_lyrics_blur,
+                settings.metroLoopLyricsBlur != MetroLoopToggle.OFF,
+                description,
+            ) {
                 settings.metroLoopLyricsBlur = it
             }
         }
@@ -207,9 +221,10 @@ private fun SettingsGroupRegistryBuilder.toggle(
     id: String,
     title: StringResource,
     checked: Boolean,
+    description: String? = null,
     onChange: (MetroLoopToggle) -> Unit,
 ) {
-    switch(id = id, title = stringResource(title), checked = checked) {
+    switch(id = id, title = stringResource(title), description = description, checked = checked) {
         onChange(if (it) MetroLoopToggle.ON else MetroLoopToggle.OFF)
     }
 }

@@ -59,11 +59,16 @@ class TimelineInterpolatorTest {
 
     @Test
     fun theGlideRunsUntilTheNextWordStartsEvenIfTheWordEndedEarlier() {
+        // The original's ring glides on `phraseRail x words - wordIndex` (V:202699-202700). Its phrase rail is
+        // `(wordIndex + f) / words` where f runs from the word's start to the NEXT word's start
+        // (TimelinePlaybackInterpolator.java:71, :99), so across a gap the ring keeps gliding; the word's own fraction
+        // (java:72, the 80 ms floor) only feeds the word fill.
         val words = listOf(tword("a", 0, 500, 0), tword("b", 1000, 2000, 1))
         val phrase = lyric(0, 0, 2000).copy(words = words)
         val s = interpolator(phrase).sample(750)
         assertEquals(1f, s.activeWordFraction)
         assertEquals(0.75f, s.wordGlideFraction, eps)
+        assertEquals((0 + 0.75f) / 2f, s.phraseRailFraction, eps)
     }
 
     @Test

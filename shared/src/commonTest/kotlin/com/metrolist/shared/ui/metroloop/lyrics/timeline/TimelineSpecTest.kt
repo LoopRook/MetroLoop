@@ -2,6 +2,7 @@
 // Behaviour after Obsidian Music v3.5.1 by Varun (github.com/Varun7009): the Timeline view's recorded values.
 package com.metrolist.shared.ui.metroloop.lyrics.timeline
 
+import com.metrolist.shared.ui.metroloop.lyrics.core.LyricsMotionTokens
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -30,15 +31,19 @@ class TimelineSpecTest {
         assertEquals(0.016, TimelineCameraFollower.FIRST_DT_SECONDS) // F:353
         assertEquals(0.001, TimelineCameraFollower.MIN_DT_SECONDS) // F:353
         assertEquals(0.05, TimelineCameraFollower.MAX_DT_SECONDS) // F:353
-        assertEquals(680.0, TimelineCameraFollower.RETURN_AFTER_BROWSE_MS) // R:2640
-        assertEquals(460.0, TimelineCameraFollower.RETURN_AFTER_TAP_MS) // R:2512
+        // R:2640 is the Resume Sync button's glide back, not a timed return: the original's Timeline has none (its only
+        // other resume is a word tap, R:2512). Our timed return after a browse reuses the 680 ms glide.
+        assertEquals(680.0, TimelineCameraFollower.RESUME_SYNC_RETURN_MS) // R:2640, Resume Sync button
+        assertEquals(460.0, TimelineCameraFollower.RETURN_AFTER_TAP_MS) // R:2512, tap on a word
+        assertEquals(4500, LyricsMotionTokens.KINETIC_RESUME_MS) // chosen: the Kinetic style's timed return (no Timeline source)
     }
 
     @Test
     fun ringOnAConnector() {
         assertEquals(0.14, TimelineCamera.CONNECTOR_EXIT_END) // R:1894
         assertEquals(0.85, TimelineCamera.CONNECTOR_CURVE_END) // R:1912
-        assertEquals(0.76, TimelineCamera.GLIDE_START) // V:202700 (the ring's glide to the next word)
+        // V:202700: the ring's glide to the next word, on the start-to-next-start fraction (TimelinePlaybackInterpolator.java:71)
+        assertEquals(0.76, TimelineCamera.GLIDE_START)
         assertEquals(0.72, TimelineInterpolator.CONNECTOR_START_FRACTION) // TimelinePlaybackInterpolator.java:89-90
         assertEquals(0.3, TimelineInterpolator.INSTRUMENTAL_WINDOW_SHARE) // TimelinePlaybackInterpolator.java:78
         assertEquals(180.0, TimelineInterpolator.MIN_CONNECTOR_WINDOW_MS) // TimelinePlaybackInterpolator.java:78
@@ -141,6 +146,9 @@ class TimelineSpecTest {
         assertEquals(1.08f, TimelineBackdropSpec.PLAIN_SCALE, eps) // A:115-116
         assertEquals(0.62f, TimelineBackdropSpec.WASH_TOP_ALPHA, eps) // V:6997
         assertEquals(0xFF07090F, TimelineBackdropSpec.WASH_MIDDLE) // V:6997
+        // TimelineArtworkBackdrop's bytecode (its Java body is not decompiled, V:6981): Box(background 0xFF06070A) holding
+        // AnimatedContent (the artwork) and then Box(fillMaxSize.drawBehind { wash, halo }), so the wash and halo are on top.
+        assertEquals(0xFF06070A, TimelineBackdropSpec.BASE)
         assertEquals(0.48f, TimelineBackdropSpec.WASH_MIDDLE_STOP, eps) // V:6997
         assertEquals(0.42f, TimelineBackdropSpec.WASH_MIDDLE_ALPHA, eps) // V:6997
         assertEquals(0.74f, TimelineBackdropSpec.WASH_BOTTOM_ALPHA, eps) // V:6997

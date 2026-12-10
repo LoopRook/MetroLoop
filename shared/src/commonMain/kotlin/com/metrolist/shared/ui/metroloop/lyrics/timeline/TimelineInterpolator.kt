@@ -107,7 +107,10 @@ class TimelineInterpolator(
         val word = words[wordIndex]
         val start = word.startMs.toDouble()
         val fraction = clamp01((pos - start) / (max(word.endMs.toDouble(), start + MIN_WORD_SPAN_MS) - start))
-        val nextWord = words.getOrNull(wordIndex + 1)
+        // The glide runs from the word's start to the next word's start, across any gap between them, as the original's ring
+        // does (its glide input is the phrase rail fraction, made from this span, not the word's own fraction). A next word
+        // that starts no later than this one does not count.
+        val nextWord = words.getOrNull(wordIndex + 1)?.takeIf { it.startMs > word.startMs }
         val glideEnd =
             when {
                 nextWord != null -> nextWord.startMs.toDouble()

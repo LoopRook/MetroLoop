@@ -365,7 +365,14 @@ class TimelineCameraFollower {
         const val FIRST_DT_SECONDS = 0.016
         const val MIN_DT_SECONDS = 0.001
         const val MAX_DT_SECONDS = 0.05
-        const val RETURN_AFTER_BROWSE_MS = 680.0
+
+        /**
+         * The original's Resume Sync button glides back in this long. That view has no timed return of its own; ours (Kinetic's
+         * rule, see TimelineLyricsView) reuses this glide.
+         */
+        const val RESUME_SYNC_RETURN_MS = 680.0
+
+        /** The glide back after a tap on a word seeks there. */
         const val RETURN_AFTER_TAP_MS = 460.0
 
         /** The share of the remaining way a value moves in [dtSeconds] at [rate] per second: `1 - exp(-rate * dt)`. */

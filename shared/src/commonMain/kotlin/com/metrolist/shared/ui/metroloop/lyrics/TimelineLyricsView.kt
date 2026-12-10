@@ -71,15 +71,17 @@ import com.metrolist.shared.ui.components.lyrics.words.isSameLyricsText
 import com.metrolist.shared.ui.metroloop.lyrics.core.LyricsFace
 import com.metrolist.shared.ui.metroloop.lyrics.core.LyricsTypeRules
 import com.metrolist.shared.ui.metroloop.lyrics.core.rememberInterFontFamily
+import com.metrolist.shared.ui.metroloop.lyrics.kinetic.KineticBrowseIdle
 import com.metrolist.shared.ui.metroloop.lyrics.timeline.LyricsBackdropSignal
 import com.metrolist.shared.ui.metroloop.lyrics.timeline.TIMELINE_NO_HIT
 import com.metrolist.shared.ui.metroloop.lyrics.timeline.TimelineBackdrop
+import com.metrolist.shared.ui.metroloop.lyrics.timeline.TimelineBuildKey
+import com.metrolist.shared.ui.metroloop.lyrics.timeline.TimelineBuilt
 import com.metrolist.shared.ui.metroloop.lyrics.timeline.TimelineDrawCache
 import com.metrolist.shared.ui.metroloop.lyrics.timeline.TimelinePlan
 import com.metrolist.shared.ui.metroloop.lyrics.timeline.TimelineStage
 import com.metrolist.shared.ui.metroloop.lyrics.timeline.TimelineTextCache
 import com.metrolist.shared.ui.metroloop.lyrics.timeline.TimelineViewSpec
-import com.metrolist.shared.ui.metroloop.lyrics.timeline.TimelineWorld
 import com.metrolist.shared.ui.metroloop.lyrics.timeline.TimelineWorldLayout
 import com.metrolist.shared.ui.metroloop.lyrics.timeline.buildTimelinePlan
 import com.metrolist.shared.ui.metroloop.lyrics.timeline.drawTimelineRibbon
@@ -87,6 +89,7 @@ import com.metrolist.shared.ui.metroloop.lyrics.timeline.drawTimelineWords
 import com.metrolist.shared.ui.metroloop.lyrics.timeline.rememberTimelinePalette
 import com.metrolist.shared.ui.metroloop.lyrics.timeline.resolveTimelineMetrics
 import com.metrolist.shared.ui.metroloop.lyrics.timeline.timelineAnchorYDp
+import com.metrolist.shared.ui.metroloop.lyrics.timeline.timelineBuildFor
 import com.metrolist.shared.ui.metroloop.lyrics.timeline.timelineEdgeFadeStops
 import com.metrolist.shared.ui.metroloop.lyrics.timeline.timelineHitPhrase
 import com.metrolist.shared.ui.metroloop.lyrics.timeline.timelineHitWord
@@ -234,33 +237,39 @@ internal fun TimelineLyricsView(params: LyricsHostParams) {
                     wordStyle(FontFamily.SansSerif, metrics.primaryTextSp, metrics.primaryLineHeightSp),
                 )
             }
-        // The ribbon needs every word's width. New words are measured a few dozen per frame, so opening a long song never
-        // stalls a frame; the plan, its faces and its layout are published together once all are measured (a rebuild of
-        // words already measured lands on the next frame).
-        val built by produceState<TimelineBuilt?>(null, plan, metrics, textCache, widthDp) {
-            val faces = Array(plan.size) { LyricsTypeRules.faceFor(plan.phrases[it].text) }
-            var fresh = 0
-            val widths = ArrayList<List<Float>>(plan.size)
-            for (i in plan.phrases.indices) {
-                val phrase = plan.phrases[i]
-                if (phrase.isInstrumental) {
-                    widths.add(emptyList())
-                    continue
+        // The ribbon needs every word's width. When every word is already measured (an offset change, a new size) the ribbon
+        // is built at once. Otherwise new words are measured a few dozen per frame, so opening a long song never stalls a
+        // frame, and the plan, its faces and its layout are published together once all are measured. Only a build made from
+        // the current key is drawn: while a new song or provider is measured nothing is, never the previous song's ribbon.
+        val buildKey = remember(plan, metrics, textCache, widthDp) { TimelineBuildKey(plan, metrics, textCache, widthDp) }
+        val instant =
+            remember(buildKey) {
+                val faces = timelineFaces(plan)
+                if (timelineAllMeasured(
+                        plan,
+                        faces,
+                        textCache,
+                    )
+                ) {
+                    timelineBuild(buildKey, faces, timelineWidths(plan, faces, textCache, px) {})
+                } else {
+                    null
                 }
-                val row = ArrayList<Float>(phrase.words.size)
-                for (word in phrase.words) {
-                    if (!textCache.has(faces[i], word.text)) fresh++
-                    row.add(textCache.widthDp(faces[i], word.text, px))
-                    if (fresh >= TimelineViewSpec.MEASURE_WORDS_PER_FRAME) {
+            }
+        val measured by produceState<TimelineBuilt?>(null, buildKey) {
+            if (instant != null) return@produceState
+            val faces = timelineFaces(plan)
+            var fresh = 0
+            val widths =
+                timelineWidths(plan, faces, textCache, px) {
+                    if (++fresh >= TimelineViewSpec.MEASURE_WORDS_PER_FRAME) {
                         fresh = 0
                         withFrameNanos { }
                     }
                 }
-                widths.add(row)
-            }
-            value = TimelineBuilt(plan, faces, TimelineWorldLayout.build(plan, widths, metrics, stageWidthDp = widthDp.toDouble()))
+            value = timelineBuild(buildKey, faces, widths)
         }
-        val ready = built ?: return@BoxWithConstraints
+        val ready = instant ?: timelineBuildFor(measured, buildKey) ?: return@BoxWithConstraints
         // The original's anchor (`h / 2 + 0.35 (top - bottom clearance)`); the player keeps its chrome outside this slot, so
         // both clearances are 0 here and the anchor is the middle of the slot.
         val anchorYDp = timelineAnchorYDp(heightDp, 0f, 0f)
@@ -309,20 +318,22 @@ internal fun TimelineLyricsView(params: LyricsHostParams) {
             snapshotFlow { positionState.longValue }.collect { awake = true }
         }
 
-        // Browse: a drag moves the camera along the ribbon. It returns to the ring as Fluid's list does: 600 ms after the touch
-        // with the ring on the stage, otherwise after 5 s.
+        // Browse: a drag moves the camera along the ribbon. The original has no timed return on this view (only a word tap
+        // and its Resume Sync button), so it returns exactly as the Kinetic style does, with Kinetic's own clock: 4.5 s after
+        // the drag ends, only while the song plays (the clock restarts when playback resumes); a fling does not restart it.
         var browsing by remember(stage) { mutableStateOf(false) }
         var touching by remember(stage) { mutableStateOf(false) }
         var flingJob by remember(stage) { mutableStateOf<Job?>(null) }
         val scope = rememberCoroutineScope()
         val velocity = remember { VelocityTracker() }
+        val playingNow by rememberUpdatedState(playing)
         LaunchedEffect(stage, browsing, touching) {
             if (!browsing || touching) return@LaunchedEffect
-            var mark = TimeSource.Monotonic.markNow()
+            val mark = TimeSource.Monotonic.markNow()
+            val idle = KineticBrowseIdle(playingNow)
             while (browsing) {
                 delay(100)
-                if (flingJob?.isActive == true) mark = TimeSource.Monotonic.markNow()
-                if (fluidBrowseShouldEnd(mark.elapsedNow().inWholeMilliseconds, stage.ringOnStage())) {
+                if (idle.shouldEnd(mark.elapsedNow().inWholeMilliseconds, playingNow)) {
                     stage.endBrowse()
                     browsing = false
                     awake = true
@@ -457,12 +468,51 @@ internal fun TimelineLyricsView(params: LyricsHostParams) {
     }
 }
 
-/** A plan with the faces and the ribbon layout made from it, published together so the three always match. */
-private class TimelineBuilt(
-    val plan: TimelinePlan,
-    val faces: Array<LyricsFace>,
-    val world: TimelineWorld,
-)
+private fun timelineFaces(plan: TimelinePlan): Array<LyricsFace> = Array(plan.size) { LyricsTypeRules.faceFor(plan.phrases[it].text) }
+
+/** True when the cache already holds every word of [plan], so the ribbon can be built without measuring. */
+private fun timelineAllMeasured(
+    plan: TimelinePlan,
+    faces: Array<LyricsFace>,
+    textCache: TimelineTextCache,
+): Boolean =
+    plan.phrases.indices.all { i ->
+        val phrase = plan.phrases[i]
+        phrase.isInstrumental || phrase.words.all { textCache.has(faces[i], it.text) }
+    }
+
+/** Every lyric word's width (dp), phrase by phrase; [onNewWord] runs after each word the cache had to measure. */
+private inline fun timelineWidths(
+    plan: TimelinePlan,
+    faces: Array<LyricsFace>,
+    textCache: TimelineTextCache,
+    px: Float,
+    onNewWord: () -> Unit,
+): List<List<Float>> {
+    val widths = ArrayList<List<Float>>(plan.size)
+    for (i in plan.phrases.indices) {
+        val phrase = plan.phrases[i]
+        if (phrase.isInstrumental) {
+            widths.add(emptyList())
+            continue
+        }
+        val row = ArrayList<Float>(phrase.words.size)
+        for (word in phrase.words) {
+            val fresh = !textCache.has(faces[i], word.text)
+            row.add(textCache.widthDp(faces[i], word.text, px))
+            if (fresh) onNewWord()
+        }
+        widths.add(row)
+    }
+    return widths
+}
+
+private fun timelineBuild(
+    key: TimelineBuildKey,
+    faces: Array<LyricsFace>,
+    widths: List<List<Float>>,
+): TimelineBuilt =
+    TimelineBuilt(key, faces, TimelineWorldLayout.build(key.plan, widths, key.metrics, stageWidthDp = key.widthDp.toDouble()))
 
 /** The word style: as the original, the line box centred on the text with nothing trimmed (no font padding is the default). */
 private fun wordStyle(

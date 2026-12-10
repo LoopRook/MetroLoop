@@ -44,6 +44,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import coil3.compose.LocalPlatformContext
 import com.metrolist.shared.settings.MetroLoopLyricsStyle
+import com.metrolist.shared.settings.MetroLoopToggle
+import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.ui.components.BlurredArtworkBackground
 import com.metrolist.shared.ui.metroloop.background.MeshPalette
 import com.metrolist.shared.ui.metroloop.background.MeshPaletteCache
@@ -223,7 +225,7 @@ internal object TimelineBackdropSpec {
     const val BLURRED_ALPHA = 0.72f
     const val BLURRED_SCALE = 1.12f
 
-    /** The artwork where there is no native blur: unblurred, 44% alpha, scaled 1.08. */
+    /** The artwork unblurred (the blur setting off, or no native blur): 44% alpha, scaled 1.08. */
     const val PLAIN_ALPHA = 0.44f
     const val PLAIN_SCALE = 1.08f
 
@@ -245,13 +247,37 @@ internal object TimelineBackdropSpec {
     const val ART_FADE_IN_MS = 680
     const val ART_FADE_OUT_MS = 520
 
-    /** Under everything, an opaque base (chosen: the original's body is not recovered; the wash's middle colour). */
-    const val BASE = 0xFF07090F
+    /**
+     * Under everything, an opaque base. The body is not decompiled, but its bytecode shows the order: a full-size box with this
+     * background, then the artwork, then a sibling full-size box whose drawBehind paints the wash and the halo over it.
+     */
+    const val BASE = 0xFF06070A
 }
 
+/** How the backdrop draws the artwork: blur radius (pixels), alpha and scale. */
+internal data class TimelineArtworkLook(
+    val blurPx: Float,
+    val alpha: Float,
+    val scale: Float,
+)
+
 /**
- * The Timeline backdrop, opaque and full size, as the original: the artwork (blurred where the platform blurs natively, else
- * plain and fainter), the three-stop wash over it and one soft halo. Static: it only redraws while its palette fades to a new
+ * The original blurs the artwork only when its lyrics-blur setting is on and the platform blurs natively (A:51); Timeline has
+ * no blurred lines, so this is all the "Blur unfocused lines" setting changes here. Otherwise the artwork is plain and fainter.
+ */
+internal fun timelineArtworkLook(
+    blurSetting: MetroLoopToggle,
+    nativeBlur: Boolean,
+): TimelineArtworkLook =
+    if (blurSetting != MetroLoopToggle.OFF && nativeBlur) {
+        TimelineArtworkLook(TimelineBackdropSpec.BLUR_PX, TimelineBackdropSpec.BLURRED_ALPHA, TimelineBackdropSpec.BLURRED_SCALE)
+    } else {
+        TimelineArtworkLook(0f, TimelineBackdropSpec.PLAIN_ALPHA, TimelineBackdropSpec.PLAIN_SCALE)
+    }
+
+/**
+ * The Timeline backdrop, opaque and full size, as the original: the base colour, the artwork (blurred when the blur setting
+ * is on and the platform blurs natively, else plain and fainter), then the three-stop wash and one soft halo over it. Static: it only redraws while its palette fades to a new
  * song or a new artwork fades in.
  */
 @Composable
@@ -260,7 +286,7 @@ internal fun TimelineBackdrop(
     modifier: Modifier = Modifier,
 ) {
     val palette = rememberTimelinePalette(artworkUrl)
-    val blur = supportsNativeBlur()
+    val look = timelineArtworkLook(Settings.shared.metroLoopLyricsBlur, supportsNativeBlur())
     val scale = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
     val motionOn = motionEnabled(scale, rememberReducedMotion())
     Box(modifier.background(Color(TimelineBackdropSpec.BASE))) {
@@ -282,12 +308,11 @@ internal fun TimelineBackdrop(
                     url = url,
                     modifier =
                         Modifier.fillMaxSize().graphicsLayer {
-                            val s = if (blur) TimelineBackdropSpec.BLURRED_SCALE else TimelineBackdropSpec.PLAIN_SCALE
-                            scaleX = s
-                            scaleY = s
-                            alpha = if (blur) TimelineBackdropSpec.BLURRED_ALPHA else TimelineBackdropSpec.PLAIN_ALPHA
+                            scaleX = look.scale
+                            scaleY = look.scale
+                            alpha = look.alpha
                         },
-                    blurRadiusPx = if (blur) TimelineBackdropSpec.BLUR_PX else 0f,
+                    blurRadiusPx = look.blurPx,
                 )
             } else {
                 Box(Modifier.fillMaxSize())
