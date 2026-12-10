@@ -2,15 +2,34 @@
 
 MetroLoop's player work lives in fork-owned files under `shared/src/*/kotlin/com/metrolist/shared/ui/metroloop/`, which never conflict. The rest is a small set of hooks inside upstream files, each marked with a `// MetroLoop:` comment.
 
-Line numbers below are from `main` at `bdabcf56`. They move when upstream lands; always re-run the grep after a merge.
+Line numbers below are from `main` at `bdabcf56`, except in the sections a later task changed (those give the task and are current as of it; T32 rechecked the T31, T32 and newly listed sections). They move when upstream lands, so refresh them after every merge.
 
-```powershell
-git -C C:/dev/wt/t10-docs grep -n "MetroLoop:"
-```
+**Refreshing the line numbers** (run in the worktree; any shell):
+
+1. Every tagged line, by file: `git grep -n "MetroLoop:" -- . ":!**/metroloop/**"`. Fork-owned files (the `MetroLoop (Metrolist fork)` header) are listed in NOTICE.md, not here; skip them. The workflows' tags are described in `ci.md`.
+2. For one file: `git grep -n "MetroLoop:" -- <path>`, then copy the numbers into that file's table. A row named by code (for example `` `ml.lyricsBackdropCovers` ``) needs no number; search for the code.
+3. The tagged-line count of a file: `git grep -c "MetroLoop:" -- <path>`.
+4. Untagged edits: `git diff --stat $(git merge-base HEAD upstream/main) HEAD -- . ":!**/metroloop/**"` lists every upstream file the fork has changed. Each must have a section below or a row in the untagged table; `git diff -U0 <merge-base> HEAD -- <path>` gives the line numbers.
 
 As of T31, `PlayerScreen.kt` has 58 tagged lines (T17 left 52, T21 added 1, T22 added 2, T31 added 3 and changed 1); the other files below are unchanged by T17. Their counts in the tables are from `bdabcf56`.
 
 ## Hook list
+
+### `androidApp/src/main/kotlin/com/metrolist/android/di/AppModule.kt` (Automix)
+
+| Lines | Purpose |
+|---|---|
+| 14, 30–32, 45 | Imports (untagged): `AutomixAnalysisScheduler`, `AnalysisStore`, `FileAnalysisDirectory`, `Settings`, `java.io.File`. |
+| 80 | `SongDownloadManager(onDownloaded = ...)`: a finished download is handed to the Automix analysis scheduler (untagged). |
+| 84–99 | `// MetroLoop: Automix analysis cache, shared with the planner.`: the `AnalysisStore` (files under `automix_analysis`) and `AutomixAnalysisScheduler` singletons; the scheduler runs only while `metroLoopAutomix` is on. |
+
+### `androidApp/src/main/kotlin/com/metrolist/android/playback/AndroidPlaybackPlayer.kt` (T15, Automix)
+
+| Lines | Purpose |
+|---|---|
+| 14, 41–42 | T15: `playedAudioFormat`, the format the player selected for the current song (tagged import and KDoc). |
+| 114–121 | Automix (untagged): `holdNextPlaybackAtStart` takes a position (default 0, so upstream callers are unchanged), and `releaseNextPlaybackHold`. |
+| 125–137 | `// MetroLoop: Automix phase B.`: `setNextPlaybackRate`, `setPrimaryPlaybackRate` and `setAutomixPollLead`, implemented in `ExoPlaybackPlayer.kt`. |
 
 ### `androidApp/src/main/kotlin/com/metrolist/android/playback/AndroidQueueTransitions.kt` (T12)
 
@@ -247,10 +266,25 @@ Merge notes:
 
 | Lines | Purpose |
 |---|---|
-| 363 | Calls `metroLoopStyleGroup(settings)` in the Appearance page, non-desktop block. |
+| 363 | Calls `metroLoopStyleGroup(settings, host)` in the Appearance page, non-desktop block. Since T32 the lyrics style and its blur are not in it: they are on the Lyrics page (see `LyricsSettingsRegistration.kt`). |
 | `disableAnimatedArtworkOnMobileData` switch (T36) | The description points at `metroloop_animated_artwork_mobile_data_desc` in `metroloop_strings.xml` instead of upstream's `disable_animated_artwork_on_mobile_data_desc`, which does not mention Canvas videos. One tagged line (`// MetroLoop: Canvas wording`); the title is upstream's. If a merge conflicts here, take upstream's block and re-apply the one line. The upstream string stays in `strings.xml`, unused by this switch. |
 
+### `shared/src/commonMain/kotlin/com/metrolist/shared/ui/settings/LyricsSettingsPreview.kt` (T32, lyrics style)
+
+The preview at the top of the Lyrics page follows the chosen lyrics style. Seven tagged lines; the fork side is `ui/metroloop/lyrics/LyricsPreview.kt`.
+
+| Lines | Purpose |
+|---|---|
+| 58–59 | Imports of `MetroLoopLyricsPreviewNote` and `metroLoopLyricsPreview`. |
+| 179–180 | `@Suppress("ktlint")` and `val mlStyle = metroLoopLyricsPreview(...)`: the chosen style's content for the preview (Fluid, with the preview's lyrics and clock, or the playing song's), or null. The call is kept on one line on purpose (`@Suppress("ktlint")`), so a merge shows it as one line. Null for Metrolist, Kinetic, Timeline, unsynced lyrics and any window but the portrait phone. |
+| 184 | `MetroLoopLyricsPreviewNote()` under the "Preview" label: one note when the preview cannot show the chosen style (Kinetic and Timeline fill the whole player; any style outside the portrait phone). Draws nothing otherwise. |
+| 214–215 | A `when` branch before `else`: `mlStyle != null -> { mlStyle() }` (its closing brace is untagged), so Metrolist's `LyricsView` is not drawn while the style is. |
+
+Merge note: the call passes the preview's own values by position (`useCurrentLyrics`, the lyrics, agents, `provider`, `timingOffsetMs`, `position`, `currentPosition`, `positionReader`, `isPlaying`, `previewPlaying`, `playbackSpeed`, `songId`, `isCasting`, `isBuffering`, `onSeek`, and a lambda that sets `seekPosition`). If upstream renames one, the call stops compiling; pass the new name. The `key(...)` list of the `else` branch is upstream's and was not changed. Do not turn the branch into an early `return@key` inside `else`: a non-local return out of that inline composable block fails dexing for Android (`$$$$$NON_LOCAL_RETURN$$$$$`).
+
 ### `shared/src/commonMain/kotlin/com/metrolist/shared/ui/settings/LyricsSettingsRegistration.kt` (T22, lyrics style)
+
+Line 66 (T32): `metroLoopLyricsGroup(settings, host)`, the first line of the Lyrics page, registers the "Lyrics" group with the lyrics style choice (`metroloopLyricsStyle`) and "Blur unfocused lines" (`metroloopLyricsBlur`). They used to sit in Appearance > MetroLoop style; that group is gone from there, so there is one place, and the settings search (built from the registry) finds them here. The stored keys `metroloop_lyrics_style` and `metroloop_lyrics_blur` did not change. The function is in `MetroLoopSettingsRegistration.kt`; it registers nothing on desktop. `SettingsOrdering.kt` puts the group first.
 
 Up to eight Metrolist rows are locked while a fork lyrics style is **ready** (its renderer has landed) and does not read them: six under Fluid, all eight under Kinetic and Timeline. The lock is **static**: the settings page has no song context, so it cannot know whether the style draws for the song on screen. Metrolist's own view still draws, and still reads these rows, for unsynced, placeholder and loading lyrics, landscape, tablets and the fullscreen sheet. The lock text says so (`isLyricsRowOverridden`, which takes the host's readiness set, so nothing locks while a style is still a stub). Each locked row has the same three tagged lines: a `val xLock = metroLoopRowLock(settings, host, MetroLoopOverriddenRow.LYRICS_…, <its own description>)` before the row, then `description = xLock.description` and `enabled = xLock.enabled` inside it. One import is tagged too. Find them with `git grep -n "MetroLoop: lyrics style" -- shared/src/commonMain/kotlin/com/metrolist/shared/ui/settings/LyricsSettingsRegistration.kt`. The lock text is "Not used by the <Style> lyrics style".
 
@@ -283,6 +317,13 @@ Phase B: `metroLoopBetweenSongsRow` (in `MetroLoopSettingsRegistration.kt`) adds
 
 Merge notes: the function and the choice are in `MetroLoopSettingsRegistration.kt`; the row keeps the id `crossfadeEnabled`. If upstream changes the switch's text or behaviour, copy the change into the non-Android branch of `metroLoopBetweenSongsRow`. The Between songs choice used to sit in Appearance > MetroLoop style; that group, its order entry and its string are gone.
 
+### `shared/src/commonMain/kotlin/com/metrolist/shared/ui/settings/SettingsOrdering.kt` (MetroLoop style, T32)
+
+| Lines | Purpose |
+|---|---|
+| 11–16 | Appearance: the MetroLoop style groups (`metroloopStyle`, `metroloopLayout`, `metroloopBackground`, `metroloopMotion`, `metroloopProgressBar`) right after `theme`. One tagged comment line; the five ids are untagged. |
+| 30 | Lyrics: `"metroloopLyrics"` first in the page's order, so the lyrics style sits right under the preview (T32, tagged). |
+
 ### `shared/src/commonMain/kotlin/com/metrolist/shared/viewmodels/PlayerViewModel.kt` (song-change transition)
 
 | Lines | Purpose |
@@ -296,6 +337,7 @@ Some of these carry no `// MetroLoop:` tag, so grep alone will miss them. Verify
 
 | File | Where | Change |
 |---|---|---|
+| `androidApp/src/main/kotlin/com/metrolist/android/playback/SongDownloadManager.kt` | 65, 323, 558–566 | Automix: an `onDownloaded` listener (default no-op), called after a download is stored and not cancelled, through `notifyDownloaded`, which logs and swallows a listener failure so it never fails the download. `AppModule.kt` passes the Automix analysis scheduler. |
 | `androidApp/build.gradle.kts` | `import java.util.Properties`; the `branding` block (`brand(key)`) | T19: reads `metroloop.properties`. Followed by the `sharedAppName` check (`app_name` equals `displayName`, parsed with the DOM parser, so attribute order does not matter) and the `iconResource` existence check. Line numbers are left out on purpose: they move with every upstream edit, so search for these names. |
 | `androidApp/build.gradle.kts` | `applicationId = brand("appId")` | The value is `com.metroloop.music`, from `metroloop.properties`. Tagged. |
 | `androidApp/build.gradle.kts` | `buildConfigField("String", "RELEASE_APK_NAME", ...)` and `manifestPlaceholders["appIcon"]` | The updater's asset name and the launcher icon placeholder. Tagged. |

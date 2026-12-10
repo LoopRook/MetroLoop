@@ -55,6 +55,8 @@ import com.metrolist.shared.repository.isLocalLyricsProvider
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.ui.components.lyrics.LyricsView
 import com.metrolist.shared.ui.components.withPlaybackAnimationFrame
+import com.metrolist.shared.ui.metroloop.lyrics.MetroLoopLyricsPreviewNote // MetroLoop: lyrics style
+import com.metrolist.shared.ui.metroloop.lyrics.metroLoopLyricsPreview // MetroLoop: lyrics style
 import com.metrolist.shared.viewmodels.PlayerViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
@@ -173,9 +175,13 @@ fun LyricsSettingsPreview(
     val displayedProvider = if (isLocalLyricsProvider(provider)) stringResource(Res.string.local) else provider
     val providerText = displayedProvider?.let { stringResource(Res.string.lyrics_provided_by, it) }.orEmpty()
     val loadingText = stringResource(Res.string.loading)
+
+    @Suppress("ktlint") // MetroLoop: lyrics style
+    val mlStyle = metroLoopLyricsPreview(useCurrentLyrics, if (useCurrentLyrics) currentLyrics else lyrics, if (useCurrentLyrics) currentAgents else document?.agents.orEmpty(), provider, timingOffsetMs, position, currentPosition, positionReader, isPlaying, previewPlaying, playbackSpeed, songId, isCasting, isBuffering, onSeek) { seekPosition = it } // MetroLoop: lyrics style
     Surface(modifier, shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
         Column {
             Text(stringResource(Res.string.preview), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(16.dp))
+            MetroLoopLyricsPreviewNote() // MetroLoop: lyrics style
             when {
                 !useCurrentLyrics && loading -> {
                     Column(
@@ -203,6 +209,10 @@ fun LyricsSettingsPreview(
                         Text(noLyrics)
                         TextButton(onClick = { attempt++ }, shapes = ButtonDefaults.shapes()) { Text(stringResource(Res.string.retry)) }
                     }
+                }
+
+                mlStyle != null -> { // MetroLoop: lyrics style
+                    mlStyle() // MetroLoop: lyrics style
                 }
 
                 else -> {

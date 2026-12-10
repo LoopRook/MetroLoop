@@ -23,6 +23,7 @@ import com.metrolist.shared.settings.MetroLoopLyricsStyle
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.ui.LocalIsTv
 import com.metrolist.shared.viewmodels.PlayerViewModel
+import kotlinx.coroutines.flow.StateFlow
 
 /** The inputs of Metrolist's `LyricsViewWithPosition`, passed on unchanged to the style that draws. Built only when one does. */
 @Stable
@@ -39,6 +40,26 @@ internal class LyricsHostParams(
     val isCasting: Boolean,
     val isBuffering: Boolean,
     val modifier: Modifier,
+)
+
+/**
+ * What a style reads about playback besides the lyrics. The player fills it from its view model; the Lyrics settings preview (T32)
+ * fills it from its own clock, so the same style code draws in both.
+ */
+@Stable
+internal class LyricsPlayback(
+    val songKey: String?,
+    val isPlaying: Boolean,
+    val playbackSpeed: Float,
+    val positionFlow: StateFlow<Long>,
+    val positionReader: () -> Long,
+    /** False while the player is hidden: the position stops updating and the list stops following. */
+    val active: Boolean,
+    val isCasting: Boolean,
+    val isBuffering: Boolean,
+    val providerUrl: String?,
+    /** Long press on a line (share or copy), or null where there is none. */
+    val shareLyrics: ((String) -> Unit)?,
 )
 
 /**
