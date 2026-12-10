@@ -26,7 +26,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -63,6 +62,7 @@ import com.metrolist.shared.ui.components.lyrics.rememberSmoothLyricsPositionSta
 import com.metrolist.shared.ui.components.lyrics.resolveLyricsTextColor
 import com.metrolist.shared.ui.metroloop.lyrics.core.StyledRow
 import com.metrolist.shared.ui.metroloop.lyrics.core.buildStyledRows
+import com.metrolist.shared.ui.metroloop.lyrics.core.rememberAtPosition
 import com.metrolist.shared.ui.player.LocalPlayerPlatform
 import com.metrolist.shared.ui.player.LocalPlayerPositionActive
 import com.metrolist.shared.ui.player.LyricsViewWithPosition
@@ -179,9 +179,9 @@ internal fun FluidLyrics(
 
     val lyricOffsetMs =
         remember(timingOffsetMs, globalOffsetMs) { LyricsUtils.combinedLyricsOffsetMs(timingOffsetMs, globalOffsetMs) }
-    val activeMask by remember(rows) { derivedStateOf { fluidActiveMask(rows, positionState.longValue) } }
-    val primaryIndex by remember(rows) { derivedStateOf { fluidPrimaryIndex(rows, positionState.longValue) } }
-    val focusIndex by remember(rows) { derivedStateOf { fluidFocusIndex(rows, positionState.longValue) } }
+    val activeMask by rememberAtPosition(rows, positionState) { fluidActiveMask(rows, it) }
+    val primaryIndex by rememberAtPosition(rows, positionState) { fluidPrimaryIndex(rows, it) }
+    val focusIndex by rememberAtPosition(rows, positionState) { fluidFocusIndex(rows, it) }
     val songHasEndLane = remember(rows) { fluidSongHasEndLane(rows) }
 
     val motionScale = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
