@@ -96,4 +96,59 @@ class HomeBMetricsTest {
         assertEquals(1148f, noToday.first { it.part == HomeBPart.WEB }.top)
         assertTrue(homeBSections(HomePicksState(), HomeTopButtons.WITH_NAMES).isEmpty())
     }
+
+    @Test
+    fun topRowIsNeverOverAPart() {
+        val noMix = full.copy(mix = null)
+        for (top in HomeTopButtons.entries) {
+            val shift = if (top == HomeTopButtons.ICONS_ONLY) 46f else 0f
+            val first = homeBSections(noMix, top).first()
+            assertEquals(HomeBPart.TODAY, first.part)
+            assertEquals(92f - shift, first.top)
+            assertEquals(92f - shift, homeBSections(HomePicksState(web = full.web), top).first().top)
+        }
+        assertEquals(1138f, homeBSections(noMix, HomeTopButtons.WITH_NAMES).first { it.part == HomeBPart.WEB }.top)
+    }
+
+    @Test
+    fun theWebOnlyOverlapsNewWhenNewIsThere() {
+        val noReleases = homeBSections(full.copy(releases = emptyList()), HomeTopButtons.WITH_NAMES)
+        assertEquals(1282f, noReleases.first { it.part == HomeBPart.WEB }.top)
+        val iconsNoToday = homeBSections(full.copy(today = emptyList()), HomeTopButtons.ICONS_ONLY)
+        assertEquals(656f, iconsNoToday.first { it.part == HomeBPart.NEW }.top)
+    }
+
+    @Test
+    fun theLayoutIsHeldWhileLoading() {
+        val before = homeBSections(full.copy(mix = null), HomeTopButtons.WITH_NAMES)
+        val held = stableSections(before, full, HomeTopButtons.WITH_NAMES, loading = true)
+        assertEquals(before, held)
+        val after = stableSections(before, full, HomeTopButtons.WITH_NAMES, loading = false)
+        assertEquals(homeBSections(full, HomeTopButtons.WITH_NAMES), after)
+    }
+
+    @Test
+    fun theFirstStateIsTakenEvenWhileLoading() {
+        val first = stableSections(null, full.copy(mix = null), HomeTopButtons.WITH_NAMES, loading = true)
+        assertEquals(listOf(HomeBPart.MIX, HomeBPart.TODAY, HomeBPart.NEW, HomeBPart.WEB), first.map { it.part })
+        val saved = stableSections(emptyList(), full, HomeTopButtons.WITH_NAMES, loading = true)
+        assertEquals(homeBSections(full, HomeTopButtons.WITH_NAMES), saved)
+    }
+
+    @Test
+    fun theMixSlotIsReservedWhileTheFirstRefreshRunsWithNothing() {
+        val reserved = stableSections(null, HomePicksState(loading = true), HomeTopButtons.WITH_NAMES, loading = true)
+        assertEquals(listOf(HomeBSection(HomeBPart.MIX, 0f, 692f)), reserved)
+        assertTrue(drawnSections(reserved, HomePicksState(loading = true)).isEmpty())
+        assertTrue(stableSections(null, HomePicksState(), HomeTopButtons.WITH_NAMES, loading = false).isEmpty())
+    }
+
+    @Test
+    fun dataInAHeldSlotDrawsAndDataWithoutASlotWaits() {
+        val layout = homeBSections(full.copy(mix = null), HomeTopButtons.WITH_NAMES)
+        assertEquals(listOf(HomeBPart.TODAY, HomeBPart.NEW, HomeBPart.WEB), drawnSections(layout, full).map { it.part })
+        val reserved = listOf(HomeBSection(HomeBPart.MIX, 0f, 692f))
+        assertEquals(listOf(HomeBPart.MIX), drawnSections(reserved, full).map { it.part })
+        assertTrue(drawnSections(layout, full.copy(today = emptyList())).none { it.part == HomeBPart.TODAY })
+    }
 }

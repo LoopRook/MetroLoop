@@ -10,6 +10,7 @@ import com.metrolist.shared.db.MusicDatabase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.datetime.TimeZone
 import kotlin.time.Clock
 
@@ -20,6 +21,11 @@ object HomePicksHolder {
 
     /** Where the style B page was scrolled to, kept for the life of the app. */
     var scrollValue: Int = 0
+
+    /** Runs [block] in the process scope, so it finishes even if the page that asked for it is left. */
+    fun launch(block: suspend () -> Unit) {
+        scope.launch { block() }
+    }
 
     /** The picks for [database]; a new one is made only if the database is not the one used before. */
     fun get(database: MusicDatabase): HomePicks {

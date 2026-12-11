@@ -107,12 +107,16 @@ fun HomeBPage(
         val viewportHeight = maxHeight
         val metrics = remember(maxWidth) { homeBMetrics(maxWidth.value) }
         val density = LocalDensity.current
-        val sections = remember(state.mix, state.today, state.releases, state.web, top) { homeBSections(state, top) }
+        // The layout last used, so sections do not move while picks are still arriving.
+        val layoutHolder = remember(top) { arrayOfNulls<List<HomeBSection>>(1) }
+        val layout = stableSections(layoutHolder[0], state, top, state.loading)
+        layoutHolder[0] = layout
+        val sections = drawnSections(layout, state)
         val iconsOnly = top == HomeTopButtons.ICONS_ONLY
         val shift = if (iconsOnly) HOME_B_ICONS_ONLY_SHIFT else 0f
         val statusInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         val rowEnd = if (iconsOnly) ROW_ICONS_ONLY_BAND_TOP + ROW_BAND_HEIGHT else HOME_B_TOP_ROW_HEIGHT
-        val contentEnd = maxOf(sections.maxOfOrNull { it.top + it.height + shift } ?: 0f, rowEnd)
+        val contentEnd = maxOf(layout.maxOfOrNull { it.top + it.height + shift } ?: 0f, rowEnd)
         val pxPerUnit = density.density * metrics.scale
         val scrollUnits: () -> Float = { scroll.value / pxPerUnit }
         Box(

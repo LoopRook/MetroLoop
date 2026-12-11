@@ -10,6 +10,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.metrolist.shared.settings.HomeTopButtons
 import com.metrolist.shared.ui.metroloop.home.picks.HomePicksState
+import com.metrolist.shared.ui.metroloop.home.picks.YourMix
 
 /** The phone width the mockup was drawn for. */
 const val HOME_B_DESIGN_WIDTH = 392f
@@ -86,7 +87,8 @@ fun homeBSections(
 ): List<HomeBSection> {
     val shift = if (top == HomeTopButtons.ICONS_ONLY) HOME_B_ICONS_ONLY_SHIFT else 0f
     val out = ArrayList<HomeBSection>(4)
-    var y = 0f - shift
+    // Your Mix holds the top row inside its own 692; any other first part gets the row's 92 reserved in front of it.
+    var y = 0f - shift + (if (state.mix == null) HOME_B_TOP_ROW_HEIGHT else 0f)
     if (state.mix != null) {
         out += HomeBSection(HomeBPart.MIX, y, MIX_HEIGHT)
         y += MIX_HEIGHT
@@ -106,3 +108,40 @@ fun homeBSections(
     }
     return out
 }
+
+/** True when [state] has something for [part] to draw. */
+fun homeBPartHasData(
+    part: HomeBPart,
+    state: HomePicksState,
+): Boolean =
+    when (part) {
+        HomeBPart.MIX -> state.mix != null
+        HomeBPart.TODAY -> state.today.isNotEmpty()
+        HomeBPart.NEW -> state.releases.isNotEmpty()
+        HomeBPart.WEB -> state.web != null
+    }
+
+/**
+ * The layout to use now. Nothing may jump while picks are still arriving, so the layout last used ([previous]) is kept
+ * while [loading]. A new layout is taken when loading has ended, or when nothing has been laid out yet and there is
+ * something to lay out. While the very first refresh runs with nothing to show, the Your Mix slot is reserved.
+ */
+fun stableSections(
+    previous: List<HomeBSection>?,
+    state: HomePicksState,
+    top: HomeTopButtons,
+    loading: Boolean,
+): List<HomeBSection> {
+    val next = homeBSections(state, top)
+    if (!previous.isNullOrEmpty()) return if (loading) previous else next
+    if (loading && next.none { it.part == HomeBPart.MIX }) {
+        return homeBSections(state.copy(mix = YourMix(leaderId = "", songs = emptyList(), newIds = emptySet())), top)
+    }
+    return next
+}
+
+/** The sections of [layout] that have data: a held slot with no data stays empty, data without a slot waits. */
+fun drawnSections(
+    layout: List<HomeBSection>,
+    state: HomePicksState,
+): List<HomeBSection> = layout.filter { homeBPartHasData(it.part, state) }

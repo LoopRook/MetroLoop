@@ -19,7 +19,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -44,7 +43,6 @@ import com.metrolist.shared.ui.metroloop.home.picks.HomePicksHolder
 import com.metrolist.shared.ui.navigation.LocalNavigator
 import com.metrolist.shared.ui.navigation.Screen
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 
@@ -56,7 +54,6 @@ fun HomeBRoute(
     val database: MusicDatabase = koinInject()
     val picks = remember(database) { HomePicksHolder.get(database) }
     val state by picks.state.collectAsState()
-    val scope = rememberCoroutineScope()
     val navigator = LocalNavigator.current
     val playerConnection = LocalPlayerConnection.current
     val openPlayer = LocalOpenPlayer.current
@@ -110,9 +107,9 @@ fun HomeBRoute(
                     val section = HomeSection(title = mixTitle, items = mix.songs, isListStyle = true)
                     navigator.navigate(Screen.HomeSection(key, section.title, section))
                 },
-                notToday = { kind -> scope.launch { picks.notToday(kind) } },
-                lead = { id -> scope.launch { picks.lead(id) } },
-                goTo = { artist -> scope.launch { picks.goTo(artist) } },
+                notToday = { kind -> HomePicksHolder.launch { picks.notToday(kind) } },
+                lead = { id -> HomePicksHolder.launch { picks.lead(id) } },
+                goTo = { artist -> HomePicksHolder.launch { picks.goTo(artist) } },
             )
         }
     CompositionLocalProvider(LocalHomeBAnimations provides animationsOn) {
