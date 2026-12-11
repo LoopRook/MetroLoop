@@ -7,12 +7,18 @@
 
 package com.metrolist.shared.ui.settings
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import com.metrolist.shared.BuildConfig
 import com.metrolist.shared.generated.resources.*
 import com.metrolist.shared.settings.HomeBarMaterial
@@ -31,6 +37,7 @@ import com.metrolist.shared.ui.metroloop.home.TEXT_CONTRAST
 import com.metrolist.shared.ui.metroloop.home.WALLS_B
 import com.metrolist.shared.ui.metroloop.home.colorAdjustment
 import com.metrolist.shared.ui.metroloop.home.colorToRgbLong
+import com.metrolist.shared.ui.metroloop.home.picks.HomePicksTestDialog // MetroLoop: T47
 import com.metrolist.shared.ui.theme.parseThemeSeedColor
 import com.metrolist.shared.ui.utils.supportsNativeBlur // MetroLoop: T41
 import org.jetbrains.compose.resources.StringResource
@@ -266,6 +273,21 @@ internal fun SettingsPageRegistryBuilder.metroLoopHomeGroup(
                 )
             }
         }
+        var picksOpen by rememberSaveable("metroloopHomePicksTest") { mutableStateOf(false) }
+        custom(
+            id = "metroloopHomePicksTest",
+            title = stringResource(Res.string.metroloop_picks_test_title),
+        ) {
+            Text(
+                text = stringResource(Res.string.metroloop_picks_test_title),
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable { picksOpen = true }
+                        .padding(horizontal = 16.dp, vertical = 20.dp),
+            )
+        }
+        if (picksOpen) HomePicksTestDialog(onDismiss = { picksOpen = false })
     }
 }
 

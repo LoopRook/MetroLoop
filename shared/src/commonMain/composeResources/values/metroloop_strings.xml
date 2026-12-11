@@ -137,4 +137,22 @@
     <string name="metroloop_release_reason_liked_songs">By %1$s. You've liked their songs</string>
     <string name="metroloop_release_reason_similar">%1$s fans like %2$s</string>
     <string name="metroloop_release_reason_on_youtube">New on YouTube Music</string>
+    <!-- T47: the plain test page for today's picks (debug builds only). -->
+    <string name="metroloop_picks_test_title">Today's picks (test)</string>
+    <string name="metroloop_picks_leaders">Leaders</string>
+    <string name="metroloop_picks_mix">Your Mix</string>
+    <string name="metroloop_picks_new">new</string>
+    <string name="metroloop_picks_today">Three for today</string>
+    <string name="metroloop_picks_go_deeper">Go deeper</string>
+    <string name="metroloop_picks_somewhere_near">Somewhere near</string>
+    <string name="metroloop_picks_come_back">Come back</string>
+    <string name="metroloop_picks_not_today">Not today</string>
+    <string name="metroloop_picks_used">You used to play these</string>
+    <string name="metroloop_picks_releases">New this week</string>
+    <string name="metroloop_picks_web">The web</string>
+    <string name="metroloop_picks_sample">Sample starts at %1$d s</string>
+    <string name="metroloop_picks_refresh">Refresh</string>
+    <string name="metroloop_picks_empty">Nothing to show yet.</string>
+    <string name="metroloop_picks_close">Close</string>
+    <string name="metroloop_picks_day">Day: %1$s</string>
 </resources>
