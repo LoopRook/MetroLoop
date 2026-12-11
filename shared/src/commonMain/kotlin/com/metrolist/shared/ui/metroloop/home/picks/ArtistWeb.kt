@@ -72,7 +72,7 @@ fun webStop(
 /**
  * The first song of the popular list the owner does not know, or the first one when they know them all. The sample
  * starts a third of the way in, earlier when it would run past the end, and from the start when the song is no longer
- * than the sample. A song with no known length starts at 30 seconds.
+ * than the sample. A song with no known length starts at 30 seconds. [SongItem.duration] is in seconds.
  */
 fun sampleOf(
     songs: List<SongItem>,
@@ -82,7 +82,7 @@ fun sampleOf(
     val playable = songs.filter { it.id.isNotBlank() && !it.isUnavailable }
     val song = playable.firstOrNull { !facts.knows(it) } ?: playable.firstOrNull() ?: return null
     val sampleMs = seconds.coerceAtLeast(0) * 1000L
-    val durationMs = song.duration?.takeIf { it > 0 } ?: return Sample(song, UNKNOWN_LENGTH_START_MS, sampleMs)
+    val durationMs = song.duration?.takeIf { it > 0 }?.times(1000L) ?: return Sample(song, UNKNOWN_LENGTH_START_MS, sampleMs)
     val lengthMs = minOf(sampleMs, durationMs)
     val startMs = minOf(durationMs / 3, durationMs - lengthMs).coerceAtLeast(0)
     return Sample(song, startMs, lengthMs)

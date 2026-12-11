@@ -139,14 +139,14 @@ class ArtistWebTest {
         assertEquals("u31", sampleOf(popular, facts, 15)?.song?.id)
 
         // The same song under a video ID is known too, and a nameless or unavailable entry is never played.
-        val audio = track("audio", "Known", duration = 200_000)
+        val audio = track("audio", "Known", duration = 200)
         val knownAudio = ListeningFacts(listOf(known(audio)), emptyList(), null)
         val mixed =
             listOf(
                 track("", "No id"),
                 track("gone", "Unavailable").copy(isUnavailable = true),
-                track("video", "Known (Official Video)", duration = 200_000),
-                track("fresh", "Fresh", duration = 200_000),
+                track("video", "Known (Official Video)", duration = 200),
+                track("fresh", "Fresh", duration = 200),
             )
         assertEquals("fresh", sampleOf(mixed, knownAudio, 15)?.song?.id)
 
@@ -160,17 +160,17 @@ class ArtistWebTest {
 
         fun sample(duration: Long?): Sample? = sampleOf(listOf(track("s", "Song", duration)), facts, 15)
 
-        assertEquals(60_000L, sample(180_000)?.startMs)
-        assertEquals(15_000L, sample(180_000)?.lengthMs)
-        assertEquals(3_000L, sample(18_000)?.startMs)
-        assertEquals(15_000L, sample(18_000)?.lengthMs)
-        assertEquals(0L, sample(10_000)?.startMs)
-        assertEquals(10_000L, sample(10_000)?.lengthMs)
+        assertEquals(60_000L, sample(180)?.startMs)
+        assertEquals(15_000L, sample(180)?.lengthMs)
+        assertEquals(3_000L, sample(18)?.startMs)
+        assertEquals(15_000L, sample(18)?.lengthMs)
+        assertEquals(0L, sample(10)?.startMs)
+        assertEquals(10_000L, sample(10)?.lengthMs)
         assertEquals(30_000L, sample(null)?.startMs)
         assertEquals(15_000L, sample(null)?.lengthMs)
 
         // A 10 second sample on an 18 second song still fits from a third in: 6 seconds.
-        val ten = sampleOf(listOf(track("s", "Song", 18_000)), facts, 10)
+        val ten = sampleOf(listOf(track("s", "Song", 18)), facts, 10)
         assertEquals(6_000L, ten?.startMs)
         assertEquals(10_000L, ten?.lengthMs)
     }
