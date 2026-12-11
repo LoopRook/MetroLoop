@@ -108,6 +108,21 @@ class HomeBarMaterialTest {
     }
 
     @Test
+    fun micaTextReadsOnTheBlurredCover() {
+        for ((tag, look) in allLooks(cover = null)) {
+            val paint = homeBarPaint(look, HomeBarMaterial.MICA, cover = null, liveBlur = false)
+            val veil = homeBarMicaVeil(look)
+            val surfaces = listOf(veil.compositeOver(Color.White), veil.compositeOver(Color.Black))
+            val selected = homeBarActiveTabColor(look, paint, HomeBarMaterial.MICA)
+            for (surface in surfaces) {
+                assertTrue(contrastRatio(paint.ink, surface) >= 4.5, "$tag ink on $surface")
+                assertTrue(contrastRatio(paint.inkSoft, surface) >= 3.0, "$tag inkSoft on $surface")
+                assertTrue(contrastRatio(selected, surface) >= 4.5, "$tag selected on $surface")
+            }
+        }
+    }
+
+    @Test
     fun micaAndSolidAreOpaque() {
         for (cover in testCovers + null) {
             for ((tag, look) in allLooks(cover)) {

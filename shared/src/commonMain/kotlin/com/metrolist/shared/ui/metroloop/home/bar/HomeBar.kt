@@ -148,7 +148,7 @@ fun <T> HomeBar(
     val horizontalMargin = if (shape == HomeBarShape.FLOATING) HomeBarFloatingHorizontalMargin else 0.dp
     val outerBottomPadding = if (shape == HomeBarShape.FLOATING) safeSystemBottom + HomeBarFloatingBottomMargin else 0.dp
     val shadowColor = if (look.isDark) ShadowDarkColor else ShadowLightColor
-    val activeTabColor = remember(look, paint) { homeBarActiveTabColor(look, paint) }
+    val activeTabColor = remember(look, paint, material) { homeBarActiveTabColor(look, paint, material) }
     val motionScheme = MaterialTheme.motionScheme
     val motion = remember(motionScheme) { PlayerSheetMotion(motionScheme) }
 

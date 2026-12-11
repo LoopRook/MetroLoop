@@ -15,8 +15,6 @@ import com.metrolist.shared.settings.HomeStyle
 import com.metrolist.shared.ui.metroloop.home.HomeLook
 import com.metrolist.shared.ui.metroloop.home.TEXT_CONTRAST
 import com.metrolist.shared.ui.metroloop.home.mixSrgb
-import com.metrolist.shared.ui.metroloop.home.moveUntilReadable
-import com.metrolist.shared.ui.metroloop.home.readableInk
 import com.metrolist.shared.ui.metroloop.home.walkTowards
 import com.metrolist.shared.ui.theme.contrastRatio
 
@@ -68,7 +66,7 @@ private val StyleADarkSpec =
         solidBase = Color(0xFF17171B),
         solidCoverShare = 0.30f,
         micaBase = Color(0xFF17171B),
-        micaVeil = Color(0x8F15151A),
+        micaVeil = Color(0x9515151A),
         frostedBase = Color(0x9E1A1A1E),
         frostedCustomBase = Color(0xB01A1A1E),
         frostedCustomBgShare = 0.55f,
@@ -98,7 +96,7 @@ private val StyleBDarkSpec =
         solidBase = Color(0xFF17171B),
         solidCoverShare = 0.30f,
         micaBase = Color(0xFF17171B),
-        micaVeil = Color(0x8F15151A),
+        micaVeil = Color(0x9D15151A),
         frostedBase = Color(0xC91A1A1E),
         acrylicBase = Color(0x9915151A),
         acrylicCoverShare = 0.34f,
@@ -159,16 +157,13 @@ fun homeBarPaint(
             }
         }
     val surface = base.compositeOver(look.background)
+    val surfaces = homeBarTextSurfaces(look, effectiveMaterial, surface)
     val preferredInk = if (look.isDark) spec.lightInk else spec.darkInk
-    val ink =
-        if (contrastRatio(preferredInk, surface) >= TEXT_CONTRAST) {
-            preferredInk
-        } else {
-            readableInk(surface, spec.darkInk, spec.lightInk)
-        }
+    val ink = readableInkOn(surfaces, preferredInk, spec.darkInk, spec.lightInk)
+    val worstSurface = surfaces.minBy { contrastRatio(ink, it) }
     val inkSoft =
-        walkTowards(mixSrgb(ink, surface, BAR_SOFT_INK_SHARE), ink) { candidate ->
-            contrastRatio(candidate, surface) >= BAR_SOFT_INK_CONTRAST
+        walkTowards(mixSrgb(ink, worstSurface, BAR_SOFT_INK_SHARE), ink) { candidate ->
+            surfaces.all { contrastRatio(candidate, it) >= BAR_SOFT_INK_CONTRAST }
         }
     return HomeBarPaint(
         base = base,
@@ -179,6 +174,52 @@ fun homeBarPaint(
     )
 }
 
+/**
+ * Surfaces the bar's text sits on: its own base, plus for Mica the veil over pure white and pure black, the extremes a
+ * blurred cover can reach.
+ */
+internal fun homeBarTextSurfaces(
+    look: HomeLook,
+    material: HomeBarMaterial,
+    baseSurface: Color,
+): List<Color> {
+    val surfaces = mutableListOf(baseSurface)
+    if (material == HomeBarMaterial.MICA) {
+        val veil = homeBarMicaVeil(look)
+        surfaces += veil.compositeOver(Color.White)
+        surfaces += veil.compositeOver(Color.Black)
+    }
+    return surfaces
+}
+
+private fun readableInkOn(
+    surfaces: List<Color>,
+    preferred: Color,
+    darkInk: Color,
+    lightInk: Color,
+): Color {
+    if (surfaces.all { contrastRatio(preferred, it) >= TEXT_CONTRAST }) return preferred
+    val chosen = if (minContrast(darkInk, surfaces) >= minContrast(lightInk, surfaces)) darkInk else lightInk
+    return readableOnAll(surfaces, chosen, TEXT_CONTRAST)
+}
+
+private fun minContrast(
+    color: Color,
+    surfaces: List<Color>,
+): Double = surfaces.minOf { contrastRatio(color, it) }
+
+private fun readableOnAll(
+    surfaces: List<Color>,
+    color: Color,
+    minimum: Double,
+): Color {
+    if (surfaces.all { contrastRatio(color, it) >= minimum }) return color
+    val target = if (minContrast(Color.Black, surfaces) >= minContrast(Color.White, surfaces)) Color.Black else Color.White
+    return walkTowards(color, target) { candidate ->
+        surfaces.all { contrastRatio(candidate, it) >= minimum }
+    }
+}
+
 /** Veil drawn over the blurred cover artwork in Mica mode (`.wash:after`). */
 internal fun homeBarMicaVeil(look: HomeLook): Color = barMaterialSpec(look).micaVeil
 
@@ -186,10 +227,12 @@ internal fun homeBarMicaVeil(look: HomeLook): Color = barMaterialSpec(look).mica
 internal fun homeBarActiveTabColor(
     look: HomeLook,
     paint: HomeBarPaint,
+    material: HomeBarMaterial,
 ): Color {
     if (look.style != HomeStyle.HOME_A || !look.isCustom || look.accent == look.ink) return paint.ink
     val surface = paint.base.compositeOver(look.background)
-    return moveUntilReadable(look.accent, surface, TEXT_CONTRAST).color
+    val surfaces = homeBarTextSurfaces(look, material, surface)
+    return readableOnAll(surfaces, look.accent, TEXT_CONTRAST)
 }
 
 private const val BAR_SOFT_INK_SHARE = 0.72f
