@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MetroLoop: a music app in the making</title>
+<meta name="description" content="MetroLoop is a music app for Android with a home screen made for finding something new to play. Tap the phone on this page to try it.">
+<link rel="canonical" href="https://looprook.github.io/MetroLoop/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="MetroLoop">
+<meta property="og:url" content="https://looprook.github.io/MetroLoop/">
+<meta property="og:title" content="MetroLoop: a music app in the making">
+<meta property="og:description" content="A home screen made for finding something new to play. Tap the phone to try it.">
+<meta property="og:image" content="https://looprook.github.io/MetroLoop/share.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The word MetroLoop beside a cluster of shaped record covers.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#c9cacb">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/inter_black.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<clipPath id="flower" clipPathUnits="objectBoundingBox"><path id="fl"/></clipPath>
+<clipPath id="cookie" clipPathUnits="objectBoundingBox"><path id="ck"/></clipPath>
+</defs></svg>
+
+<a class="skip" href="#more">Skip the demo</a>
+
+<main>
+<section class="hero" aria-labelledby="name">
+  <div class="intro">
+    <h1 id="name">MetroLoop</h1>
+    <p class="lede">A music app for Android, with a home screen made for finding something new to play.</p>
+    <p class="note">Tap the phone. It works. Every cover, artist, song and sound in it is made up.</p>
+  </div>
+
+  <div class="stage" id="stage">
+    <div class="phone" id="phone">
+      <iframe id="fa" src="phone-a.html" title="MetroLoop home screen, style A. A working demo." width="410" height="838"></iframe>
+      <iframe id="fb" data-src="phone-b.html" title="MetroLoop home screen, style B. A working demo." width="410" height="838" hidden></iframe>
+    </div>
+  </div>
+
+  <div class="controls" id="controls">
+    <div class="ctl">
+      <h2 class="lab" id="l-style">Style</h2>
+      <div class="seg" role="group" aria-labelledby="l-style" data-k="style">
+        <button type="button" data-v="a" aria-pressed="true">Style A</button>
+        <button type="button" data-v="b" aria-pressed="false">Style B</button>
+      </div>
+      <p class="help" id="style-help">Very large type and shaped covers. The names of both styles are still open.</p>
+    </div>
+    <div class="ctl">
+      <h2 class="lab" id="l-theme">Theme</h2>
+      <div class="seg" role="group" aria-labelledby="l-theme" data-k="theme">
+        <button type="button" data-v="light" aria-pressed="true">Light</button>
+        <button type="button" data-v="dark" aria-pressed="false">Dark</button>
+        <button type="button" data-v="cover" aria-pressed="false">From cover</button>
+      </div>
+    </div>
+    <div class="ctl">
+      <h2 class="lab" id="l-mat">Bottom bar</h2>
+      <div class="seg" role="group" aria-labelledby="l-mat" data-k="mat">
+        <button type="button" data-v="frost" aria-pressed="true">Frosted</button>
+        <button type="button" data-v="acr" aria-pressed="false">Acrylic</button>
+        <button type="button" data-v="wsh" aria-pressed="false">Mica</button>
+        <button type="button" data-v="mica" aria-pressed="false">Solid</button>
+      </div>
+      <div class="seg" role="group" aria-label="Bottom bar shape" data-k="shp">
+        <button type="button" data-v="float" aria-pressed="true">Floating</button>
+        <button type="button" data-v="edge" aria-pressed="false">Edge to edge</button>
+      </div>
+    </div>
+    <div class="ctl only-b" hidden>
+      <h2 class="lab" id="l-mst">Your Mix looks like</h2>
+      <div class="seg" role="group" aria-labelledby="l-mst" data-k="mst">
+        <button type="button" data-v="names" aria-pressed="true">Names</button>
+        <button type="button" data-v="float" aria-pressed="false">Floating panels</button>
+        <button type="button" data-v="cubes" aria-pressed="false">Cubes</button>
+      </div>
+      <h2 class="lab" id="l-csd">Cube sides</h2>
+      <div class="seg" role="group" aria-labelledby="l-csd" data-k="csd">
+        <button type="button" data-v="acr" aria-pressed="true">Acrylic</button>
+        <button type="button" data-v="plain" aria-pressed="false">Plain</button>
+        <button type="button" data-v="art" aria-pressed="false">Cover art</button>
+      </div>
+    </div>
+    <div class="ctl try">
+      <h2 class="lab">Things to try</h2>
+      <ul class="only-a">
+        <li>Tap a small cover. That artist now leads your mix.</li>
+        <li>Scroll to Go somewhere new and tap a cover to hear a sample.</li>
+        <li>Press play to open the player. Swipe down or press Escape to close it.</li>
+        <li>Switch to Podcasts at the top and say how long you have.</li>
+      </ul>
+      <ul class="only-b" hidden>
+        <li>Scroll the names under the covers to change who leads.</li>
+        <li>Press the red square to open the player.</li>
+        <li>Scroll to Go somewhere new and tap a cover to hear a sample.</li>
+        <li>The podcast button in the bottom bar takes you there and back.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<div id="more">
+
+<section class="part mixp" aria-labelledby="h-mix">
+  <div class="words">
+    <h2 class="big" id="h-mix">Your Mix,<br>led by someone you pick</h2>
+    <p>One mix fills the first screen. It starts with the artist you play most, and you can hand the lead to anyone else on it. About a third is them, a third is the others, and at least a third is songs you have never played.</p>
+  </div>
+  <div class="piece" id="mixpiece">
+    <div class="cluster" id="cluster"></div>
+    <div class="mixtext">
+      <p class="led" id="led"></p>
+      <p class="sub" id="ledsub"></p>
+    </div>
+  </div>
+</section>
+
+<section class="part today" aria-labelledby="h-today">
+  <div class="words">
+    <h2 class="big" id="h-today">Three for today</h2>
+    <p>Three picks, the same all day, new at midnight. One of each kind, and each says plainly why it is there.</p>
+  </div>
+  <div class="piece trio">
+    <article class="pn pick deep">
+      <span class="kind">Go deeper</span>
+      <h3>Long Dry Summer</h3>
+      <p class="who">Dune Telegraph</p>
+      <p class="why">You play four of their songs over and over. This is the album they come from.</p>
+      <img src="covers/a5.svg" alt="" width="150" height="150" loading="lazy">
+    </article>
+    <article class="pn pick near">
+      <span class="kind">Somewhere near</span>
+      <h3>Quiet Engine Room</h3>
+      <p class="who">Lowfield Choir</p>
+      <p class="why">You have never played them. Fans of Tallow Kings keep coming back to this one.</p>
+      <img src="covers/g5.svg" alt="" width="150" height="150" loading="lazy">
+    </article>
+    <article class="pn pick back">
+      <span class="kind">Come back</span>
+      <h3>Paper Lighthouse</h3>
+      <p class="who">Pale Cartographer</p>
+      <p class="why">Your most played song in March. You have not heard it since.</p>
+      <img src="covers/a1.svg" alt="" width="150" height="150" loading="lazy">
+    </article>
+  </div>
+</section>
+
+<section class="part fresh" aria-labelledby="h-new">
+  <div class="words">
+    <h2 class="big" id="h-new">New this week</h2>
+    <p>New albums and singles from the artists you play, whether you follow them or not. Each one carries its reason.</p>
+  </div>
+  <div class="piece strip" tabindex="0" aria-label="New this week, four releases">
+    <div class="slab"><img src="covers/a2.svg" alt="" width="282" height="282" loading="lazy"><div class="pn cap"><b>Night Market Hymns</b><span>Pale Cartographer is on this one</span></div></div>
+    <div class="slab"><img src="covers/g2.svg" alt="" width="282" height="282" loading="lazy"><div class="pn cap"><b>Kiln Season</b><span>Single by an artist you liked</span></div></div>
+    <div class="slab"><img src="covers/g4.svg" alt="" width="282" height="282" loading="lazy"><div class="pn cap"><b>Moss Telephone</b><span>Similar to Dune Telegraph</span></div></div>
+    <div class="slab"><img src="covers/g1.svg" alt="" width="282" height="282" loading="lazy"><div class="pn cap"><b>Glass Weather</b><span>New on YouTube Music</span></div></div>
+  </div>
+</section>
+
+<section class="part webp" aria-labelledby="h-web">
+  <div class="words">
+    <h2 class="big" id="h-web">Go somewhere new</h2>
+    <p>One artist in the middle, five like them around it. Tap one and it moves to the middle. In the app, each tap plays fifteen seconds of a song you have not heard. A heart keeps it, and you carry on.</p>
+    <p class="small">This one is silent. The phone above plays made-up samples.</p>
+  </div>
+  <div class="piece webwrap">
+    <div class="web" id="web" role="group" aria-label="A web of similar artists">
+      <svg class="lines" viewBox="0 0 392 404" aria-hidden="true"></svg>
+    </div>
+    <p class="webcap" id="webcap" aria-live="polite"></p>
+  </div>
+</section>
+
+<section class="part podp" aria-labelledby="h-pod">
+  <div class="words">
+    <h2 class="big" id="h-pod">How long have you got?</h2>
+    <p>Podcasts get their own side, apart from the music. Say how long you have and it finds an episode that fits, unfinished ones first.</p>
+  </div>
+  <div class="piece fit">
+    <div class="mins" role="group" aria-label="Minutes you have">
+      <button type="button" class="pn" data-m="15" aria-pressed="false"><b>15</b><small>minutes</small></button>
+      <button type="button" class="pn" data-m="30" aria-pressed="true"><b>30</b><small>minutes</small></button>
+      <button type="button" class="pn" data-m="60" aria-pressed="false"><b>60+</b><small>minutes</small></button>
+    </div>
+    <div class="pn ep" id="ep" aria-live="polite"></div>
+  </div>
+</section>
+
+<section class="part stands" aria-labelledby="h-stand">
+  <div class="words">
+    <h2 class="big" id="h-stand">Where it stands</h2>
+    <p><strong>Working on my phone today:</strong> the colours of both styles, and the bottom bar in four materials, floating or edge to edge.</p>
+    <p><strong>Being built:</strong> the home screens you can try above.</p>
+    <p>There is no download and no date. MetroLoop is a personal project.</p>
+  </div>
+  <div class="piece mats" aria-label="The four bottom bar materials over the same cover">
+    <img class="backdrop" src="covers/g5.svg" alt="" width="600" height="600" loading="lazy">
+    <div class="mbar frost"><span class="mname">Frosted</span><img src="covers/a1.svg" alt="" width="40" height="40" loading="lazy"><span class="mt"><b>Paper Lighthouse</b><small>Pale Cartographer</small></span></div>
+    <div class="mbar acr"><span class="mname">Acrylic</span><img src="covers/a1.svg" alt="" width="40" height="40" loading="lazy"><span class="mt"><b>Paper Lighthouse</b><small>Pale Cartographer</small></span></div>
+    <div class="mbar wsh"><span class="wash"><img src="covers/a1.svg" alt="" width="40" height="40" loading="lazy"></span><span class="mname">Mica</span><img src="covers/a1.svg" alt="" width="40" height="40" loading="lazy"><span class="mt"><b>Paper Lighthouse</b><small>Pale Cartographer</small></span></div>
+    <div class="mbar solid"><span class="mname">Solid</span><img src="covers/a1.svg" alt="" width="40" height="40" loading="lazy"><span class="mt"><b>Paper Lighthouse</b><small>Pale Cartographer</small></span></div>
+  </div>
+</section>
+
+</div>
+</main>
+
+<footer class="credit">
+  <p class="brand">MetroLoop</p>
+  <p>MetroLoop is built on <a href="https://github.com/MetrolistGroup/Metrolist">Metrolist</a>, an open-source YouTube Music client released under GPL-3.0. MetroLoop's own code is at <a href="https://github.com/LoopRook/MetroLoop">github.com/LoopRook/MetroLoop</a>.</p>
+  <p>MetroLoop is not connected with YouTube, Google or the Metrolist team.</p>
+  <p>Every cover, artist, song and show on this page is made up. Type is <a href="fonts/OFL.txt">Inter, under the SIL Open Font License</a>.</p>
+</footer>
+
+<script src="site.js"></script>
+</body>
+</html>
