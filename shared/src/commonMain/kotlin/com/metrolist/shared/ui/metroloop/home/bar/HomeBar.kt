@@ -76,10 +76,17 @@ import com.metrolist.shared.ui.metroloop.home.HomeLook
 import com.metrolist.shared.ui.navigation.AdaptiveNavigationItem
 import com.metrolist.shared.ui.utils.nativeBlurCompat
 import com.metrolist.shared.ui.utils.supportsNativeBlur
+import kotlin.math.roundToInt
 import kotlin.random.Random
 
 /** True when [MiniPlayer] is sitting inside [HomeBar] and should drop its own card background, border and shadow. */
 val LocalInHomeBar: ProvidableCompositionLocal<Boolean> = compositionLocalOf { false }
+
+/**
+ * Room the folded bar's Home button takes from the start of the mini player, read in layout only. T42: the tab strip
+ * folds away and leaves Home beside the player, so the player's width follows the same progress value.
+ */
+val LocalHomeBarHomeRoom: ProvidableCompositionLocal<() -> Dp> = compositionLocalOf { { 0.dp } }
 
 /**
  * Paint and shape passed from the active home bar to [MiniPlayer] via composition local so the player sheet stays
@@ -100,6 +107,9 @@ val LocalHomeBarMiniPlayerStyle: ProvidableCompositionLocal<HomeBarMiniPlayerSty
  * [sheetValue] and [sheetProgress] are read only in layout and draw so dragging the player sheet never triggers
  * recomposition of the bar or scaffold. [tabsShown] is read in layout and draw too; composition only sees the threshold
  * that decides whether the tabs can be tapped or focused.
+ *
+ * [homeItem] is the Home tab when this page folds its tabs: the bar keeps a 48 dp button at its start that fades in as
+ * they fold, so Home stays reachable with the player beside it or with nothing playing at all.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -121,12 +131,13 @@ fun <T> HomeBar(
     onSelect: (T) -> Unit,
     itemModifier: @Composable (T) -> Modifier,
     backdrop: LiveBackdrop? = null,
+    homeItem: AdaptiveNavigationItem<T>? = null,
     modifier: Modifier = Modifier,
 ) {
     val latestTabsShown = rememberUpdatedState(tabsShown)
     val tabsInteractive by remember { derivedStateOf { latestTabsShown.value() >= TABS_INTERACTIVE_THRESHOLD } }
     val barLayout =
-        remember(shape, hasMusic, miniPlayerHeight, tabsHeight, systemBottom) {
+        remember(shape, hasMusic, miniPlayerHeight, tabsHeight, systemBottom, homeItem) {
             homeBarLayout(
                 shape = shape,
                 hasMusic = hasMusic,
@@ -134,6 +145,7 @@ fun <T> HomeBar(
                 tabsHeight = tabsHeight,
                 tabsShown = 1f,
                 systemBottom = systemBottom,
+                homeButton = homeItem != null,
             )
         }
     if (barLayout.barHeight <= 0.dp) return
@@ -178,6 +190,7 @@ fun <T> HomeBar(
                             tabsHeight = tabsHeight,
                             tabsShown = tabsShown(),
                             systemBottom = systemBottom,
+                            homeButton = homeItem != null,
                         )
                     val currentHeightPx = currentHeightDp.roundToPx().coerceAtLeast(0)
                     if (currentHeightPx <= 0) {
@@ -196,25 +209,43 @@ fun <T> HomeBar(
                     }
                 },
     ) {
-        Box(
-            modifier =
-                Modifier
-                    .fillMaxSize()
-                    .then(
-                        if (shape == HomeBarShape.FLOATING) {
-                            Modifier.shadow(
-                                elevation = if (look.isDark) 12.dp else 10.dp,
-                                shape = barShape,
-                                ambientColor = shadowColor,
-                                spotColor = shadowColor,
-                            )
-                        } else {
-                            Modifier
-                        },
-                    ).clip(barShape)
-                    .drawBackdrop(backdrop, paint, pageColor = look.background)
-                    .background(paint.base),
-        ) {
+        // MetroLoop: T42 the material is full width while the tabs or the mini player are there and shrinks to the Home
+        // button alone when a page with nothing playing folds them.
+        val materialModifier =
+            Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxHeight()
+                .then(
+                    if (hasMusic) {
+                        Modifier.fillMaxWidth()
+                    } else {
+                        Modifier.layout { measurable, constraints ->
+                            val shown = tabsShown().coerceIn(0f, 1f)
+                            val narrowPx = HomeBarHomeButtonSize.roundToPx()
+                            val homePx = narrowPx.coerceAtMost(constraints.maxWidth)
+                            val widthPx =
+                                (homePx + (constraints.maxWidth - homePx).coerceAtLeast(0) * shown)
+                                    .roundToInt()
+                                    .coerceIn(homePx, constraints.maxWidth)
+                            val placeable = measurable.measure(constraints.copy(minWidth = widthPx, maxWidth = widthPx))
+                            layout(constraints.maxWidth, placeable.height) { placeable.placeRelative(0, 0) }
+                        }
+                    },
+                ).then(
+                    if (shape == HomeBarShape.FLOATING) {
+                        Modifier.shadow(
+                            elevation = if (look.isDark) 12.dp else 10.dp,
+                            shape = barShape,
+                            ambientColor = shadowColor,
+                            spotColor = shadowColor,
+                        )
+                    } else {
+                        Modifier
+                    },
+                ).clip(barShape)
+                .drawBackdrop(backdrop, paint, pageColor = look.background)
+                .background(paint.base)
+        Box(modifier = materialModifier) {
             if (material == HomeBarMaterial.ACRYLIC && paint.liveBlur > 0.dp) {
                 AcrylicGrain(Modifier.matchParentSize())
             }
@@ -225,88 +256,161 @@ fun <T> HomeBar(
                     modifier = Modifier.matchParentSize(),
                 )
             }
+        }
 
+        if (homeItem != null) {
+            val homeEnabled = !tabsInteractive
             Box(
                 modifier =
                     Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
+                        .align(Alignment.BottomStart)
                         .padding(bottom = if (shape == HomeBarShape.EDGE) safeSystemBottom else 0.dp)
-                        .layout { measurable, constraints ->
-                            val shown = tabsShown().coerceIn(0f, 1f)
-                            val fullPx = tabsHeight.roundToPx().coerceAtLeast(0)
-                            val visiblePx = (tabsHeight * shown).roundToPx().coerceIn(0, fullPx)
-                            if (visiblePx <= 0) {
-                                layout(constraints.maxWidth, 0) {}
-                            } else {
-                                val placeable =
-                                    measurable.measure(
-                                        constraints.copy(
-                                            minHeight = fullPx,
-                                            maxHeight = fullPx,
-                                        ),
-                                    )
-                                layout(placeable.width, visiblePx) {
-                                    placeable.placeRelative(0, 0)
-                                }
-                            }
-                        }.clipToBounds()
-                        .graphicsLayer { alpha = tabsShown().coerceIn(0f, 1f) },
+                        .size(HomeBarHomeButtonSize)
+                        .graphicsLayer { alpha = ((1f - tabsShown()) * 2f).coerceIn(0f, 1f) }
+                        .focusProperties { canFocus = homeEnabled }
+                        .then(if (homeEnabled) Modifier else Modifier.clearAndSetSemantics {})
+                        .selectable(
+                            selected = false,
+                            enabled = homeEnabled,
+                            onClick = { onSelect(homeItem.key) },
+                            role = Role.Button,
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = ripple(bounded = false, color = paint.ink),
+                        ),
+                contentAlignment = Alignment.Center,
             ) {
-                Row(
-                    modifier =
-                        Modifier
-                            .align(Alignment.TopCenter)
-                            .fillMaxWidth()
-                            .height(tabsHeight)
-                            .padding(top = 4.dp, bottom = 11.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    items.forEach { item ->
-                        val selected = item.key == selectedKey
-                        val tint = if (selected) activeTabColor else paint.inkSoft
-                        Column(
-                            modifier =
-                                Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight()
-                                    .heightIn(min = 48.dp)
-                                    .then(itemModifier(item.key))
-                                    .focusProperties { canFocus = tabsInteractive }
-                                    .then(if (!tabsInteractive) Modifier.clearAndSetSemantics {} else Modifier)
-                                    .selectable(
-                                        selected = selected,
-                                        enabled = tabsInteractive,
-                                        onClick = { onSelect(item.key) },
-                                        role = Role.Tab,
-                                        interactionSource = remember(item.key) { MutableInteractionSource() },
-                                        indication = ripple(bounded = false, color = paint.ink),
+                Icon(
+                    imageVector = homeItem.icon,
+                    contentDescription = homeItem.label,
+                    tint = paint.ink,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+        }
+
+        Box(
+            modifier =
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(bottom = if (shape == HomeBarShape.EDGE) safeSystemBottom else 0.dp)
+                    .layout { measurable, constraints ->
+                        val shown = tabsShown().coerceIn(0f, 1f)
+                        val fullPx = tabsHeight.roundToPx().coerceAtLeast(0)
+                        val visiblePx = (tabsHeight * shown).roundToPx().coerceIn(0, fullPx)
+                        if (visiblePx <= 0) {
+                            layout(constraints.maxWidth, 0) {}
+                        } else {
+                            val placeable =
+                                measurable.measure(
+                                    constraints.copy(
+                                        minHeight = fullPx,
+                                        maxHeight = fullPx,
                                     ),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center,
-                        ) {
-                            Icon(
-                                imageVector = if (selected) item.selectedIcon else item.icon,
-                                contentDescription = null,
-                                tint = tint,
-                                modifier = Modifier.size(25.dp),
-                            )
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                text = item.label,
-                                color = tint,
-                                fontSize = if (look.style == HomeStyle.HOME_B) 11.sp else 11.5.sp,
-                                lineHeight = 14.sp,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                textAlign = TextAlign.Center,
-                            )
+                                )
+                            layout(placeable.width, visiblePx) {
+                                placeable.placeRelative(0, 0)
+                            }
                         }
+                    }.clipToBounds()
+                    .graphicsLayer { alpha = tabsShown().coerceIn(0f, 1f) },
+        ) {
+            Row(
+                modifier =
+                    Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .height(tabsHeight)
+                        .padding(top = 4.dp, bottom = 11.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                items.forEach { item ->
+                    val selected = item.key == selectedKey
+                    val tint = if (selected) activeTabColor else paint.inkSoft
+                    Column(
+                        modifier =
+                            Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .heightIn(min = 48.dp)
+                                .then(itemModifier(item.key))
+                                .focusProperties { canFocus = tabsInteractive }
+                                .then(if (!tabsInteractive) Modifier.clearAndSetSemantics {} else Modifier)
+                                .selectable(
+                                    selected = selected,
+                                    enabled = tabsInteractive,
+                                    onClick = { onSelect(item.key) },
+                                    role = Role.Tab,
+                                    interactionSource = remember(item.key) { MutableInteractionSource() },
+                                    indication = ripple(bounded = false, color = paint.ink),
+                                ),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(
+                            imageVector = if (selected) item.selectedIcon else item.icon,
+                            contentDescription = null,
+                            tint = tint,
+                            modifier = Modifier.size(25.dp),
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = item.label,
+                            color = tint,
+                            fontSize = if (look.style == HomeStyle.HOME_B) 11.sp else 11.5.sp,
+                            lineHeight = 14.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                        )
                     }
                 }
             }
         }
+    }
+}
+
+/**
+ * T42: the floating Home button a deep page keeps once the tabs are hidden entirely. It draws the bar's material as a
+ * 48 dp pill and does what the Home tab does.
+ */
+@Composable
+fun <T> FloatingHomeButton(
+    item: AdaptiveNavigationItem<T>,
+    look: HomeLook,
+    shape: HomeBarShape,
+    paint: HomeBarPaint,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val corner =
+        remember(shape) {
+            if (shape == HomeBarShape.EDGE) HomeBarEdgeTopCornerRadius else HomeBarFloatingCornerRadius
+        }
+    val shadowColor = if (look.isDark) ShadowDarkColor else ShadowLightColor
+    Box(
+        modifier =
+            modifier
+                .size(HomeBarHomeButtonSize)
+                .shadow(8.dp, RoundedCornerShape(corner), ambientColor = shadowColor, spotColor = shadowColor)
+                .clip(RoundedCornerShape(corner))
+                .background(paint.base)
+                .selectable(
+                    selected = false,
+                    onClick = { onSelect(item.key) },
+                    role = Role.Button,
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = ripple(bounded = false, color = paint.ink),
+                ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = item.icon,
+            contentDescription = item.label,
+            tint = paint.ink,
+            modifier = Modifier.size(24.dp),
+        )
     }
 }
 

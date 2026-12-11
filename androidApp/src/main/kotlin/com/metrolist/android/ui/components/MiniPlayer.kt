@@ -85,6 +85,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout // MetroLoop: T42
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -168,6 +169,7 @@ import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.metroloop.home.bar.HomeBarEdgeTopCornerRadius // MetroLoop: T40
 import com.metrolist.shared.ui.metroloop.home.bar.HomeBarFloatingCornerRadius // MetroLoop: T40
 import com.metrolist.shared.ui.metroloop.home.bar.HomeBarFloatingHorizontalMargin // MetroLoop: T40
+import com.metrolist.shared.ui.metroloop.home.bar.LocalHomeBarHomeRoom // MetroLoop: T42
 import com.metrolist.shared.ui.metroloop.home.bar.LocalHomeBarMiniPlayerStyle // MetroLoop: T40
 import com.metrolist.shared.ui.metroloop.home.bar.LocalInHomeBar // MetroLoop: T40
 import com.metrolist.shared.ui.player.shouldShowMusicVideoSurface
@@ -219,6 +221,7 @@ fun MiniPlayer(
     val miniPlayerActive = bottomSheetState?.isCollapsed != false && lifecycleState == Lifecycle.State.RESUMED
     val inHomeBar = LocalInHomeBar.current // MetroLoop: T40
     val homeBarStyle = LocalHomeBarMiniPlayerStyle.current // MetroLoop: T40
+    val homeBarHomeRoom = LocalHomeBarHomeRoom.current // MetroLoop: T42
     val isExpressiveMiniPlayer = // MetroLoop: T40
         !inHomeBar && Settings.shared.miniPlayerType == MiniPlayerType.EXPRESSIVE && !useDesktopLayout
     val isModern = inHomeBar || (Settings.shared.miniPlayerType == MiniPlayerType.MODERN && !useDesktopLayout) // MetroLoop: T40
@@ -373,6 +376,29 @@ fun MiniPlayer(
                         Modifier
                             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
                             .padding(horizontal = ModernMiniPlayerHorizontalPadding)
+                    } else {
+                        Modifier
+                    },
+                ).then(
+                    // MetroLoop: T42 the folded bar's Home button takes its 48 dp from the player's start
+                    if (inHomeBar) {
+                        val density = LocalDensity.current
+                        Modifier.layout { measurable, constraints ->
+                            val roomPx =
+                                with(density) { homeBarHomeRoom().toPx() }
+                                    .roundToInt()
+                                    .coerceIn(0, constraints.maxWidth)
+                            val child =
+                                measurable.measure(
+                                    constraints.copy(
+                                        minWidth = (constraints.minWidth - roomPx).coerceAtLeast(0),
+                                        maxWidth = (constraints.maxWidth - roomPx).coerceAtLeast(0),
+                                    ),
+                                )
+                            layout(constraints.maxWidth, child.height) {
+                                child.placeRelative(roomPx, 0)
+                            }
+                        }
                     } else {
                         Modifier
                     },
