@@ -350,7 +350,7 @@ Merge notes: the function and the choice are in `MetroLoopSettingsRegistration.k
 
 | File | Purpose (`// MetroLoop: T39`) |
 |---|---|
-| `shared/.../ui/components/Badges.kt`, `ui/menu/SheetMediaMenu.kt`, `ui/screens/ArtistScreen.kt`, `androidApp/.../ui/components/HomeScreenItems.kt` | The heart, library, download and explicit icons take `songBadgeTint(...)` instead of `Color.Unspecified`. It is unspecified while no home style is active, so Metrolist is unchanged. |
+| `shared/.../ui/components/Badges.kt`, `ui/menu/SheetMediaMenu.kt`, `ui/screens/ArtistScreen.kt`, `androidApp/.../ui/components/HomeScreenItems.kt` | The heart, library, download and explicit icons take `songBadgeTint(...)` instead of `Color.Unspecified`. It is unspecified while no home style is active and in the player, so both are unchanged. |
 | `shared/.../ui/components/SpeedDialGrid.kt` | The marks on a speed dial tile sit on artwork, so they are drawn with `LocalHomeLook` set to null and keep their light colours. |
 
 ### `androidApp/src/main/kotlin/com/metrolist/android/playback/`: `AndroidPlaybackPlayer.kt`, `AudioPositionDiagnostics.kt`, `SilenceSkippingSupport.kt`, `TimestampAudioOutput.kt` (Automix B4)

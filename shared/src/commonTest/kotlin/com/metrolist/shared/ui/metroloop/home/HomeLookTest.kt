@@ -283,29 +283,53 @@ class HomeLookTest {
                 add(resolveHomeLook(input(HomeStyle.HOME_B, themeB = HomeThemeChoice.CUSTOM, wallB = wall)))
                 add(resolveHomeLook(input(HomeStyle.HOME_B, themeB = HomeThemeChoice.FROM_COVER, cover = wall)))
             }
+            for (background in BACKGROUNDS_A + walls) {
+                for (lettering in LETTERING_A) {
+                    add(
+                        resolveHomeLook(
+                            input(
+                                HomeStyle.HOME_A,
+                                themeA = HomeThemeChoice.CUSTOM,
+                                backgroundA = background,
+                                letteringA = HomeLettering.OWN,
+                                letteringColorA = lettering,
+                            ),
+                        ),
+                    )
+                }
+            }
         }
 
     @Test
-    fun songMarksReadOnThePageAndEveryCard() {
+    fun songMarksReadOnThePageEveryCardAndTheCurrentSong() {
         for (look in everyLook()) {
             val scheme = look.toColorScheme(base)
             val surfaces =
-                listOf(scheme.surface, scheme.surfaceContainerLow, scheme.surfaceContainer, scheme.surfaceContainerHigh, scheme.surfaceContainerHighest)
+                listOf(
+                    scheme.surface,
+                    scheme.surfaceContainerLow,
+                    scheme.surfaceContainer,
+                    scheme.surfaceContainerHigh,
+                    scheme.surfaceContainerHighest,
+                    scheme.primaryContainer,
+                )
             for (surface in surfaces) {
                 for (liked in listOf(true, false)) {
                     val ratio = contrastRatio(look.badgeTint(liked), surface)
-                    assertTrue(ratio >= 2.95, "${look.style} ${look.background} on $surface liked=$liked: $ratio")
+                    assertTrue(ratio >= BADGE_CONTRAST, "${look.style} ${look.background} on $surface liked=$liked: $ratio")
                 }
             }
         }
     }
 
     @Test
-    fun aSliderTrackShowsOnTheCardItSitsOn() {
+    fun aSliderTrackShowsOnTheRowItSitsOn() {
         for (look in everyLook()) {
             val scheme = look.toColorScheme(base)
-            val ratio = contrastRatio(scheme.secondaryContainer, scheme.surfaceContainerHighest)
-            assertTrue(ratio >= 1.15, "${look.style} ${look.background}: $ratio")
+            for (row in listOf(scheme.surfaceContainerHigh, scheme.surfaceContainerHighest)) {
+                val ratio = contrastRatio(scheme.secondaryContainer, row)
+                assertTrue(ratio >= 1.15, "${look.style} ${look.background} accent ${look.accent} on $row: $ratio")
+            }
         }
     }
 }

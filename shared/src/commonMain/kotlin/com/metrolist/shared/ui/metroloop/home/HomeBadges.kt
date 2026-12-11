@@ -9,16 +9,22 @@ package com.metrolist.shared.ui.metroloop.home
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.graphics.Color
+import com.metrolist.shared.ui.theme.contrastRatio
 
 /** What a small mark needs against the surface it sits on to be made out. */
 internal const val BADGE_CONTRAST = 3.0
 
-/** The colour of a song mark on this look's pages and cards: a readable red for the heart, the soft ink for the rest. */
+/**
+ * The colour of a song mark on this look's pages, cards and current-song row: the red for the heart and the soft ink for
+ * the rest, each moved towards the ink until it reads.
+ */
 internal fun HomeLook.badgeTint(liked: Boolean): Color {
-    if (!liked) return inkSoft
-    // The strongest card is the hardest surface for the red, so what reads there reads on the page too.
+    // The strongest card and the current song's row are the hardest surfaces, so what reads there reads on the page too.
     val card = mixSrgb(ink, background, CONTAINER_HIGHEST_SHARE)
-    return moveUntilReadable(heart, card, BADGE_CONTRAST).color
+    val currentSong = mixSrgb(schemePrimary, background, PRIMARY_CONTAINER_SHARE)
+    return walkTowards(if (liked) heart else inkSoft, ink) {
+        contrastRatio(it, card) >= BADGE_CONTRAST && contrastRatio(it, currentSong) >= BADGE_CONTRAST
+    }
 }
 
 /**
