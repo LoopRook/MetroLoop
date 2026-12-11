@@ -5,6 +5,7 @@
 
 package com.metrolist.shared.ui.metroloop.home.bar
 
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.metrolist.shared.settings.HomeBarShape
 import kotlin.test.Test
@@ -185,5 +186,17 @@ class HomeBarLayoutTest {
         // A spring can overshoot either end.
         assertEquals(0.dp, homeBarSheetOffset(176.dp, collapsedBound = 102.dp, sheetValue = 840.dp, sheetProgress = 1.01f))
         assertEquals(0.dp, homeBarSheetOffset(176.dp, collapsedBound = 102.dp, sheetValue = (-5).dp, sheetProgress = -0.15f))
+    }
+
+    @Test
+    fun withoutNamesTheTabsAreLowerAndStayTappable() {
+        for (fontScale in listOf(0.85f, 1f, 1.3f, 2f)) {
+            val density = Density(density = 2.6f, fontScale = fontScale)
+            assertEquals(54.dp, homeBarTabsHeight(density, names = false))
+            assertTrue(homeBarTabsHeight(density, names = true) >= 74.dp)
+        }
+        val layout = homeBarLayout(HomeBarShape.FLOATING, true, 64.dp, HomeBarIconTabsHeight, 1f, 24.dp)
+        assertEquals(118.dp, layout.barHeight)
+        assertEquals(92.dp, layout.miniPlayerBottom)
     }
 }

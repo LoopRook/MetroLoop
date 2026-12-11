@@ -20,6 +20,7 @@ import com.metrolist.shared.settings.HomeBarShape
 import com.metrolist.shared.settings.HomeLettering
 import com.metrolist.shared.settings.HomeStyle
 import com.metrolist.shared.settings.HomeThemeChoice
+import com.metrolist.shared.settings.OpenedPageTabs // MetroLoop: T42
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.ui.metroloop.home.ACCENTS_B
 import com.metrolist.shared.ui.metroloop.home.BACKGROUNDS_A
@@ -124,6 +125,19 @@ internal fun SettingsPageRegistryBuilder.metroLoopHomeGroup(
             SettingsChoice(HomeBarMaterial.MICA.name, stringResource(Res.string.metroloop_home_bar_material_mica)),
             SettingsChoice(HomeBarMaterial.SOLID.name, stringResource(Res.string.metroloop_home_bar_material_solid)),
         )
+    val openedTabsChoices = // MetroLoop: T42
+        listOf(
+            SettingsChoice(
+                OpenedPageTabs.SHRINK_NOW.name,
+                stringResource(Res.string.metroloop_home_opened_tabs_shrink_now),
+            ),
+            SettingsChoice(OpenedPageTabs.STAY.name, stringResource(Res.string.metroloop_home_opened_tabs_stay)),
+            SettingsChoice(
+                OpenedPageTabs.SHRINK_ON_SCROLL.name,
+                stringResource(Res.string.metroloop_home_opened_tabs_shrink_on_scroll),
+            ),
+            SettingsChoice(OpenedPageTabs.HIDE.name, stringResource(Res.string.metroloop_home_opened_tabs_hide)),
+        )
     group("metroloopHome", stringResource(Res.string.metroloop_group_home)) {
         choice(
             id = "metroloopHomeStyle",
@@ -199,6 +213,7 @@ internal fun SettingsPageRegistryBuilder.metroLoopHomeGroup(
                     materialId = "metroloopHomeBarMaterialA",
                     material = settings.metroLoopHomeBarMaterialA,
                     materialChoices = barMaterialChoices,
+                    openedTabsChoices = openedTabsChoices,
                     onMaterialSelected = { settings.metroLoopHomeBarMaterialA = it },
                 )
             }
@@ -246,6 +261,7 @@ internal fun SettingsPageRegistryBuilder.metroLoopHomeGroup(
                     materialId = "metroloopHomeBarMaterialB",
                     material = settings.metroLoopHomeBarMaterialB,
                     materialChoices = barMaterialChoices,
+                    openedTabsChoices = openedTabsChoices,
                     onMaterialSelected = { settings.metroLoopHomeBarMaterialB = it },
                 )
             }
@@ -260,8 +276,18 @@ private fun SettingsGroupRegistryBuilder.homeBarRows(
     materialId: String,
     material: HomeBarMaterial,
     materialChoices: List<SettingsChoice>,
+    openedTabsChoices: List<SettingsChoice>,
     onMaterialSelected: (HomeBarMaterial) -> Unit,
 ) {
+    val openedTabs = settings.metroLoopHomeOpenedTabs // MetroLoop: T42
+    choice(
+        id = "metroloopHomeOpenedTabs",
+        title = stringResource(Res.string.metroloop_home_opened_tabs),
+        description = stringResource(Res.string.metroloop_home_opened_tabs_desc),
+        valueLabel = openedTabsChoices.first { it.id == openedTabs.name }.label,
+        choices = openedTabsChoices,
+        selectedChoiceId = openedTabs.name,
+    ) { settings.metroLoopHomeOpenedTabs = OpenedPageTabs.valueOf(it) }
     val barShape = settings.metroLoopHomeBarShape
     choice(
         id = "metroloopHomeBarShape",
@@ -270,6 +296,12 @@ private fun SettingsGroupRegistryBuilder.homeBarRows(
         choices = shapeChoices,
         selectedChoiceId = barShape.name,
     ) { settings.metroLoopHomeBarShape = HomeBarShape.valueOf(it) }
+    switch(
+        id = "metroloopHomeBarNames", // MetroLoop: T48
+        title = stringResource(Res.string.metroloop_home_bar_names),
+        description = stringResource(Res.string.metroloop_home_bar_names_desc),
+        checked = settings.metroLoopHomeBarNames,
+    ) { settings.metroLoopHomeBarNames = it }
     choice(
         id = materialId,
         title = stringResource(Res.string.metroloop_home_bar_material),

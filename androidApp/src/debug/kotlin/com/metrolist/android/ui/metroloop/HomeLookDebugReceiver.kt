@@ -35,6 +35,12 @@ class HomeLookDebugReceiver : BroadcastReceiver() {
                 "barShape" to choice(settings::metroLoopHomeBarShape),
                 "materialA" to choice(settings::metroLoopHomeBarMaterialA),
                 "materialB" to choice(settings::metroLoopHomeBarMaterialB),
+                "openedTabs" to choice(settings::metroLoopHomeOpenedTabs),
+                "names" to
+                    Option(
+                        { settings.metroLoopHomeBarNames.toString() },
+                        { settings.metroLoopHomeBarNames = it.toBooleanStrict() },
+                    ),
             )
         val problems = mutableListOf<String>()
         for (name in intent.extras?.keySet().orEmpty()) {

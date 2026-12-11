@@ -28,6 +28,8 @@ class MetroLoopHomeStoredValuesTest {
         assertEquals(HomeBarShape.FLOATING, settings.metroLoopHomeBarShape)
         assertEquals(HomeBarMaterial.FROSTED, settings.metroLoopHomeBarMaterialA)
         assertEquals(HomeBarMaterial.ACRYLIC, settings.metroLoopHomeBarMaterialB)
+        assertEquals(OpenedPageTabs.SHRINK_NOW, settings.metroLoopHomeOpenedTabs)
+        assertEquals(true, settings.metroLoopHomeBarNames)
         for (key in HOME_KEYS) {
             assertNull(map.getIntOrNull(key), key)
             assertNull(map.getLongOrNull(key), key)
@@ -45,6 +47,7 @@ class MetroLoopHomeStoredValuesTest {
                 putInt("metroloop_home_bar_shape", 1)
                 putInt("metroloop_home_bar_material_a", 2)
                 putInt("metroloop_home_bar_material_b", 3)
+                putInt("metroloop_home_opened_tabs", 3)
             }
         val settings = Settings(map)
         assertEquals(HomeStyle.HOME_B, settings.metroLoopHomeStyle)
@@ -54,11 +57,13 @@ class MetroLoopHomeStoredValuesTest {
         assertEquals(HomeBarShape.EDGE, settings.metroLoopHomeBarShape)
         assertEquals(HomeBarMaterial.MICA, settings.metroLoopHomeBarMaterialA)
         assertEquals(HomeBarMaterial.SOLID, settings.metroLoopHomeBarMaterialB)
+        assertEquals(OpenedPageTabs.HIDE, settings.metroLoopHomeOpenedTabs)
         assertEquals(listOf("METROLIST", "HOME_A", "HOME_B"), HomeStyle.entries.map { it.name })
         assertEquals(listOf("LIGHT", "DARK", "FROM_COVER", "SYSTEM", "CUSTOM"), HomeThemeChoice.entries.map { it.name })
         assertEquals(listOf("PLAIN", "FROM_COVER", "OWN"), HomeLettering.entries.map { it.name })
         assertEquals(listOf("FLOATING", "EDGE"), HomeBarShape.entries.map { it.name })
         assertEquals(listOf("FROSTED", "ACRYLIC", "MICA", "SOLID"), HomeBarMaterial.entries.map { it.name })
+        assertEquals(listOf("SHRINK_NOW", "STAY", "SHRINK_ON_SCROLL", "HIDE"), OpenedPageTabs.entries.map { it.name })
     }
 
     @Test
@@ -77,6 +82,8 @@ class MetroLoopHomeStoredValuesTest {
         settings.metroLoopHomeBarShape = HomeBarShape.EDGE
         settings.metroLoopHomeBarMaterialA = HomeBarMaterial.MICA
         settings.metroLoopHomeBarMaterialB = HomeBarMaterial.SOLID
+        settings.metroLoopHomeOpenedTabs = OpenedPageTabs.HIDE
+        settings.metroLoopHomeBarNames = false
         assertEquals(before, MetroLoopPresets.detect(settings.metroLoopStyleOptions()))
         for (key in HOME_KEYS) {
             assertFalse(key in METROLOOP_STYLE_KEYS, key)
@@ -96,6 +103,8 @@ class MetroLoopHomeStoredValuesTest {
         assertEquals("metroloop_home_bar_shape", com.metrolist.shared.constants.MetroLoopHomeBarShapeKey)
         assertEquals("metroloop_home_bar_material_a", com.metrolist.shared.constants.MetroLoopHomeBarMaterialAKey)
         assertEquals("metroloop_home_bar_material_b", com.metrolist.shared.constants.MetroLoopHomeBarMaterialBKey)
+        assertEquals("metroloop_home_opened_tabs", com.metrolist.shared.constants.MetroLoopHomeOpenedTabsKey)
+        assertEquals("metroloop_home_bar_names", com.metrolist.shared.constants.MetroLoopHomeBarNamesKey)
     }
 
     private companion object {
@@ -112,6 +121,8 @@ class MetroLoopHomeStoredValuesTest {
                 "metroloop_home_bar_shape",
                 "metroloop_home_bar_material_a",
                 "metroloop_home_bar_material_b",
+                "metroloop_home_opened_tabs",
+                "metroloop_home_bar_names",
             )
     }
 }

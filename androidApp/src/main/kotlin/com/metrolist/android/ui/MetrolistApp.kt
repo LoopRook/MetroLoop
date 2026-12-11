@@ -13,8 +13,10 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -115,6 +117,8 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
@@ -310,6 +314,7 @@ import com.metrolist.shared.playlistimport.PlaylistImportStatusManager
 import com.metrolist.shared.scrobble.ScrobbleSessions
 import com.metrolist.shared.settings.HomeStyle // MetroLoop: T40
 import com.metrolist.shared.settings.MiniPlayerType
+import com.metrolist.shared.settings.OpenedPageTabs // MetroLoop: T42
 import com.metrolist.shared.settings.ResumeOnOpenMode
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.settings.defaultOpenTabRoot
@@ -346,15 +351,21 @@ import com.metrolist.shared.ui.menu.contextMenuAnchor
 import com.metrolist.shared.ui.menu.rememberCursorContextMenuState
 import com.metrolist.shared.ui.menu.settingsPage
 import com.metrolist.shared.ui.metroloop.home.HomeLookTheme // MetroLoop: T39
+import com.metrolist.shared.ui.metroloop.home.bar.FloatingHomeButton // MetroLoop: T42
 import com.metrolist.shared.ui.metroloop.home.bar.HOME_BAR_WAVE_FADE_IN_END // MetroLoop: T41
 import com.metrolist.shared.ui.metroloop.home.bar.HomeBar // MetroLoop: T40
+import com.metrolist.shared.ui.metroloop.home.bar.HomeBarHomeButtonSize // MetroLoop: T42
 import com.metrolist.shared.ui.metroloop.home.bar.HomeBarMiniPlayerStyle // MetroLoop: T40
+import com.metrolist.shared.ui.metroloop.home.bar.HomeButtonPlace // MetroLoop: T42
+import com.metrolist.shared.ui.metroloop.home.bar.LocalHomeBarHomeRoom // MetroLoop: T42
 import com.metrolist.shared.ui.metroloop.home.bar.LocalHomeBarMiniPlayerStyle // MetroLoop: T40
 import com.metrolist.shared.ui.metroloop.home.bar.LocalInHomeBar // MetroLoop: T40
+import com.metrolist.shared.ui.metroloop.home.bar.TabsFolding // MetroLoop: T42
 import com.metrolist.shared.ui.metroloop.home.bar.homeBarLayout // MetroLoop: T40
 import com.metrolist.shared.ui.metroloop.home.bar.homeBarPaint // MetroLoop: T40
 import com.metrolist.shared.ui.metroloop.home.bar.homeBarSheetOffset // MetroLoop: T40
 import com.metrolist.shared.ui.metroloop.home.bar.homeBarTabsHeight // MetroLoop: T40
+import com.metrolist.shared.ui.metroloop.home.bar.homeButtonPlace // MetroLoop: T42
 import com.metrolist.shared.ui.metroloop.home.bar.rememberLiveBackdrop // MetroLoop: T41
 import com.metrolist.shared.ui.metroloop.home.rememberHomeLook // MetroLoop: T39
 import com.metrolist.shared.ui.metroloop.morph.MetroLoopSheetMotion // MetroLoop: player morph
@@ -363,6 +374,7 @@ import com.metrolist.shared.ui.metroloop.rememberResolvedStyle // MetroLoop: pla
 import com.metrolist.shared.ui.mobile.rememberSongsPlaylistAdder
 import com.metrolist.shared.ui.navigation.AdaptiveFormFactor
 import com.metrolist.shared.ui.navigation.AdaptiveHeightBreakpoint
+import com.metrolist.shared.ui.navigation.AdaptiveNavigationItem // MetroLoop: T42
 import com.metrolist.shared.ui.navigation.DesktopContentMaxWidth
 import com.metrolist.shared.ui.navigation.LocalAlbumArtworkSource
 import com.metrolist.shared.ui.navigation.LocalContentObscured
@@ -855,7 +867,7 @@ fun MetrolistApp(
         val captionHeight = WindowInsets.captionBar.getTop(LocalDensity.current)
         val statusBarHeight = WindowInsets.statusBars.getTop(LocalDensity.current)
         val hasDesktopCaption = shouldUseDesktopCaption(Build.VERSION.SDK_INT, captionHeight, useDesktopLayout, statusBarHeight)
-        val shouldShowNavigationBar =
+        val topLevelPageShowsTabs =
             (useDesktopUi || currentRoute in topLevelRoutes) &&
                 !(currentRoute == Screen.Search && searchResultsVisible)
         val usesDirectionalNavigation = isAndroidTv || isAutomotive
@@ -898,6 +910,44 @@ fun MetrolistApp(
         val homeBarMiniPlayerStyle = // MetroLoop: T40
             remember(homeBarPaint, homeBarShape) {
                 homeBarPaint?.let { HomeBarMiniPlayerStyle(it, homeBarShape) }
+            }
+        // MetroLoop: T42 the tabs fold on an opened page; the bar and the page inset follow the same value as before
+        val openedPageTabs = Settings.shared.metroLoopHomeOpenedTabs
+        val foldThresholdPx = with(LocalDensity.current) { 24.dp.toPx() }
+        val tabsFolding = remember(openedPageTabs, foldThresholdPx) { TabsFolding(openedPageTabs, foldThresholdPx) }
+        val pagesDeep = ((navigationState.backStacks[navigationState.topLevelRoute]?.size ?: 1) - 1).coerceAtLeast(0)
+        val foldPageKey: Any = currentRoute ?: navigationState.topLevelRoute
+        SideEffect { tabsFolding.onPage(isTopLevel = topLevelPageShowsTabs, pageKey = foldPageKey) }
+        val shouldShowNavigationBar = if (homeBarActive) tabsFolding.tabsShown else topLevelPageShowsTabs
+        // MetroLoop: T42 Home stays reachable while the tabs are folded: in the bar, or beside a deep page's back arrow
+        val homeButtonInBar =
+            homeBarActive && !topLevelPageShowsTabs && !shouldHideMiniPlayerForIme &&
+                Settings.shared.showBottomNavHome &&
+                (
+                    openedPageTabs == OpenedPageTabs.SHRINK_NOW ||
+                        openedPageTabs == OpenedPageTabs.SHRINK_ON_SCROLL
+                )
+        val homeBesideBack =
+            homeBarActive && !shouldHideMiniPlayerForIme &&
+                homeButtonPlace(
+                    choice = openedPageTabs,
+                    isTopLevel = topLevelPageShowsTabs,
+                    tabsShown = shouldShowNavigationBar,
+                    pagesDeep = pagesDeep,
+                ) == HomeButtonPlace.BESIDE_BACK
+        val foldScrollConnection = // MetroLoop: T42
+            remember(tabsFolding) {
+                object : NestedScrollConnection {
+                    override fun onPostScroll(
+                        consumed: Offset,
+                        available: Offset,
+                        source: NestedScrollSource,
+                    ): Offset {
+                        // Both count a finger moving down, towards the start of the page, as positive.
+                        tabsFolding.onScroll(consumedY = consumed.y, leftoverY = available.y)
+                        return Offset.Zero
+                    }
+                }
             }
 
         val topLevelScreens = remember { setOf(Screen.Home, Screen.Library, Screen.EasterEgg) }
@@ -949,7 +999,13 @@ fun MetrolistApp(
         val navigationVisibilityProgress =
             animateFloatAsState(
                 targetValue = if (shouldShowNavigationBar) 1f else 0f,
-                animationSpec = spring(dampingRatio = 0.9f, stiffness = 700f),
+                // MetroLoop: T42 the home bar's fold takes 300 ms; Metrolist's own navigation keeps its spring
+                animationSpec =
+                    if (homeBarActive) {
+                        tween(durationMillis = 300, easing = CubicBezierEasing(0.2f, 0.9f, 0.25f, 1f))
+                    } else {
+                        spring(dampingRatio = 0.9f, stiffness = 700f)
+                    },
                 label = "navigationVisibility",
             )
         val hasBottomNavigation = navigationSuiteType.isNavigationBar
@@ -981,7 +1037,8 @@ fun MetrolistApp(
             } else {
                 MiniPlayerHeight
             }
-        val homeBarTabsHeight = homeBarTabsHeight(LocalDensity.current) // MetroLoop: T40
+        val homeBarNames = Settings.shared.metroLoopHomeBarNames // MetroLoop: T48
+        val homeBarTabsHeight = homeBarTabsHeight(LocalDensity.current, homeBarNames) // MetroLoop: T40, T48
         val homeBarTabsTarget = if (shouldShowNavigationBar) 1f else 0f // MetroLoop: T40
         // MetroLoop: T40 read the animated value only where layout is measured, never in composition
         val homeBarLayoutAt = { tabsShown: Float ->
@@ -992,6 +1049,7 @@ fun MetrolistApp(
                 tabsHeight = homeBarTabsHeight,
                 tabsShown = tabsShown,
                 systemBottom = homeBarSystemBottom,
+                homeButton = homeButtonInBar, // MetroLoop: T42
             )
         }
         val homeBarLayout = // MetroLoop: T40
@@ -1206,6 +1264,7 @@ fun MetrolistApp(
                         ),
                 ) {
                     val maxHeight = this.maxHeight
+                    val maxWidth = this.maxWidth // MetroLoop: T42 the opening wave starts at the mini player's real centre
 
                     val resolvedStyle = rememberResolvedStyle() // MetroLoop: player morph
                     val playerBottomSheetState =
@@ -1236,7 +1295,7 @@ fun MetrolistApp(
                             rememberLiveBackdrop(
                                 material = homeBarMaterial,
                                 blurSupported = homeBarBlurSupported,
-                                barVisible = shouldRenderMiniPlayer || shouldShowNavigationBar,
+                                barVisible = shouldRenderMiniPlayer || shouldShowNavigationBar || homeButtonInBar, // MetroLoop: T42
                                 playerOpen = { playerBottomSheetState.progress > 0f },
                             )
                         } else {
@@ -1620,6 +1679,14 @@ fun MetrolistApp(
                                                 onSelect = onSelect,
                                                 itemModifier = itemModifier,
                                                 backdrop = homeBarBackdrop, // MetroLoop: T41
+                                                // MetroLoop: T42 the Home tab, kept at the bar's start while the tabs fold
+                                                homeItem =
+                                                    if (homeButtonInBar) {
+                                                        items.firstOrNull { it.key == Screen.Home }
+                                                    } else {
+                                                        null
+                                                    },
+                                                showNames = homeBarNames, // MetroLoop: T48
                                             )
                                         }
                                     } else {
@@ -1851,7 +1918,15 @@ fun MetrolistApp(
                                         },
                                         modifier =
                                             Modifier
-                                                .nestedScroll(topAppBarScrollBehavior.nestedScrollConnection),
+                                                .nestedScroll(topAppBarScrollBehavior.nestedScrollConnection)
+                                                .then(
+                                                    // MetroLoop: T42 the tabs fold and unfold with the page's scroll
+                                                    if (homeBarActive) {
+                                                        Modifier.nestedScroll(foldScrollConnection)
+                                                    } else {
+                                                        Modifier
+                                                    },
+                                                ),
                                     ) { _ ->
                                         // Top-level tabs apply tabContentTopPadding() directly; consuming scaffoldPadding strips
                                         // status-bar insets from exiting detail screens during back transitions.
@@ -2025,6 +2100,31 @@ fun MetrolistApp(
                                     }
                                 }
                             }
+                            // MetroLoop: T42 a deep page that hides its tabs keeps Home beside its own back arrow
+                            if (homeBesideBack && !isPlayerExpandedOrExpanding && !isInPipMode && homeLook != null &&
+                                homeBarPaint != null
+                            ) {
+                                FloatingHomeButton(
+                                    item =
+                                        AdaptiveNavigationItem(
+                                            key = Screen.Home,
+                                            label = stringResource(Res.string.home),
+                                            icon = MetrolistIcons.Outlined.Home,
+                                            selectedIcon = MetrolistIcons.Filled.Home,
+                                        ),
+                                    look = homeLook,
+                                    shape = homeBarShape,
+                                    paint = homeBarPaint,
+                                    onSelect = { navigator.navigateToRoot(Screen.Home) },
+                                    modifier =
+                                        Modifier
+                                            .align(Alignment.TopStart)
+                                            .padding(
+                                                start = 56.dp,
+                                                top = with(density) { statusBarHeight.toDp() } + 8.dp,
+                                            ),
+                                )
+                            }
                         }
 
                         BottomSheet(
@@ -2094,7 +2194,18 @@ fun MetrolistApp(
                             sheetOverlay =
                                 Modifier.metroLoopPrismOverlay(
                                     progress = { playerBottomSheetState.progress },
-                                    origin = { Offset(0.5f, miniPlayerHeight.value / 2f / maxHeight.value) },
+                                    origin = {
+                                        // MetroLoop: T42 Home takes the player's start, so the wave starts at the player's
+                                        // real centre rather than the sheet's.
+                                        val homeRoom =
+                                            if (homeButtonInBar) {
+                                                HomeBarHomeButtonSize * (1f - navigationVisibilityProgress.value).coerceIn(0f, 1f)
+                                            } else {
+                                                0.dp
+                                            }
+                                        val centreShift = if (maxWidth.value > 0f) homeRoom.value / 2f / maxWidth.value else 0f
+                                        Offset(0.5f + centreShift, miniPlayerHeight.value / 2f / maxHeight.value)
+                                    },
                                     primary = MaterialTheme.colorScheme.primary,
                                     accent = MaterialTheme.colorScheme.tertiary,
                                     enabled = resolvedStyle.morph,
@@ -2105,6 +2216,14 @@ fun MetrolistApp(
                                     CompositionLocalProvider( // MetroLoop: T40
                                         LocalInHomeBar provides (homeBarMiniPlayerStyle != null),
                                         LocalHomeBarMiniPlayerStyle provides homeBarMiniPlayerStyle,
+                                        // MetroLoop: T42 the folded bar's Home button takes the player's start
+                                        LocalHomeBarHomeRoom provides {
+                                            if (homeButtonInBar) {
+                                                HomeBarHomeButtonSize * (1f - navigationVisibilityProgress.value).coerceIn(0f, 1f)
+                                            } else {
+                                                0.dp
+                                            }
+                                        },
                                     ) {
                                         MiniPlayer(
                                             useDesktopLayout = useDesktopMiniPlayer,
