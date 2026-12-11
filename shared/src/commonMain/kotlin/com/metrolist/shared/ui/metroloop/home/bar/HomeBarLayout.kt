@@ -133,6 +133,27 @@ fun homeBarHeightForSheet(
 }
 
 /**
+ * How far above its own position the sheet is drawn while the tabs fold or unfold. The sheet jumps to its new resting
+ * height at once, so this adds what the tabs still have to travel: [movingBound] is the resting height for the tabs as
+ * they are drawn now. It fades out as the player opens or is swiped away, and is zero once the tabs are still.
+ */
+fun homeBarSheetOffset(
+    movingBound: Dp,
+    collapsedBound: Dp,
+    sheetValue: Dp,
+    sheetProgress: Float,
+): Dp {
+    if (collapsedBound <= 0.dp) return 0.dp
+    val weight =
+        if (sheetValue < collapsedBound) {
+            (sheetValue / collapsedBound).coerceIn(0f, 1f)
+        } else {
+            1f - sheetProgress.coerceIn(0f, 1f)
+        }
+    return (movingBound - collapsedBound) * weight
+}
+
+/**
  * Alpha of the bar's material for a sheet [progress]. Fully opaque while the sheet's fill ramps in, then
  * [collapsedAlpha] of the progress after [HOME_BAR_SHEET_FILL_END], rescaled to 0..1.
  */

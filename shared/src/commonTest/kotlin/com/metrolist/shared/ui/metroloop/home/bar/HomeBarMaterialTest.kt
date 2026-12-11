@@ -177,4 +177,18 @@ class HomeBarMaterialTest {
             homeBarPaint(bDark, HomeBarMaterial.SOLID, cover = cover, liveBlur = false).base,
         )
     }
+
+    @Test
+    fun theHeartShowsOnEveryBar() {
+        for (cover in testCovers + null) {
+            for ((tag, look) in allLooks(cover)) {
+                for (material in listOf(HomeBarMaterial.SOLID, HomeBarMaterial.MICA)) {
+                    val paint = homeBarPaint(look, material, cover, liveBlur = false)
+                    for (surface in homeBarTextSurfaces(look, material, paint.base)) {
+                        assertTrue(contrastRatio(paint.heart, surface) >= 3.0, "$tag $material cover=$cover on $surface")
+                    }
+                }
+            }
+        }
+    }
 }

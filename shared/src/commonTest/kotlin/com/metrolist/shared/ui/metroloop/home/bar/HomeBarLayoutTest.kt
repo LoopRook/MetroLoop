@@ -155,4 +155,25 @@ class HomeBarLayoutTest {
             }
         }
     }
+
+    @Test
+    fun theMiniPlayerIsDrawnWhereTheMovingTabsLeaveIt() {
+        val folded = 102.dp
+        val unfolded = 176.dp
+        for (moving in listOf(176.dp, 150.dp, 102.dp)) {
+            // The sheet has already jumped to its new resting height, whichever way the tabs are going.
+            for (resting in listOf(folded, unfolded)) {
+                val offset = homeBarSheetOffset(moving, collapsedBound = resting, sheetValue = resting, sheetProgress = 0f)
+                assertEquals(moving, resting + offset)
+            }
+        }
+    }
+
+    @Test
+    fun theSheetIsNotMovedOnceOpenOrSwipedAway() {
+        assertEquals(0.dp, homeBarSheetOffset(176.dp, collapsedBound = 102.dp, sheetValue = 832.dp, sheetProgress = 1f))
+        assertEquals(0.dp, homeBarSheetOffset(176.dp, collapsedBound = 102.dp, sheetValue = 0.dp, sheetProgress = -0.14f))
+        assertEquals(0.dp, homeBarSheetOffset(176.dp, collapsedBound = 0.dp, sheetValue = 0.dp, sheetProgress = 0f))
+        assertEquals(0.dp, homeBarSheetOffset(102.dp, collapsedBound = 102.dp, sheetValue = 102.dp, sheetProgress = 0f))
+    }
 }

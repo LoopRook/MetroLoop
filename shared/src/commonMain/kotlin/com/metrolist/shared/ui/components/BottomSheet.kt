@@ -211,9 +211,11 @@ fun BottomSheet(
     backHandlerEnabled: Boolean = true,
     predictiveBack: Boolean = false,
     sheetOverlay: Modifier = Modifier, // MetroLoop: drawn over the sheet surface only (MetroLoop prism)
+    sheetOffset: () -> Dp = { 0.dp }, // MetroLoop: T40 drawn this much higher while the home bar's tabs fold
     content: @Composable BoxScope.() -> Unit,
 ) {
     val density = LocalDensity.current
+    val currentSheetOffset by rememberUpdatedState(sheetOffset) // MetroLoop: T40
     val container = remember(morphCollapsedContainer) { if (morphCollapsedContainer) PlayerSheetContainerState() else null }
     val artworkHandoff = remember(morphCollapsedContainer) { if (morphCollapsedContainer) PlayerArtworkHandoff() else null }
     val outlineCache = remember { PlayerSheetOutlineCache() }
@@ -255,7 +257,7 @@ fun BottomSheet(
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val headerHeightPx = with(density) { currentHeaderHeight.toPx() }
                     if (state.isCollapsed && down.position.y > headerHeightPx) return@awaitEachGesture
-                    val translationY = with(density) { (state.expandedBound - state.value).toPx().coerceAtLeast(0f) }
+                    val translationY = with(density) { (state.expandedBound - state.value - currentSheetOffset()).toPx().coerceAtLeast(0f) }
                     val dragAccepted = down.position.y + translationY < size.height - mandatoryGestureBottom
                     if (!dragAccepted) return@awaitEachGesture
 
@@ -322,7 +324,7 @@ fun BottomSheet(
                 .fillMaxSize()
                 .graphicsLayer {
                     val y =
-                        (state.expandedBound - state.value)
+                        (state.expandedBound - state.value - currentSheetOffset()) // MetroLoop: T40
                             .toPx()
                             .coerceAtLeast(0f)
                     translationY = y

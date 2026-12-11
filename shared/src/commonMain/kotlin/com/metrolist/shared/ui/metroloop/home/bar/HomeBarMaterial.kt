@@ -12,6 +12,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.metrolist.shared.settings.HomeBarMaterial
 import com.metrolist.shared.settings.HomeStyle
+import com.metrolist.shared.ui.metroloop.home.BADGE_CONTRAST
 import com.metrolist.shared.ui.metroloop.home.HomeLook
 import com.metrolist.shared.ui.metroloop.home.TEXT_CONTRAST
 import com.metrolist.shared.ui.metroloop.home.mixSrgb
@@ -23,6 +24,8 @@ data class HomeBarPaint(
     val base: Color,
     val ink: Color,
     val inkSoft: Color,
+    /** The filled heart: the look's red, moved towards the ink until it shows on the bar. */
+    val heart: Color,
     val liveBlur: Dp,
     val saturation: Float,
 )
@@ -169,6 +172,10 @@ fun homeBarPaint(
         base = base,
         ink = ink,
         inkSoft = inkSoft,
+        heart =
+            walkTowards(look.heart, ink) { candidate ->
+                surfaces.all { contrastRatio(candidate, it) >= BADGE_CONTRAST }
+            },
         liveBlur = 0.dp,
         saturation = 1f,
     )
