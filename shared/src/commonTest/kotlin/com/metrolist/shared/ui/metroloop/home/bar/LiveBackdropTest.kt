@@ -5,8 +5,11 @@
 
 package com.metrolist.shared.ui.metroloop.home.bar
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.metrolist.shared.settings.HomeBarMaterial
 import com.metrolist.shared.settings.HomeStyle
@@ -98,5 +101,17 @@ class LiveBackdropTest {
         assertEquals(solid, homeBarPaint(look, HomeBarMaterial.ACRYLIC, cover = null, liveBlur = false))
         assertFalse(backdropActive(HomeBarMaterial.FROSTED, blurSupported = false, barVisible = true, playerOpen = false))
         assertTrue(backdropActive(HomeBarMaterial.ACRYLIC, blurSupported = true, barVisible = true, playerOpen = false))
+    }
+
+    @Test
+    fun theCopyCoversTheBarAndTheBlursReach() {
+        val bar = Size(1016f, 368f)
+        for (scale in listOf(1f, 0.25f)) {
+            val copy = backdropCopy(bar, barOrigin = Offset(32f, 1850f), pageOrigin = Offset(0f, 100f), margin = 100f, scale = scale)
+            // Smaller scale, smaller recording.
+            assertEquals(IntSize((1216 * scale).toInt(), (568 * scale).toInt()), copy.size)
+            // The page point under the bar's corner lands one margin in from the copy's corner.
+            assertEquals(Offset(100f, 100f), Offset(32f, 1750f) + copy.pageOffset)
+        }
     }
 }

@@ -8,12 +8,16 @@
 package com.metrolist.shared.ui.metroloop.home.bar
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
@@ -24,33 +28,61 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.metrolist.shared.settings.HomeBarMaterial
-import kotlin.math.roundToInt
+import kotlin.math.ceil
 
 /**
- * How much smaller than the page the backdrop is recorded. 1 records it at full size; the measurement fallback in the
- * plan records it at a quarter (`0.25f`) and the bar scales the blurred copy back up.
+ * Size of the bar's blurred copy against the bar itself. 1 draws it at full size; the measurement fallback in the plan
+ * uses a quarter (`0.25f`), blurred by a quarter of the radius and scaled back up.
  */
 internal const val BACKDROP_RECORD_SCALE: Float = 1f
 
 /**
- * The page recorded for the bar's blurred copy. [layer] holds the last recorded page, [pageOrigin] and [barOrigin] are
- * where the page and the bar sit in the window (read in layout), and [isActive] says whether the page is being recorded
- * right now. Built by [rememberLiveBackdrop]; read only from draw and layout.
+ * The page recorded for the bar's blurred copy. [page] holds the page and is drawn sharp, at its own place. [copy] is the
+ * size of the bar, draws [page] moved to the bar's place, and carries the blur and the saturation.
+ *
+ * They must be two layers: Android keeps one set of properties for each layer, read when the frame is rendered, so a blur
+ * set on [page] for the bar would blur the page as well.
+ *
+ * [pageOrigin] and [barOrigin] are where the page and the bar sit in the window: written in layout, read in draw. Built by
+ * [rememberLiveBackdrop].
  */
 class LiveBackdrop internal constructor(
-    internal val layer: GraphicsLayer,
+    internal val page: GraphicsLayer,
+    internal val copy: GraphicsLayer,
     private val activeNow: () -> Boolean,
 ) {
-    internal var pageOrigin: Offset = Offset.Zero
-    internal var barOrigin: Offset = Offset.Zero
+    internal var pageOrigin by mutableStateOf(Offset.Zero)
+    internal var barOrigin by mutableStateOf(Offset.Zero)
 
     /** True while [Modifier.recordBackdrop] records the page: the brief's [backdropActive], read in draw. */
     val isActive: Boolean get() = activeNow()
 }
+
+/** Where the bar's copy starts in the page, and how large it is recorded: the bar with [margin] on every side. */
+internal data class BackdropCopy(
+    val size: IntSize,
+    val pageOffset: Offset,
+)
+
+/** The copy is wider than the bar by the blur's reach, so colours just outside the bar bleed in and no edge shows. */
+internal fun backdropCopy(
+    barSize: Size,
+    barOrigin: Offset,
+    pageOrigin: Offset,
+    margin: Float,
+    scale: Float,
+): BackdropCopy =
+    BackdropCopy(
+        size =
+            IntSize(
+                ceil((barSize.width + 2 * margin) * scale).toInt(),
+                ceil((barSize.height + 2 * margin) * scale).toInt(),
+            ),
+        pageOffset = pageOrigin - barOrigin + Offset(margin, margin),
+    )
 
 /** True when the bar is a blur material, the phone can blur and the bar is on screen with the player closed. */
 fun backdropActive(
@@ -76,11 +108,12 @@ fun rememberLiveBackdrop(
     playerOpen: () -> Boolean,
 ): LiveBackdrop? {
     if (!blurSupported) return null
-    val layer = rememberGraphicsLayer()
+    val page = rememberGraphicsLayer()
+    val copy = rememberGraphicsLayer()
     val openNow = rememberUpdatedState(playerOpen)
-    return remember(layer, material, blurSupported, barVisible) {
-        LiveBackdrop(layer) { backdropActive(material, blurSupported, barVisible, openNow.value()) }
-    }
+    // One backdrop throughout, so the places measured in layout survive a new material or a bar that comes and goes.
+    val wanted = rememberUpdatedState(backdropActive(material, blurSupported, barVisible, playerOpen = false))
+    return remember(page, copy) { LiveBackdrop(page, copy) { wanted.value && !openNow.value() } }
 }
 
 /**
@@ -94,28 +127,11 @@ fun Modifier.recordBackdrop(backdrop: LiveBackdrop?): Modifier =
         this
             .onGloballyPositioned { backdrop.pageOrigin = it.positionInWindow() }
             .drawWithContent {
-                val width = (size.width / BACKDROP_RECORD_SCALE).roundToInt()
-                val height = (size.height / BACKDROP_RECORD_SCALE).roundToInt()
-                if (!backdrop.isActive || width <= 0 || height <= 0) {
+                if (!backdrop.isActive || size.width < 1f || size.height < 1f) {
                     this@drawWithContent.drawContent()
                 } else {
-                    val layer = backdrop.layer
-                    layer.preparePageDraw()
-                    layer.record(size = IntSize(width, height)) {
-                        if (BACKDROP_RECORD_SCALE == 1f) {
-                            this@drawWithContent.drawContent()
-                        } else {
-                            withTransform(
-                                {
-                                    val factor = 1f / BACKDROP_RECORD_SCALE
-                                    scale(factor, factor, pivot = Offset.Zero)
-                                },
-                            ) {
-                                this@drawWithContent.drawContent()
-                            }
-                        }
-                    }
-                    drawLayer(layer)
+                    backdrop.page.record { this@drawWithContent.drawContent() }
+                    drawLayer(backdrop.page)
                 }
             }
     }
@@ -135,26 +151,28 @@ fun Modifier.drawBackdrop(
     return this
         .onGloballyPositioned { backdrop.barOrigin = it.positionInWindow() }
         .drawBehind {
-            val layer = backdrop.layer
-            if (layer.size.width <= 0 || layer.size.height <= 0) return@drawBehind
-            val offset = backdrop.barOrigin - backdrop.pageOrigin
-            val radius = paint.liveBlur.toPx() * BACKDROP_RECORD_SCALE
-            layer.pivotOffset = Offset.Zero
-            layer.scaleX = BACKDROP_RECORD_SCALE
-            layer.scaleY = BACKDROP_RECORD_SCALE
-            layer.topLeft = IntOffset(-offset.x.roundToInt(), -offset.y.roundToInt())
-            layer.renderEffect = BlurEffect(radius, radius, TileMode.Clamp)
-            layer.colorFilter = filter
-            drawLayer(layer)
+            val page = backdrop.page
+            if (page.size.width <= 0 || page.size.height <= 0 || size.width < 1f || size.height < 1f) return@drawBehind
+            val scale = BACKDROP_RECORD_SCALE
+            val radius = paint.liveBlur.toPx()
+            val margin = radius * 2
+            val target = backdropCopy(size, backdrop.barOrigin, backdrop.pageOrigin, margin, scale)
+            val copy = backdrop.copy
+            copy.record(size = target.size) {
+                withTransform({
+                    scale(scale, scale, pivot = Offset.Zero)
+                    translate(target.pageOffset.x, target.pageOffset.y)
+                }) {
+                    drawLayer(page)
+                }
+            }
+            copy.renderEffect = BlurEffect(radius * scale, radius * scale, TileMode.Clamp)
+            copy.colorFilter = filter
+            withTransform({
+                translate(-margin, -margin)
+                scale(1f / scale, 1f / scale, pivot = Offset.Zero)
+            }) {
+                drawLayer(copy)
+            }
         }
-}
-
-/** Clears what the bar's copy sets on the layer so the page draws sharp, at its own place. */
-private fun GraphicsLayer.preparePageDraw() {
-    pivotOffset = Offset.Zero
-    scaleX = 1f
-    scaleY = 1f
-    topLeft = IntOffset.Zero
-    renderEffect = null
-    colorFilter = null
 }
