@@ -121,7 +121,93 @@ class NewReleasesTest {
         val afterYouTube = afterPage.withYouTubeList(listOf(album), date(3))
         val news = newThisWeek(afterYouTube, factsOf(artist("UCA", "A", plays = 2)), emptyMap(), date(3))
         assertEquals(listOf("a"), news.map { it.album.id })
-        assertEquals(ReleaseReason.ON_YOUTUBE_MUSIC, news.single().reason)
+        assertEquals(ReleaseReason.YOU_PLAYED, news.single().reason)
+        assertEquals("A", news.single().artist)
+    }
+
+    @Test
+    fun aYouTubeReleaseByAnArtistTheyPlaySaysSo() {
+        val store = ReleaseStore().withYouTubeList(listOf(release("yt", "Fresh", "A")), day)
+        val news = newThisWeek(store, factsOf(artist("UCA", "A", plays = 2)), emptyMap(), day)
+        assertEquals(ReleaseReason.YOU_PLAYED, news.single().reason)
+        assertEquals("A", news.single().artist)
+    }
+
+    @Test
+    fun aYouTubeReleaseByASimilarArtistNamesTheFavourite() {
+        val store = ReleaseStore().withYouTubeList(listOf(release("yt", "Fresh", "S")), day)
+        val news = newThisWeek(store, factsOf(), mapOf("UCS" to "Favourite"), day)
+        assertEquals(ReleaseReason.LIKE_AN_ARTIST_YOU_PLAY, news.single().reason)
+        assertEquals("Favourite", news.single().artist)
+    }
+
+    @Test
+    fun neverMoreThanTwentyPagesADay() {
+        val facts = factsOf(*(1..60).map { artist("UCP$it", "P$it", plays = 100 - it) }.toTypedArray())
+        var store = ReleaseStore()
+        var total = 0
+        repeat(5) {
+            val batch = artistsToCheck(facts, store, day)
+            total += batch.size
+            store = store.copy(checked = store.checked + batch.associate { it.id to day })
+        }
+        assertEquals(20, total)
+        assertTrue(artistsToCheck(facts, store, day).isEmpty())
+    }
+
+    @Test
+    fun anAlbumNamedAfterItsSingleIsNews() {
+        val single = release("single", "X", "A", type = "Single")
+        val album = release("album", "X", "A", type = "Album")
+        val store =
+            ReleaseStore(startedOn = date(-20), checked = mapOf("UCA" to date(-11)))
+                .withArtistPage("UCA", listOf(single), date(-10))
+        val slimmed = store.withArtistPage("UCA", emptyList(), day)
+        val slim = slimmed.seen.single { it.album.id == "single" }.album
+        assertEquals("Single", slim.type)
+        assertEquals(null, slim.thumbnail)
+        val withAlbum = slimmed.withArtistPage("UCA", listOf(album), day)
+        val news = newThisWeek(withAlbum, factsOf(artist("UCA", "A", plays = 2)), emptyMap(), day)
+        assertEquals(listOf("album"), news.map { it.album.id })
+
+        val untyped = release("u1", "Same", "A", type = null)
+        val typed = release("u2", "Same", "A", type = "Album")
+        val same =
+            ReleaseStore()
+                .withArtistPage("UCA", listOf(untyped), day)
+                .withArtistPage("UCA", listOf(typed), day)
+        assertEquals(1, newThisWeek(same, factsOf(artist("UCA", "A", plays = 2)), emptyMap(), day).size)
+    }
+
+    @Test
+    fun sameTitleWithDifferentTypesStaysApart() {
+        val seen =
+            listOf(
+                SeenRelease(release("single", "X", "A", type = "Single"), day, null, old = false),
+                SeenRelease(release("album", "X", "A", type = "Album"), day, null, old = false),
+            )
+        val store = ReleaseStore(startedOn = day, seen = seen)
+        val news = newThisWeek(store, factsOf(artist("UCA", "A", plays = 2)), emptyMap(), day)
+        assertEquals(listOf("single", "album"), news.map { it.album.id })
+    }
+
+    @Test
+    fun youtubeTurnsAnyRecentOldReleaseIntoNews() {
+        val store =
+            ReleaseStore(startedOn = date(-20))
+                .withArtistPage("UCA", listOf(release("a", "A Album", "A")), date(-10))
+        assertTrue(store.seen.single().old)
+        val later = store.withYouTubeList(listOf(release("a", "A Album", "A")), date(-9))
+        val news = newThisWeek(later, factsOf(artist("UCA", "A", plays = 2)), emptyMap(), date(-9))
+        assertEquals(listOf("a"), news.map { it.album.id })
+
+        val expired =
+            ReleaseStore(startedOn = date(-30))
+                .withArtistPage("UCB", listOf(release("b", "B Album", "B")), date(-8))
+        assertTrue(expired.seen.single().old)
+        val hidden = expired.withYouTubeList(listOf(release("b", "B Album", "B")), date(-1))
+        assertTrue(hidden.seen.single().old)
+        assertTrue(newThisWeek(hidden, factsOf(artist("UCB", "B", plays = 2)), emptyMap(), date(-1)).isEmpty())
     }
 
     @Test
@@ -195,6 +281,7 @@ class NewReleasesTest {
         artist: String,
         year: String? = "2026",
         explicit: Boolean = false,
+        type: String? = "Album",
     ): AlbumItem =
         AlbumItem(
             id = id,
@@ -203,7 +290,7 @@ class NewReleasesTest {
             artists = listOf(ArtistTiny("UC$artist", artist)),
             year = year,
             isExplicit = explicit,
-            type = "Album",
+            type = type,
             songCount = 10,
             duration = 1_000,
         )

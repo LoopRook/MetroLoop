@@ -70,15 +70,15 @@ data class NewRelease(
     val artist: String?,
 )
 
-/** The 20 most played artists, then the most liked, not read today. Pages without a `UC` ID cannot be opened. */
+/** The day's 20 pages, most played first, then most liked. Pages without a `UC` ID cannot be opened. */
 fun artistsToCheck(
     facts: ListeningFacts,
     store: ReleaseStore,
     today: LocalDate,
 ): List<KnownArtist> {
-    val ready = facts.artists.filter { it.id.startsWith("UC") && store.checked[it.id] != today }
+    val openable = facts.artists.filter { it.id.startsWith("UC") }
     val played =
-        ready
+        openable
             .filter { it.plays90 > 0 }
             .sortedWith(
                 compareByDescending<KnownArtist> { it.plays90 }
@@ -87,14 +87,15 @@ fun artistsToCheck(
             ).take(CHECK_LIMIT)
     val chosen = played.mapTo(HashSet()) { it.id }
     val liked =
-        ready
+        openable
             .filter { it.id !in chosen && it.likedSongs > 0 }
             .sortedWith(
                 compareByDescending<KnownArtist> { it.likedSongs }
                     .thenByDescending { it.plays90 }
                     .thenBy { it.name },
             ).take(CHECK_LIMIT - played.size)
-    return played + liked
+    // The day's twenty are chosen before today's reads are dropped, so a refresh never brings page twenty-one.
+    return (played + liked).filter { store.checked[it.id] != today }
 }
 
 /**
@@ -111,19 +112,21 @@ fun ReleaseStore.withArtistPage(
     val firstCheck = artistId !in checked
     val newestIndex = albums.indices.maxByOrNull { index -> yearOf(albums[index]) ?: Int.MIN_VALUE }
     val seen = seen.toMutableList()
-    albums.forEachIndexed { index, album ->
-        val found = seen.indexOfFirst { sameRelease(it.album, album) }
+    val index = SeenIndex(seen)
+    albums.forEachIndexed { position, album ->
+        val found = index.find(album)
         if (found >= 0) {
             seen[found] = seen[found].withBetterAlbum(album)
+            index.register(found)
             return@forEachIndexed
         }
         val announce =
             if (firstCheck) {
-                started == today && index == newestIndex && yearOf(album) == today.year
+                started == today && position == newestIndex && yearOf(album) == today.year
             } else {
                 announcedFromArtistPage(yearOf(album), today)
             }
-        seen += SeenRelease(album, today, artistId, old = !announce)
+        index.add(SeenRelease(album, today, artistId, old = !announce))
     }
     return ReleaseStore(
         startedOn = started,
@@ -132,27 +135,31 @@ fun ReleaseStore.withArtistPage(
     )
 }
 
-/** YouTube Music's own list has no dates: anything new to the store is news, whatever its age. */
+/**
+ * YouTube Music's own list has no dates: anything new to the store is news, whatever its age. It can also turn an old
+ * release first seen in the last seven days into news, because the list itself is the news.
+ */
 fun ReleaseStore.withYouTubeList(
     albums: List<AlbumItem>,
     today: LocalDate,
 ): ReleaseStore {
     val started = startedOn ?: today
     val seen = seen.toMutableList()
+    val index = SeenIndex(seen)
     for (album in albums) {
-        val found = seen.indexOfFirst { sameRelease(it.album, album) }
+        val found = index.find(album)
         if (found >= 0) {
             val stored = seen[found]
-            // A first check earlier today hid it as old; YouTube's own list still says it is news.
             seen[found] =
-                if (stored.old && stored.firstSeen == today) {
+                if (stored.old && inNewsWindow(stored.firstSeen, today)) {
                     SeenRelease(album, stored.firstSeen, artistId = null, old = false)
                 } else {
                     stored.withBetterAlbum(album)
                 }
+            index.register(found)
             continue
         }
-        seen += SeenRelease(album, today, artistId = null, old = false)
+        index.add(SeenRelease(album, today, artistId = null, old = false))
     }
     return ReleaseStore(
         startedOn = started,
@@ -161,17 +168,19 @@ fun ReleaseStore.withYouTubeList(
     )
 }
 
-/** News first seen today or in the six days before. Artists they play, then liked, then similar, then YouTube's own. */
+/**
+ * News first seen today or in the six days before. Artists they play, then liked, then similar, then YouTube's own.
+ * A YouTube release keeps a better reason when its artist gives one; only the plain ones fill the section to six.
+ */
 fun newThisWeek(
     store: ReleaseStore,
     facts: ListeningFacts,
     similar: Map<String, String>,
     today: LocalDate,
 ): List<NewRelease> {
-    val todayDays = today.toEpochDays()
     val candidates =
         store.seen
-            .filter { !it.old && it.firstSeen.toEpochDays() in (todayDays - (NEWS_DAYS - 1))..todayDays }
+            .filter { !it.old && inNewsWindow(it.firstSeen, today) }
             .mapNotNull { entry ->
                 reasonFor(entry, facts, similar)?.let { picked ->
                     Candidate(entry.firstSeen, NewRelease(entry.album, picked.reason, releaseArtistId(entry), picked.artist))
@@ -191,21 +200,26 @@ fun newThisWeek(
 
     val releases = ArrayList<NewRelease>()
     val ids = HashSet<String>()
-    val keys = HashSet<AlbumKey>()
+    val keys = HashMap<AlbumKey, MutableList<String?>>()
     val perArtist = HashMap<String, Int>()
 
     fun add(candidate: Candidate) {
         val release = candidate.release
         val album = release.album
-        if (!ids.add(album.id)) return
+        if (album.id in ids) return
         val key = albumKey(album)
-        if (key != null && !keys.add(key)) return
+        if (key != null) {
+            val types = keys[key]
+            if (types != null && types.any { typeMatches(it, album.type) }) return
+        }
         val artistKey = artistKey(release)
         if (artistKey != null) {
             val used = perArtist[artistKey] ?: 0
             if (used >= ARTIST_LIMIT) return
             perArtist[artistKey] = used + 1
         }
+        ids += album.id
+        if (key != null) keys.getOrPut(key) { ArrayList() } += album.type
         releases += release
     }
 
@@ -233,22 +247,64 @@ private data class AlbumKey(
     val artist: String,
 )
 
+private data class ArtistRef(
+    val id: String?,
+    val name: String,
+)
+
+/**
+ * Every artist on the release, the page's own artist first. Facts are matched by ID and then by cleaned name. A
+ * YouTube release with no true reason is YouTube's own; a page release with none is left out.
+ */
 private fun reasonFor(
     entry: SeenRelease,
     facts: ListeningFacts,
     similar: Map<String, String>,
 ): PickedReason? {
-    val pageId = entry.artistId ?: return PickedReason(ReleaseReason.ON_YOUTUBE_MUSIC, null)
-    val known = facts.artists.firstOrNull { it.id == pageId }
-    val albumArtist = entry.album.artists.firstOrNull()
-    val name = known?.name ?: albumArtist?.name
-    if (known != null) {
-        if (known.plays90 >= 4) return PickedReason(ReleaseReason.YOU_PLAY_A_LOT, name)
-        if (known.plays90 > 0) return PickedReason(ReleaseReason.YOU_PLAYED, name)
-        if (known.likedSongs > 0) return PickedReason(ReleaseReason.YOU_LIKED_SONGS, name)
+    val refs = artistRefs(entry, facts)
+    for (ref in refs) {
+        var known = facts.artists.firstOrNull { ref.id != null && it.id == ref.id }
+        if (known == null && ref.name.isNotBlank()) {
+            val wanted = cleanedArtistName(ref.name)
+            known = facts.artists.firstOrNull { cleanedArtistName(it.name) == wanted }
+        }
+        if (known == null) continue
+        val name = known.name.ifBlank { ref.name }
+        when {
+            known.plays90 >= 4 -> return PickedReason(ReleaseReason.YOU_PLAY_A_LOT, name)
+            known.plays90 > 0 -> return PickedReason(ReleaseReason.YOU_PLAYED, name)
+            known.likedSongs > 0 -> return PickedReason(ReleaseReason.YOU_LIKED_SONGS, name)
+        }
     }
-    val favourite = similar[pageId] ?: return null
-    return PickedReason(ReleaseReason.LIKE_AN_ARTIST_YOU_PLAY, favourite)
+    for (ref in refs) {
+        val id = ref.id ?: continue
+        similar[id]?.let { return PickedReason(ReleaseReason.LIKE_AN_ARTIST_YOU_PLAY, it) }
+    }
+    return if (entry.artistId == null) PickedReason(ReleaseReason.ON_YOUTUBE_MUSIC, null) else null
+}
+
+private fun artistRefs(
+    entry: SeenRelease,
+    facts: ListeningFacts,
+): List<ArtistRef> {
+    val refs = ArrayList<ArtistRef>()
+
+    fun add(ref: ArtistRef) {
+        val name = cleanedArtistName(ref.name)
+        if (refs.none { it.id == ref.id && cleanedArtistName(it.name) == name }) refs += ref
+    }
+    val pageId = entry.artistId
+    if (pageId != null) {
+        val albumArtist = entry.album.artists.firstOrNull { it.id == pageId }
+        var name = albumArtist?.name
+        if (name == null) {
+            val fact = facts.artists.firstOrNull { it.id == pageId }
+            name = fact?.name
+        }
+        add(ArtistRef(pageId, name ?: ""))
+    }
+    entry.album.artists.forEach { add(ArtistRef(it.id?.takeIf { id -> id.isNotBlank() }, it.name)) }
+    return refs
 }
 
 private fun groupOf(reason: ReleaseReason): Int =
@@ -273,14 +329,45 @@ private fun artistKey(release: NewRelease): String? {
     return cleanedArtistName(name).takeIf { it.isNotEmpty() }
 }
 
-/** The same release under another ID, or as the explicit and the clean copy. */
-private fun sameRelease(
-    stored: AlbumItem,
-    album: AlbumItem,
+/** Two releases are the same by title only when their type agrees, or one of them has none. */
+private fun typeMatches(
+    stored: String?,
+    incoming: String?,
 ): Boolean {
-    if (stored.id == album.id) return true
-    val storedKey = albumKey(stored) ?: return false
-    return storedKey == albumKey(album)
+    val left = stored?.trim()?.takeIf { it.isNotEmpty() }
+    val right = incoming?.trim()?.takeIf { it.isNotEmpty() }
+    return left == null || right == null || left.equals(right, ignoreCase = true)
+}
+
+/** Titles and artist names are cleaned once when an album enters the map, not for every stored release on every look. */
+private class SeenIndex(
+    private val seen: MutableList<SeenRelease>,
+) {
+    private val byId = HashMap<String, Int>()
+    private val byKey = HashMap<AlbumKey, MutableList<Int>>()
+
+    init {
+        seen.indices.forEach(::register)
+    }
+
+    fun find(album: AlbumItem): Int {
+        byId[album.id]?.let { return it }
+        val key = albumKey(album) ?: return -1
+        val indexes = byKey[key] ?: return -1
+        return indexes.firstOrNull { typeMatches(seen[it].album.type, album.type) } ?: -1
+    }
+
+    fun add(entry: SeenRelease) {
+        seen += entry
+        register(seen.lastIndex)
+    }
+
+    fun register(index: Int) {
+        val album = seen[index].album
+        byId[album.id] = index
+        val key = albumKey(album) ?: return
+        byKey.getOrPut(key) { ArrayList() } += index
+    }
 }
 
 /** The explicit copy is kept unless the owner hides explicit songs. */
@@ -289,17 +376,19 @@ private fun SeenRelease.withBetterAlbum(album: AlbumItem): SeenRelease =
 
 /** Old releases and expired news keep only what matching them again needs, so the saved store stays small. */
 private fun SeenRelease.compacted(today: LocalDate): SeenRelease {
-    val expired = firstSeen.toEpochDays() < today.toEpochDays() - (NEWS_DAYS - 1)
+    val expired = !inNewsWindow(firstSeen, today)
     val settled = old && firstSeen.toEpochDays() < today.toEpochDays()
     return if (expired || settled) copy(album = album.slim()) else this
 }
 
+/** The type is kept: an album named after its single is a different release. */
 private fun AlbumItem.slim(): AlbumItem =
     AlbumItem(
         id = id,
         title = title,
         thumbnail = null,
         artists = artists.take(1).map { ArtistTiny(it.id, it.name) },
+        type = type,
     )
 
 /** A release from an artist page is news this year, or last year until the end of January. */
@@ -307,6 +396,14 @@ private fun announcedFromArtistPage(
     year: Int?,
     today: LocalDate,
 ): Boolean = year == today.year || (year == today.year - 1 && today.monthNumber == 1)
+
+private fun inNewsWindow(
+    firstSeen: LocalDate,
+    today: LocalDate,
+): Boolean {
+    val days = today.toEpochDays()
+    return firstSeen.toEpochDays() in (days - (NEWS_DAYS - 1))..days
+}
 
 private fun yearOf(album: AlbumItem): Int? = album.year?.let { YEAR.find(it)?.value?.toIntOrNull() }
 
