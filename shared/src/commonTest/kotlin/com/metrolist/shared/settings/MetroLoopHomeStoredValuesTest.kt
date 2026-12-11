@@ -1,0 +1,97 @@
+/*
+ * MetroLoop (Metrolist fork), GPL-3.0.
+ * T39: the home styles' stored values. New keys, so a fresh install reads Metrolist and Light and nothing is written; the
+ * ordinals and key strings are frozen for existing installs and backups; none of it joins the presets.
+ */
+
+package com.metrolist.shared.settings
+
+import com.russhwolf.settings.MapSettings
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+
+class MetroLoopHomeStoredValuesTest {
+    @Test
+    fun defaultsAreMetrolistAndLight() {
+        val map = MapSettings()
+        val settings = Settings(map)
+        assertEquals(HomeStyle.METROLIST, settings.metroLoopHomeStyle)
+        assertEquals(HomeThemeChoice.LIGHT, settings.metroLoopHomeThemeA)
+        assertEquals(HomeThemeChoice.LIGHT, settings.metroLoopHomeThemeB)
+        assertEquals(HomeLettering.PLAIN, settings.metroLoopHomeLetteringA)
+        assertEquals(0xF6EFE2L, settings.metroLoopHomeBackgroundA)
+        assertEquals(0x1C6B45L, settings.metroLoopHomeLetteringColorA)
+        assertEquals(0xB9C8DAL, settings.metroLoopHomeWallB)
+        assertEquals(0xE4354AL, settings.metroLoopHomeAccentB)
+        for (key in HOME_KEYS) {
+            assertNull(map.getIntOrNull(key), key)
+            assertNull(map.getLongOrNull(key), key)
+        }
+    }
+
+    @Test
+    fun ordinalsNeverMove() {
+        val map =
+            MapSettings().apply {
+                putInt("metroloop_home_style", 2)
+                putInt("metroloop_home_theme_a", 4)
+                putInt("metroloop_home_theme_b", 2)
+                putInt("metroloop_home_lettering_a", 2)
+            }
+        val settings = Settings(map)
+        assertEquals(HomeStyle.HOME_B, settings.metroLoopHomeStyle)
+        assertEquals(HomeThemeChoice.CUSTOM, settings.metroLoopHomeThemeA)
+        assertEquals(HomeThemeChoice.FROM_COVER, settings.metroLoopHomeThemeB)
+        assertEquals(HomeLettering.OWN, settings.metroLoopHomeLetteringA)
+        assertEquals(listOf("METROLIST", "HOME_A", "HOME_B"), HomeStyle.entries.map { it.name })
+        assertEquals(listOf("LIGHT", "DARK", "FROM_COVER", "SYSTEM", "CUSTOM"), HomeThemeChoice.entries.map { it.name })
+        assertEquals(listOf("PLAIN", "FROM_COVER", "OWN"), HomeLettering.entries.map { it.name })
+    }
+
+    @Test
+    fun homeSettingsAreNotPartOfThePresets() {
+        val map = MapSettings()
+        val settings = Settings(map)
+        val before = MetroLoopPresets.detect(settings.metroLoopStyleOptions())
+        settings.metroLoopHomeStyle = HomeStyle.HOME_A
+        settings.metroLoopHomeThemeA = HomeThemeChoice.CUSTOM
+        settings.metroLoopHomeThemeB = HomeThemeChoice.DARK
+        settings.metroLoopHomeBackgroundA = 0xFFF6EFE2L
+        settings.metroLoopHomeLetteringA = HomeLettering.OWN
+        settings.metroLoopHomeLetteringColorA = 0xFFB4541AL
+        settings.metroLoopHomeWallB = 0xFF2C3A55L
+        settings.metroLoopHomeAccentB = 0xFFF2C230L
+        assertEquals(before, MetroLoopPresets.detect(settings.metroLoopStyleOptions()))
+        for (key in HOME_KEYS) {
+            assertFalse(key in METROLOOP_STYLE_KEYS, key)
+        }
+    }
+
+    @Test
+    fun theKeysAreTheOnesTheBackupsAndTheDocsName() {
+        assertEquals("metroloop_home_style", com.metrolist.shared.constants.MetroLoopHomeStyleKey)
+        assertEquals("metroloop_home_theme_a", com.metrolist.shared.constants.MetroLoopHomeThemeAKey)
+        assertEquals("metroloop_home_theme_b", com.metrolist.shared.constants.MetroLoopHomeThemeBKey)
+        assertEquals("metroloop_home_background_a", com.metrolist.shared.constants.MetroLoopHomeBackgroundAKey)
+        assertEquals("metroloop_home_lettering_a", com.metrolist.shared.constants.MetroLoopHomeLetteringAKey)
+        assertEquals("metroloop_home_lettering_color_a", com.metrolist.shared.constants.MetroLoopHomeLetteringColorAKey)
+        assertEquals("metroloop_home_wall_b", com.metrolist.shared.constants.MetroLoopHomeWallBKey)
+        assertEquals("metroloop_home_accent_b", com.metrolist.shared.constants.MetroLoopHomeAccentBKey)
+    }
+
+    private companion object {
+        val HOME_KEYS =
+            listOf(
+                "metroloop_home_style",
+                "metroloop_home_theme_a",
+                "metroloop_home_theme_b",
+                "metroloop_home_background_a",
+                "metroloop_home_lettering_a",
+                "metroloop_home_lettering_color_a",
+                "metroloop_home_wall_b",
+                "metroloop_home_accent_b",
+            )
+    }
+}

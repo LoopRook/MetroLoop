@@ -158,6 +158,14 @@ import com.metrolist.shared.constants.LyricsShowOriginalLyricsKey
 import com.metrolist.shared.constants.LyricsYoutubeCaptionsEnabledKey
 import com.metrolist.shared.constants.MatugenThemeKey
 import com.metrolist.shared.constants.MetroLoopAutomixKey // MetroLoop: Automix key
+import com.metrolist.shared.constants.MetroLoopHomeAccentBKey // MetroLoop: T39 home style keys
+import com.metrolist.shared.constants.MetroLoopHomeBackgroundAKey // MetroLoop: T39 home style keys
+import com.metrolist.shared.constants.MetroLoopHomeLetteringAKey // MetroLoop: T39 home style keys
+import com.metrolist.shared.constants.MetroLoopHomeLetteringColorAKey // MetroLoop: T39 home style keys
+import com.metrolist.shared.constants.MetroLoopHomeStyleKey // MetroLoop: T39 home style keys
+import com.metrolist.shared.constants.MetroLoopHomeThemeAKey // MetroLoop: T39 home style keys
+import com.metrolist.shared.constants.MetroLoopHomeThemeBKey // MetroLoop: T39 home style keys
+import com.metrolist.shared.constants.MetroLoopHomeWallBKey // MetroLoop: T39 home style keys
 import com.metrolist.shared.constants.MetroLoopImmersiveArtworkKey // MetroLoop: style key
 import com.metrolist.shared.constants.MetroLoopLegacyMasterKey // MetroLoop: style key
 import com.metrolist.shared.constants.MetroLoopLiveBackgroundKey // MetroLoop: style key
@@ -1084,6 +1092,17 @@ class Settings(
     var metroLoopLyricsBlur by preference(MetroLoopLyricsBlurKey, MetroLoopToggle.ON)
     var metroLoopTimelineColors by preference(MetroLoopTimelineColorsKey, TimelineColorSource.ALBUM_ART) // MetroLoop: T33
     var metroLoopTimelineOneColor by preference(MetroLoopTimelineOneColorKey, 0L) // MetroLoop: T38, stored as selectedThemeColor is
+
+    // MetroLoop: home styles (T39), standalone and outside the presets. Colours are Longs in the same format as
+    // selectedThemeColor (24-bit RGB); the defaults are the plan's ready colours.
+    var metroLoopHomeStyle by preference(MetroLoopHomeStyleKey, HomeStyle.METROLIST) // MetroLoop: T39
+    var metroLoopHomeThemeA by preference(MetroLoopHomeThemeAKey, HomeThemeChoice.LIGHT) // MetroLoop: T39
+    var metroLoopHomeThemeB by preference(MetroLoopHomeThemeBKey, HomeThemeChoice.LIGHT) // MetroLoop: T39
+    var metroLoopHomeBackgroundA by preference(MetroLoopHomeBackgroundAKey, 0xF6EFE2L) // MetroLoop: T39
+    var metroLoopHomeLetteringA by preference(MetroLoopHomeLetteringAKey, HomeLettering.PLAIN) // MetroLoop: T39
+    var metroLoopHomeLetteringColorA by preference(MetroLoopHomeLetteringColorAKey, 0x1C6B45L) // MetroLoop: T39
+    var metroLoopHomeWallB by preference(MetroLoopHomeWallBKey, 0xB9C8DAL) // MetroLoop: T39
+    var metroLoopHomeAccentB by preference(MetroLoopHomeAccentBKey, 0xE4354AL) // MetroLoop: T39
 
     // MetroLoop: Automix (track analysis for smart transitions), off by default
     var metroLoopAutomix by preference(MetroLoopAutomixKey, false)
