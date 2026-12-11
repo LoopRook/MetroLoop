@@ -46,6 +46,7 @@ internal data class PlayerSheetContainerStyle(
     val expressive: Boolean,
     val elevation: Dp,
     val border: BorderStroke?,
+    val transparentWhenCollapsed: Boolean = false, // MetroLoop: T40
 ) {
     fun shape(progress: Float): Shape {
         val clamped = progress.coerceIn(0f, 1f)
@@ -71,13 +72,15 @@ fun PlayerSheetSurface(
     elevation: Dp,
     border: BorderStroke? = null,
     expressive: Boolean = false,
+    transparentWhenCollapsed: Boolean = false, // MetroLoop: T40
     onClick: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     val container = LocalPlayerSheetContainer.current
     val style =
-        remember(color, cornerRadius, expressive, elevation, border) {
-            PlayerSheetContainerStyle(color, cornerRadius, expressive, elevation, border)
+        // MetroLoop: T40
+        remember(color, cornerRadius, expressive, elevation, border, transparentWhenCollapsed) {
+            PlayerSheetContainerStyle(color, cornerRadius, expressive, elevation, border, transparentWhenCollapsed)
         }
     SideEffect { container?.style = style }
     val shape = remember(style) { style.shape(0f) }
@@ -97,9 +100,9 @@ fun PlayerSheetSurface(
                 }
             },
         )
-    val surfaceColor = if (container == null) color else Color.Transparent
-    val surfaceElevation = if (container == null) elevation else 0.dp
-    val surfaceBorder = if (container == null) border else null
+    val surfaceColor = if (container == null && !transparentWhenCollapsed) color else Color.Transparent // MetroLoop: T40
+    val surfaceElevation = if (container == null && !transparentWhenCollapsed) elevation else 0.dp // MetroLoop: T40
+    val surfaceBorder = if (container == null && !transparentWhenCollapsed) border else null // MetroLoop: T40
     if (onClick == null) {
         Surface(
             modifier = surfaceModifier,

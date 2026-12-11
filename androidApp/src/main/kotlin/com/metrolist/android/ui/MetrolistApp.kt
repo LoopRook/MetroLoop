@@ -303,10 +303,12 @@ import com.metrolist.shared.model.ArtistTiny
 import com.metrolist.shared.model.BuiltinPlaylist
 import com.metrolist.shared.model.SearchFilter
 import com.metrolist.shared.model.SongItem
+import com.metrolist.shared.model.previewThumbnailUrl // MetroLoop: T40
 import com.metrolist.shared.playback.LocalPlayerSession
 import com.metrolist.shared.playlistimport.PlaylistImportProgressCard
 import com.metrolist.shared.playlistimport.PlaylistImportStatusManager
 import com.metrolist.shared.scrobble.ScrobbleSessions
+import com.metrolist.shared.settings.HomeStyle // MetroLoop: T40
 import com.metrolist.shared.settings.MiniPlayerType
 import com.metrolist.shared.settings.ResumeOnOpenMode
 import com.metrolist.shared.settings.Settings
@@ -344,6 +346,13 @@ import com.metrolist.shared.ui.menu.contextMenuAnchor
 import com.metrolist.shared.ui.menu.rememberCursorContextMenuState
 import com.metrolist.shared.ui.menu.settingsPage
 import com.metrolist.shared.ui.metroloop.home.HomeLookTheme // MetroLoop: T39
+import com.metrolist.shared.ui.metroloop.home.bar.HomeBar // MetroLoop: T40
+import com.metrolist.shared.ui.metroloop.home.bar.HomeBarMiniPlayerStyle // MetroLoop: T40
+import com.metrolist.shared.ui.metroloop.home.bar.LocalHomeBarMiniPlayerStyle // MetroLoop: T40
+import com.metrolist.shared.ui.metroloop.home.bar.LocalInHomeBar // MetroLoop: T40
+import com.metrolist.shared.ui.metroloop.home.bar.homeBarLayout // MetroLoop: T40
+import com.metrolist.shared.ui.metroloop.home.bar.homeBarPaint // MetroLoop: T40
+import com.metrolist.shared.ui.metroloop.home.bar.homeBarTabsHeight // MetroLoop: T40
 import com.metrolist.shared.ui.metroloop.home.rememberHomeLook // MetroLoop: T39
 import com.metrolist.shared.ui.metroloop.morph.MetroLoopSheetMotion // MetroLoop: player morph
 import com.metrolist.shared.ui.metroloop.morph.metroLoopPrismOverlay // MetroLoop: player morph
@@ -857,6 +866,34 @@ fun MetrolistApp(
         val shouldShowMiniPlayer = hasMedia
         val immersiveContent = remember { mutableStateOf(false) }
         val shouldRenderMiniPlayer = shouldShowMiniPlayer && !shouldHideMiniPlayerForIme
+        val homeCoverColor by playbackViewModel.homeCoverColor.collectAsState() // MetroLoop: T39
+        val homeLook = // MetroLoop: T39
+            rememberHomeLook(
+                uprightPhone =
+                    navigationSuiteType.isNavigationBar &&
+                        adaptiveFormFactor == AdaptiveFormFactor.TOUCH &&
+                        !useDesktopUi &&
+                        !useDesktopLayout &&
+                        !isLandscape &&
+                        LocalConfiguration.current.smallestScreenWidthDp < 600,
+                cover = homeCoverColor,
+            )
+        val homeBarActive = homeLook != null // MetroLoop: T40
+        val homeBarShape = Settings.shared.metroLoopHomeBarShape // MetroLoop: T40
+        val homeBarMaterial = // MetroLoop: T40
+            if (homeLook?.style == HomeStyle.HOME_B) {
+                Settings.shared.metroLoopHomeBarMaterialB
+            } else {
+                Settings.shared.metroLoopHomeBarMaterialA
+            }
+        val homeBarPaint = // MetroLoop: T40
+            remember(homeLook, homeBarMaterial, homeCoverColor) {
+                homeLook?.let { homeBarPaint(it, homeBarMaterial, homeCoverColor, liveBlur = false) }
+            }
+        val homeBarMiniPlayerStyle = // MetroLoop: T40
+            remember(homeBarPaint, homeBarShape) {
+                homeBarPaint?.let { HomeBarMiniPlayerStyle(it, homeBarShape) }
+            }
 
         val topLevelScreens = remember { setOf(Screen.Home, Screen.Library, Screen.EasterEgg) }
         val shouldShowTopBar =
@@ -899,6 +936,11 @@ fun MetrolistApp(
                 WindowInsets.safeDrawing.asPaddingValues().calculateBottomPadding(),
                 WindowInsets.mandatorySystemGestures.asPaddingValues().calculateBottomPadding(),
             )
+        val homeBarSystemBottom = // MetroLoop: T40
+            maxOf(
+                navigationBarBottomPadding,
+                WindowInsets.mandatorySystemGestures.asPaddingValues().calculateBottomPadding(),
+            )
         val navigationVisibilityProgress =
             animateFloatAsState(
                 targetValue = if (shouldShowNavigationBar) 1f else 0f,
@@ -921,16 +963,37 @@ fun MetrolistApp(
                 useFloatingNavBar -> floatingNavBarHeight
                 else -> navigationBarContentInset
             }
-        val navigationConsumesSpace = hasBottomNavigation && !useFloatingNavBar
+        val navigationConsumesSpace = hasBottomNavigation && !useFloatingNavBar && !homeBarActive // MetroLoop: T40
         val miniPlayerHeight =
             if (useDesktopMiniPlayer) {
                 DesktopMiniPlayerHeight
+            } else if (homeBarActive) { // MetroLoop: T40
+                modernMiniPlayerHeight(LocalDensity.current)
             } else if (isExpressiveMiniPlayer) {
                 ExpressiveMiniPlayerHeight
             } else if (isModernMiniPlayer) {
                 modernMiniPlayerHeight(LocalDensity.current)
             } else {
                 MiniPlayerHeight
+            }
+        val homeBarTabsHeight = homeBarTabsHeight(LocalDensity.current) // MetroLoop: T40
+        val homeBarTabsTarget = if (shouldShowNavigationBar) 1f else 0f // MetroLoop: T40
+        // MetroLoop: T40 read the animated value only where layout is measured, never in composition
+        val homeBarLayoutAt = { tabsShown: Float ->
+            homeBarLayout(
+                shape = homeBarShape,
+                hasMusic = shouldRenderMiniPlayer,
+                miniPlayerHeight = miniPlayerHeight,
+                tabsHeight = homeBarTabsHeight,
+                tabsShown = tabsShown,
+                systemBottom = homeBarSystemBottom,
+            )
+        }
+        val homeBarLayout = // MetroLoop: T40
+            if (homeBarActive) {
+                homeBarLayoutAt(homeBarTabsTarget)
+            } else {
+                null
             }
         val miniPlayerInsets =
             calculateMiniPlayerInsets(
@@ -943,6 +1006,8 @@ fun MetrolistApp(
         val miniPlayerCollapsedBound =
             if (!shouldRenderMiniPlayer) {
                 0.dp
+            } else if (homeBarLayout != null) { // MetroLoop: T40
+                homeBarLayout.miniPlayerBottom + miniPlayerHeight
             } else {
                 miniPlayerHeight + miniPlayerInsets.bottomOffset
             }
@@ -957,18 +1022,26 @@ fun MetrolistApp(
         val visibleMiniPlayerContentInset =
             (if (shouldRenderMiniPlayer) miniPlayerHeight + miniPlayerBottomSpacing else 0.dp) + floatingContentInset
         val miniPlayerContentInset = {
-            val animatedInset =
-                if (hasBottomNavigation) {
-                    hiddenMiniPlayerContentInset +
-                        (visibleMiniPlayerContentInset - hiddenMiniPlayerContentInset) * navigationVisibilityProgress.value
-                } else {
-                    hiddenMiniPlayerContentInset
-                }
-            maxOf(animatedInset, miniPlayerInsets.contentBottomInset)
+            if (homeBarActive) { // MetroLoop: T40
+                maxOf(homeBarLayoutAt(navigationVisibilityProgress.value).contentInset, safeBottomPadding)
+            } else {
+                val animatedInset =
+                    if (hasBottomNavigation) {
+                        hiddenMiniPlayerContentInset +
+                            (visibleMiniPlayerContentInset - hiddenMiniPlayerContentInset) * navigationVisibilityProgress.value
+                    } else {
+                        hiddenMiniPlayerContentInset
+                    }
+                maxOf(animatedInset, miniPlayerInsets.contentBottomInset)
+            }
         }
         val floatingActionsMinInset =
-            maxOf(navigationBottomInset, hiddenMiniPlayerBottomOffset) -
-                if (navigationConsumesSpace) navigationBottomInset else 0.dp
+            if (homeBarLayout != null) { // MetroLoop: T40
+                homeBarLayout.miniPlayerBottom
+            } else {
+                maxOf(navigationBottomInset, hiddenMiniPlayerBottomOffset) -
+                    if (navigationConsumesSpace) navigationBottomInset else 0.dp
+            }
         val miniPlayerRailPadding = {
             if (
                 adaptiveFormFactor == AdaptiveFormFactor.TOUCH &&
@@ -1170,18 +1243,6 @@ fun MetrolistApp(
                         }
                     }
 
-                    val homeCoverColor by playbackViewModel.homeCoverColor.collectAsState() // MetroLoop: T39
-                    val homeLook = // MetroLoop: T39
-                        rememberHomeLook(
-                            uprightPhone =
-                                navigationSuiteType.isNavigationBar &&
-                                    adaptiveFormFactor == AdaptiveFormFactor.TOUCH &&
-                                    !useDesktopUi &&
-                                    !useDesktopLayout &&
-                                    !isLandscape &&
-                                    LocalConfiguration.current.smallestScreenWidthDp < 600,
-                            cover = homeCoverColor,
-                        )
                     // MetroLoop: T39
                     SideEffect {
                         SystemBarAppearance.homeLook = homeLook
@@ -1505,6 +1566,32 @@ fun MetrolistApp(
                                     },
                                 contentFocusRequester = contentFocusRequester,
                                 onScrollToTop = ::requestScrollToTop,
+                                // MetroLoop: T40
+                                customBottomBar =
+                                    if (homeLook != null && homeBarPaint != null) {
+                                        { items, selectedKey, onSelect, itemModifier ->
+                                            HomeBar(
+                                                look = homeLook,
+                                                shape = homeBarShape,
+                                                material = homeBarMaterial,
+                                                paint = homeBarPaint,
+                                                coverUrl = currentSong?.previewThumbnailUrl,
+                                                hasMusic = shouldRenderMiniPlayer,
+                                                miniPlayerHeight = miniPlayerHeight,
+                                                tabsHeight = homeBarTabsHeight,
+                                                tabsShown = { navigationVisibilityProgress.value },
+                                                systemBottom = homeBarSystemBottom,
+                                                sheetValue = { playerBottomSheetState.value },
+                                                sheetProgress = { playerBottomSheetState.progress },
+                                                items = items,
+                                                selectedKey = selectedKey,
+                                                onSelect = onSelect,
+                                                itemModifier = itemModifier,
+                                            )
+                                        }
+                                    } else {
+                                        null
+                                    },
                                 modifier =
                                     Modifier
                                         .fillMaxSize()
@@ -1914,7 +2001,11 @@ fun MetrolistApp(
                                     .fillMaxSize()
                                     .drawWithContent {
                                         val bottomInset =
-                                            if (navigationConsumesSpace && playerBottomSheetState.progress <= 0f) {
+                                            if (homeBarActive && playerBottomSheetState.progress <= 0f) { // MetroLoop: T40
+                                                homeBarLayoutAt(navigationVisibilityProgress.value)
+                                                    .miniPlayerBottom
+                                                    .toPx()
+                                            } else if (navigationConsumesSpace && playerBottomSheetState.progress <= 0f) {
                                                 navigationBottomInset.toPx()
                                             } else {
                                                 0f
@@ -1976,47 +2067,52 @@ fun MetrolistApp(
                                 ),
                             collapsedContent = {
                                 if (shouldRenderMiniPlayer) {
-                                    MiniPlayer(
-                                        useDesktopLayout = useDesktopMiniPlayer,
-                                        isVisible = !immersiveContent.value && !playerBottomSheetState.isDismissed,
-                                        onExpand = {
-                                            focusManager.clearFocus(force = true)
-                                            keyboardController?.hide()
-                                            focusPlayPauseOnPlayerExpand = false
-                                            playerBottomSheetState.expandSoft()
-                                        },
-                                        onDpadExpand = {
-                                            focusManager.clearFocus(force = true)
-                                            keyboardController?.hide()
-                                            focusPlayPauseOnPlayerExpand = true
-                                            playerBottomSheetState.expandSoft()
-                                        },
-                                        bottomSheetState = playerBottomSheetState,
-                                        cardFocusRequester = miniPlayerFocusRequester,
-                                        modifier =
-                                            Modifier
-                                                .windowInsetsPadding(horizontalSystemBars.only(WindowInsetsSides.Horizontal))
-                                                .semantics {
-                                                    customActions =
-                                                        listOf(
-                                                            CustomAccessibilityAction(stopPlaybackLabel) {
-                                                                playerBottomSheetState.dismiss(playerConnection.prepareDismissal())
-                                                                true
-                                                            },
-                                                        )
-                                                }.onPreviewKeyEvent { event ->
-                                                    if (isAndroidTv && event.key == Key.DirectionUp) {
-                                                        event.type == KeyEventType.KeyUp ||
-                                                            contentFocusRequester.requestFocus(FocusDirection.Up)
-                                                    } else {
-                                                        false
-                                                    }
-                                                }.layout { measurable, constraints ->
-                                                    val start = miniPlayerRailPadding().roundToPx()
-                                                    val child = measurable.measure(constraints.offset(horizontal = -start))
-                                                    layout(child.width + start, child.height) { child.placeRelative(start, 0) }
-                                                },
-                                    )
+                                    CompositionLocalProvider( // MetroLoop: T40
+                                        LocalInHomeBar provides (homeBarMiniPlayerStyle != null),
+                                        LocalHomeBarMiniPlayerStyle provides homeBarMiniPlayerStyle,
+                                    ) {
+                                        MiniPlayer(
+                                            useDesktopLayout = useDesktopMiniPlayer,
+                                            isVisible = !immersiveContent.value && !playerBottomSheetState.isDismissed,
+                                            onExpand = {
+                                                focusManager.clearFocus(force = true)
+                                                keyboardController?.hide()
+                                                focusPlayPauseOnPlayerExpand = false
+                                                playerBottomSheetState.expandSoft()
+                                            },
+                                            onDpadExpand = {
+                                                focusManager.clearFocus(force = true)
+                                                keyboardController?.hide()
+                                                focusPlayPauseOnPlayerExpand = true
+                                                playerBottomSheetState.expandSoft()
+                                            },
+                                            bottomSheetState = playerBottomSheetState,
+                                            cardFocusRequester = miniPlayerFocusRequester,
+                                            modifier =
+                                                Modifier
+                                                    .windowInsetsPadding(horizontalSystemBars.only(WindowInsetsSides.Horizontal))
+                                                    .semantics {
+                                                        customActions =
+                                                            listOf(
+                                                                CustomAccessibilityAction(stopPlaybackLabel) {
+                                                                    playerBottomSheetState.dismiss(playerConnection.prepareDismissal())
+                                                                    true
+                                                                },
+                                                            )
+                                                    }.onPreviewKeyEvent { event ->
+                                                        if (isAndroidTv && event.key == Key.DirectionUp) {
+                                                            event.type == KeyEventType.KeyUp ||
+                                                                contentFocusRequester.requestFocus(FocusDirection.Up)
+                                                        } else {
+                                                            false
+                                                        }
+                                                    }.layout { measurable, constraints ->
+                                                        val start = miniPlayerRailPadding().roundToPx()
+                                                        val child = measurable.measure(constraints.offset(horizontal = -start))
+                                                        layout(child.width + start, child.height) { child.placeRelative(start, 0) }
+                                                    },
+                                        )
+                                    }
                                 }
                             },
                         ) {
@@ -2079,7 +2175,11 @@ fun MetrolistApp(
                                     if (isPlayerExpandedOrExpanding) {
                                         PaddingValues(top = 12.dp, start = 16.dp, end = 16.dp)
                                     } else {
-                                        PaddingValues(bottom = miniPlayerCollapsedBound + 16.dp)
+                                        // MetroLoop: T40
+                                        val barInset = homeBarLayout?.contentInset ?: 0.dp
+                                        PaddingValues(
+                                            bottom = maxOf(miniPlayerCollapsedBound, barInset) + 16.dp,
+                                        )
                                     },
                                 ).zIndex(100f),
                     ) { snackbarData ->

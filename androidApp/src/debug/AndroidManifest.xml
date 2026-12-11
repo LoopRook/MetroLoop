@@ -10,6 +10,14 @@
             android:name="com.metrolist.android.playback.automix.AutomixDebugReceiver"
             android:exported="true"
             android:permission="android.permission.DUMP" />
+        <!--
+            MetroLoop: debug-only hook to read and set the home style options from adb. See HomeLookDebugReceiver.kt.
+            Exported so `adb shell` can reach it, but guarded by DUMP: adb's shell holds it, ordinary apps cannot.
+        -->
+        <receiver
+            android:name="com.metrolist.android.ui.metroloop.HomeLookDebugReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
         <service
             android:name="com.metrolist.android.playback.automix.AutomixDebugService"
             android:exported="true"

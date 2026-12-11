@@ -101,4 +101,13 @@
     <string name="metroloop_home_color_wine">Wine</string>
     <string name="metroloop_home_color_charcoal">Charcoal</string>
     <string name="metroloop_home_color_yellow">Yellow</string>
+    <!-- T40: Home bottom bar settings (debug builds only). -->
+    <string name="metroloop_home_bar_shape">Bar shape</string>
+    <string name="metroloop_home_bar_shape_floating">Floating</string>
+    <string name="metroloop_home_bar_shape_edge">Edge to edge</string>
+    <string name="metroloop_home_bar_material">Bar material</string>
+    <string name="metroloop_home_bar_material_frosted">Frosted</string>
+    <string name="metroloop_home_bar_material_acrylic">Acrylic</string>
+    <string name="metroloop_home_bar_material_mica">Mica</string>
+    <string name="metroloop_home_bar_material_solid">Solid</string>
 </resources>

@@ -72,6 +72,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import com.metrolist.shared.ui.metroloop.home.bar.HOME_BAR_SHEET_FILL_END // MetroLoop: T40
 import com.metrolist.shared.ui.metroloop.morph.SheetReleasePolicy // MetroLoop: player morph
 import com.metrolist.shared.ui.metroloop.morph.SheetSettle // MetroLoop: player morph
 import com.metrolist.shared.ui.navigation.NavigationBackHandler
@@ -361,8 +362,17 @@ fun BottomSheet(
                             ).createOutline(size, layoutDirection, this)
                         }
                     if (morphCollapsedContainer) {
-                        val color = if (style != null) lerp(style.color.copy(alpha = 1f), expandedColor, progress) else expandedColor
-                        drawOutline(outline, color)
+                        // MetroLoop: T40 keep collapsed mini player transparent over HomeBar, then fill smoothly as it lifts
+                        val fillAlpha =
+                            if (style?.transparentWhenCollapsed == true) {
+                                (progress / HOME_BAR_SHEET_FILL_END).coerceIn(0f, 1f)
+                            } else {
+                                1f
+                            }
+                        if (fillAlpha > 0f) {
+                            val color = if (style != null) lerp(style.color.copy(alpha = 1f), expandedColor, progress) else expandedColor
+                            drawOutline(outline, color, alpha = fillAlpha)
+                        }
                     }
                     // The graphicsLayer above already clips to this outline; clipping again doubles the path mask cost.
                     drawContent()

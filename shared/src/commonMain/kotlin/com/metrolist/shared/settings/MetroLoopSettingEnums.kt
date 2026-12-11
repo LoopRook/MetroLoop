@@ -38,3 +38,10 @@ enum class HomeThemeChoice { LIGHT, DARK, FROM_COVER, SYSTEM, CUSTOM }
 
 // Style A's lettering colour, under metroloop_home_lettering_a: append only, never reorder.
 enum class HomeLettering { PLAIN, FROM_COVER, OWN }
+
+// Home bottom bar shape, under metroloop_home_bar_shape: append only, never reorder.
+enum class HomeBarShape { FLOATING, EDGE }
+
+// Home bottom bar material, under metroloop_home_bar_material_a and metroloop_home_bar_material_b:
+// append only, never reorder.
+enum class HomeBarMaterial { FROSTED, ACRYLIC, MICA, SOLID }

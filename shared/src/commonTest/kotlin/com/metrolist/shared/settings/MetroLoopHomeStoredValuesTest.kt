@@ -25,6 +25,9 @@ class MetroLoopHomeStoredValuesTest {
         assertEquals(0x1C6B45L, settings.metroLoopHomeLetteringColorA)
         assertEquals(0xB9C8DAL, settings.metroLoopHomeWallB)
         assertEquals(0xE4354AL, settings.metroLoopHomeAccentB)
+        assertEquals(HomeBarShape.FLOATING, settings.metroLoopHomeBarShape)
+        assertEquals(HomeBarMaterial.FROSTED, settings.metroLoopHomeBarMaterialA)
+        assertEquals(HomeBarMaterial.ACRYLIC, settings.metroLoopHomeBarMaterialB)
         for (key in HOME_KEYS) {
             assertNull(map.getIntOrNull(key), key)
             assertNull(map.getLongOrNull(key), key)
@@ -39,15 +42,23 @@ class MetroLoopHomeStoredValuesTest {
                 putInt("metroloop_home_theme_a", 4)
                 putInt("metroloop_home_theme_b", 2)
                 putInt("metroloop_home_lettering_a", 2)
+                putInt("metroloop_home_bar_shape", 1)
+                putInt("metroloop_home_bar_material_a", 2)
+                putInt("metroloop_home_bar_material_b", 3)
             }
         val settings = Settings(map)
         assertEquals(HomeStyle.HOME_B, settings.metroLoopHomeStyle)
         assertEquals(HomeThemeChoice.CUSTOM, settings.metroLoopHomeThemeA)
         assertEquals(HomeThemeChoice.FROM_COVER, settings.metroLoopHomeThemeB)
         assertEquals(HomeLettering.OWN, settings.metroLoopHomeLetteringA)
+        assertEquals(HomeBarShape.EDGE, settings.metroLoopHomeBarShape)
+        assertEquals(HomeBarMaterial.MICA, settings.metroLoopHomeBarMaterialA)
+        assertEquals(HomeBarMaterial.SOLID, settings.metroLoopHomeBarMaterialB)
         assertEquals(listOf("METROLIST", "HOME_A", "HOME_B"), HomeStyle.entries.map { it.name })
         assertEquals(listOf("LIGHT", "DARK", "FROM_COVER", "SYSTEM", "CUSTOM"), HomeThemeChoice.entries.map { it.name })
         assertEquals(listOf("PLAIN", "FROM_COVER", "OWN"), HomeLettering.entries.map { it.name })
+        assertEquals(listOf("FLOATING", "EDGE"), HomeBarShape.entries.map { it.name })
+        assertEquals(listOf("FROSTED", "ACRYLIC", "MICA", "SOLID"), HomeBarMaterial.entries.map { it.name })
     }
 
     @Test
@@ -63,6 +74,9 @@ class MetroLoopHomeStoredValuesTest {
         settings.metroLoopHomeLetteringColorA = 0xFFB4541AL
         settings.metroLoopHomeWallB = 0xFF2C3A55L
         settings.metroLoopHomeAccentB = 0xFFF2C230L
+        settings.metroLoopHomeBarShape = HomeBarShape.EDGE
+        settings.metroLoopHomeBarMaterialA = HomeBarMaterial.MICA
+        settings.metroLoopHomeBarMaterialB = HomeBarMaterial.SOLID
         assertEquals(before, MetroLoopPresets.detect(settings.metroLoopStyleOptions()))
         for (key in HOME_KEYS) {
             assertFalse(key in METROLOOP_STYLE_KEYS, key)
@@ -79,6 +93,9 @@ class MetroLoopHomeStoredValuesTest {
         assertEquals("metroloop_home_lettering_color_a", com.metrolist.shared.constants.MetroLoopHomeLetteringColorAKey)
         assertEquals("metroloop_home_wall_b", com.metrolist.shared.constants.MetroLoopHomeWallBKey)
         assertEquals("metroloop_home_accent_b", com.metrolist.shared.constants.MetroLoopHomeAccentBKey)
+        assertEquals("metroloop_home_bar_shape", com.metrolist.shared.constants.MetroLoopHomeBarShapeKey)
+        assertEquals("metroloop_home_bar_material_a", com.metrolist.shared.constants.MetroLoopHomeBarMaterialAKey)
+        assertEquals("metroloop_home_bar_material_b", com.metrolist.shared.constants.MetroLoopHomeBarMaterialBKey)
     }
 
     private companion object {
@@ -92,6 +109,9 @@ class MetroLoopHomeStoredValuesTest {
                 "metroloop_home_lettering_color_a",
                 "metroloop_home_wall_b",
                 "metroloop_home_accent_b",
+                "metroloop_home_bar_shape",
+                "metroloop_home_bar_material_a",
+                "metroloop_home_bar_material_b",
             )
     }
 }

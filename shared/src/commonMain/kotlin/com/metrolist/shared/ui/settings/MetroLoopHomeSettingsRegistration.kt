@@ -15,6 +15,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import com.metrolist.shared.BuildConfig
 import com.metrolist.shared.generated.resources.*
+import com.metrolist.shared.settings.HomeBarMaterial
+import com.metrolist.shared.settings.HomeBarShape
 import com.metrolist.shared.settings.HomeLettering
 import com.metrolist.shared.settings.HomeStyle
 import com.metrolist.shared.settings.HomeThemeChoice
@@ -109,6 +111,18 @@ internal fun SettingsPageRegistryBuilder.metroLoopHomeGroup(
             SettingsChoice(HomeThemeChoice.SYSTEM.name, stringResource(Res.string.metroloop_home_theme_system)),
             SettingsChoice(HomeThemeChoice.CUSTOM.name, stringResource(Res.string.metroloop_option_custom)),
         )
+    val barShapeChoices =
+        listOf(
+            SettingsChoice(HomeBarShape.FLOATING.name, stringResource(Res.string.metroloop_home_bar_shape_floating)),
+            SettingsChoice(HomeBarShape.EDGE.name, stringResource(Res.string.metroloop_home_bar_shape_edge)),
+        )
+    val barMaterialChoices =
+        listOf(
+            SettingsChoice(HomeBarMaterial.FROSTED.name, stringResource(Res.string.metroloop_home_bar_material_frosted)),
+            SettingsChoice(HomeBarMaterial.ACRYLIC.name, stringResource(Res.string.metroloop_home_bar_material_acrylic)),
+            SettingsChoice(HomeBarMaterial.MICA.name, stringResource(Res.string.metroloop_home_bar_material_mica)),
+            SettingsChoice(HomeBarMaterial.SOLID.name, stringResource(Res.string.metroloop_home_bar_material_solid)),
+        )
     group("metroloopHome", stringResource(Res.string.metroloop_group_home)) {
         choice(
             id = "metroloopHomeStyle",
@@ -177,6 +191,15 @@ internal fun SettingsPageRegistryBuilder.metroLoopHomeGroup(
                         )
                     }
                 }
+
+                homeBarRows(
+                    settings = settings,
+                    shapeChoices = barShapeChoices,
+                    materialId = "metroloopHomeBarMaterialA",
+                    material = settings.metroLoopHomeBarMaterialA,
+                    materialChoices = barMaterialChoices,
+                    onMaterialSelected = { settings.metroLoopHomeBarMaterialA = it },
+                )
             }
 
             HomeStyle.HOME_B -> {
@@ -215,9 +238,44 @@ internal fun SettingsPageRegistryBuilder.metroLoopHomeGroup(
                         onColorSelected = { settings.metroLoopHomeAccentB = it },
                     )
                 }
+
+                homeBarRows(
+                    settings = settings,
+                    shapeChoices = barShapeChoices,
+                    materialId = "metroloopHomeBarMaterialB",
+                    material = settings.metroLoopHomeBarMaterialB,
+                    materialChoices = barMaterialChoices,
+                    onMaterialSelected = { settings.metroLoopHomeBarMaterialB = it },
+                )
             }
         }
     }
+}
+
+@Composable
+private fun SettingsGroupRegistryBuilder.homeBarRows(
+    settings: Settings,
+    shapeChoices: List<SettingsChoice>,
+    materialId: String,
+    material: HomeBarMaterial,
+    materialChoices: List<SettingsChoice>,
+    onMaterialSelected: (HomeBarMaterial) -> Unit,
+) {
+    val barShape = settings.metroLoopHomeBarShape
+    choice(
+        id = "metroloopHomeBarShape",
+        title = stringResource(Res.string.metroloop_home_bar_shape),
+        valueLabel = shapeChoices.first { it.id == barShape.name }.label,
+        choices = shapeChoices,
+        selectedChoiceId = barShape.name,
+    ) { settings.metroLoopHomeBarShape = HomeBarShape.valueOf(it) }
+    choice(
+        id = materialId,
+        title = stringResource(Res.string.metroloop_home_bar_material),
+        valueLabel = materialChoices.first { it.id == material.name }.label,
+        choices = materialChoices,
+        selectedChoiceId = material.name,
+    ) { onMaterialSelected(HomeBarMaterial.valueOf(it)) }
 }
 
 @Composable

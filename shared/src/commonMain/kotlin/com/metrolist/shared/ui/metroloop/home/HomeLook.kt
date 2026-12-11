@@ -69,6 +69,8 @@ data class HomeLook(
     val heart: Color,
     /** True when a colour the owner chose had to be moved to be readable. */
     val adjusted: Boolean,
+    /** True when the resolved look came from the Custom theme choice (used by custom bar material rules). */
+    val isCustom: Boolean = false,
 )
 
 /** Everything [resolveHomeLook] reads: the stored settings of one style, the phone, and the current cover. */
@@ -163,6 +165,7 @@ private fun resolveStyleA(input: HomeLookInput): HomeLook {
         onAccent = readableInk(accent.color, InkA, InkALight),
         heart = heartOn(background, ink),
         adjusted = theme == HomeThemeChoice.CUSTOM && accent.changed,
+        isCustom = theme == HomeThemeChoice.CUSTOM,
     )
 }
 
@@ -206,6 +209,7 @@ private fun resolveStyleB(input: HomeLookInput): HomeLook {
         onAccent = if (contrastRatio(Color.White, accent.color) >= WHITE_ON_ACCENT_CONTRAST) Color.White else InkB,
         heart = heartOn(room.wall, ink),
         adjusted = theme == HomeThemeChoice.CUSTOM && accent.changed,
+        isCustom = theme == HomeThemeChoice.CUSTOM,
     )
 }
 

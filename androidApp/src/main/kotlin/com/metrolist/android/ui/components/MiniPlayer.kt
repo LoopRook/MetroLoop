@@ -65,6 +65,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
@@ -134,6 +135,7 @@ import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.model.isLive
 import com.metrolist.shared.model.previewThumbnailUrl
 import com.metrolist.shared.playback.interpolatePlaybackPosition
+import com.metrolist.shared.settings.HomeBarShape // MetroLoop: T40
 import com.metrolist.shared.settings.MiniPlayerType
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.settings.displayName
@@ -163,6 +165,11 @@ import com.metrolist.shared.ui.haptics.HapticEvent
 import com.metrolist.shared.ui.haptics.MetrolistHaptics
 import com.metrolist.shared.ui.haptics.rememberMetrolistHaptics
 import com.metrolist.shared.ui.icons.MetrolistIcons
+import com.metrolist.shared.ui.metroloop.home.bar.HomeBarEdgeTopCornerRadius // MetroLoop: T40
+import com.metrolist.shared.ui.metroloop.home.bar.HomeBarFloatingCornerRadius // MetroLoop: T40
+import com.metrolist.shared.ui.metroloop.home.bar.HomeBarFloatingHorizontalMargin // MetroLoop: T40
+import com.metrolist.shared.ui.metroloop.home.bar.LocalHomeBarMiniPlayerStyle // MetroLoop: T40
+import com.metrolist.shared.ui.metroloop.home.bar.LocalInHomeBar // MetroLoop: T40
 import com.metrolist.shared.ui.player.shouldShowMusicVideoSurface
 import com.metrolist.shared.ui.tv.tvFocusHighlight
 import com.metrolist.shared.ui.utils.nativeBlurCompat
@@ -210,8 +217,11 @@ fun MiniPlayer(
     val isLive = currentSong?.isLive == true || playbackResource?.isLive == true
     val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val miniPlayerActive = bottomSheetState?.isCollapsed != false && lifecycleState == Lifecycle.State.RESUMED
-    val isExpressiveMiniPlayer = Settings.shared.miniPlayerType == MiniPlayerType.EXPRESSIVE && !useDesktopLayout
-    val isModern = Settings.shared.miniPlayerType == MiniPlayerType.MODERN && !useDesktopLayout
+    val inHomeBar = LocalInHomeBar.current // MetroLoop: T40
+    val homeBarStyle = LocalHomeBarMiniPlayerStyle.current // MetroLoop: T40
+    val isExpressiveMiniPlayer = // MetroLoop: T40
+        !inHomeBar && Settings.shared.miniPlayerType == MiniPlayerType.EXPRESSIVE && !useDesktopLayout
+    val isModern = inHomeBar || (Settings.shared.miniPlayerType == MiniPlayerType.MODERN && !useDesktopLayout) // MetroLoop: T40
     val expressiveProgressEnabled = isExpressiveMiniPlayer && Settings.shared.showExpressiveMiniPlayerProgress
     val progressActive = miniPlayerActive && (!isExpressiveMiniPlayer || expressiveProgressEnabled) && !useDesktopLayout && !isLive
     var progressWidthPx by remember { mutableIntStateOf(0) }
@@ -355,13 +365,20 @@ fun MiniPlayer(
                         MiniPlayerHeight
                     },
                 ).then(
-                    if (isModern || isExpressiveMiniPlayer) {
+                    if (inHomeBar) { // MetroLoop: T40
+                        val sidePadding =
+                            if (homeBarStyle?.shape == HomeBarShape.EDGE) 0.dp else HomeBarFloatingHorizontalMargin
+                        Modifier.padding(horizontal = sidePadding)
+                    } else if (isModern || isExpressiveMiniPlayer) {
                         Modifier
                             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
                             .padding(horizontal = ModernMiniPlayerHorizontalPadding)
                     } else {
                         Modifier
                     },
+                ).then(
+                    // MetroLoop: T40 a sideways skip must not draw the card's content over the page
+                    if (inHomeBar) Modifier.clipToBounds() else Modifier,
                 ).miniPlayerGestures(
                     layoutDirection = layoutDirection,
                     hapticManager = hapticManager,
@@ -640,12 +657,14 @@ internal fun MiniPlayerCard(
     val previousLabel = stringResource(Res.string.previous)
     val nextLabel = stringResource(Res.string.next)
     val isTv = LocalIsTv.current
+    val inHomeBar = LocalInHomeBar.current // MetroLoop: T40
+    val homeBarStyle = LocalHomeBarMiniPlayerStyle.current // MetroLoop: T40
     val artworkUrl = currentSong.previewThumbnailUrl
     val useBlurMiniPlayer =
-        Settings.shared.miniPlayerBackgroundStyle == "BLURRED_ARTWORK" && artworkUrl != null
+        !inHomeBar && Settings.shared.miniPlayerBackgroundStyle == "BLURRED_ARTWORK" && artworkUrl != null // MetroLoop: T40
     val useGradientMiniPlayer =
-        Settings.shared.miniPlayerBackgroundStyle == "GRADIENT" && artworkUrl != null
-    val useSolidBlackMiniPlayer = Settings.shared.miniPlayerBackgroundStyle == "SOLID_BLACK"
+        !inHomeBar && Settings.shared.miniPlayerBackgroundStyle == "GRADIENT" && artworkUrl != null // MetroLoop: T40
+    val useSolidBlackMiniPlayer = !inHomeBar && Settings.shared.miniPlayerBackgroundStyle == "SOLID_BLACK" // MetroLoop: T40
     val context = LocalContext.current
     var gradientColors by remember(artworkUrl) { mutableStateOf<List<Color>>(emptyList()) }
     LaunchedEffect(artworkUrl, useGradientMiniPlayer, active) {
@@ -662,16 +681,30 @@ internal fun MiniPlayerCard(
                 }
         }
     }
-    val backgroundColor = if (useSolidBlackMiniPlayer) Color.Black else MaterialTheme.colorScheme.surfaceContainer
+    val backgroundColor =
+        if (inHomeBar) { // MetroLoop: T40
+            homeBarStyle?.paint?.base ?: Color.Transparent
+        } else if (useSolidBlackMiniPlayer) {
+            Color.Black
+        } else {
+            MaterialTheme.colorScheme.surfaceContainer
+        }
     val contentColor =
-        if (useSolidBlackMiniPlayer || useGradientMiniPlayer || useBlurMiniPlayer) Color.White else MaterialTheme.colorScheme.onSurface
-    val secondaryContentColor = contentColor.copy(alpha = 0.7f)
+        if (inHomeBar && homeBarStyle != null) { // MetroLoop: T40
+            homeBarStyle.paint.ink
+        } else if (useSolidBlackMiniPlayer || useGradientMiniPlayer || useBlurMiniPlayer) {
+            Color.White
+        } else {
+            MaterialTheme.colorScheme.onSurface
+        }
+    val secondaryContentColor =
+        if (inHomeBar && homeBarStyle != null) homeBarStyle.paint.inkSoft else contentColor.copy(alpha = 0.7f) // MetroLoop: T40
     val buttonBorderColor = contentColor.copy(alpha = 0.3f)
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
     val isPressed by interactionSource.collectIsPressedAsState()
 
-    val miniPlayerType = Settings.shared.miniPlayerType
+    val miniPlayerType = if (inHomeBar) MiniPlayerType.MODERN else Settings.shared.miniPlayerType // MetroLoop: T40
     val isModern = miniPlayerType == MiniPlayerType.MODERN && !useDesktopLayout
 
     val animatedScale =
@@ -684,6 +717,8 @@ internal fun MiniPlayerCard(
     val cornerRadius =
         if (useDesktopLayout) {
             0.dp
+        } else if (inHomeBar) { // MetroLoop: T40
+            if (homeBarStyle?.shape == HomeBarShape.EDGE) HomeBarEdgeTopCornerRadius else HomeBarFloatingCornerRadius
         } else if (isModern) {
             modernMiniPlayerHeight(LocalDensity.current) / 2
         } else {
@@ -745,14 +780,15 @@ internal fun MiniPlayerCard(
                         }
                 },
         cornerRadius = cornerRadius,
-        elevation = 8.dp,
+        elevation = if (inHomeBar) 0.dp else 8.dp, // MetroLoop: T40
         color = backgroundColor,
         border =
-            if (isModern) {
+            if (isModern && !inHomeBar) { // MetroLoop: T40
                 BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
             } else {
                 null
             },
+        transparentWhenCollapsed = inHomeBar, // MetroLoop: T40
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
             if (useBlurMiniPlayer) {
@@ -1069,7 +1105,7 @@ private fun ModernMiniPlayerContent(
     videoPlayer: androidx.media3.common.Player?,
     showVideo: Boolean,
 ) {
-    val primaryColor = MaterialTheme.colorScheme.primary
+    val primaryColor = if (LocalInHomeBar.current) contentColor else MaterialTheme.colorScheme.primary // MetroLoop: T40
 
     val isLiked = SongLikeState.isLikedAsState(currentSong.id)
 
