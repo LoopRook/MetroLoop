@@ -1112,7 +1112,7 @@ class Settings(
     var metroLoopHomeBarMaterialA by preference(MetroLoopHomeBarMaterialAKey, HomeBarMaterial.FROSTED) // MetroLoop: T40
     var metroLoopHomeBarMaterialB by preference(MetroLoopHomeBarMaterialBKey, HomeBarMaterial.ACRYLIC) // MetroLoop: T40
     var metroLoopHomeOpenedTabs by preference(MetroLoopHomeOpenedTabsKey, OpenedPageTabs.SHRINK_NOW) // MetroLoop: T42
-    var metroLoopHomeBarNames by preference(MetroLoopHomeBarNamesKey, true) // MetroLoop: T48
+    var metroLoopHomeBarNames by preference(MetroLoopHomeBarNamesKey, false) // MetroLoop: T48
 
     // MetroLoop: Automix (track analysis for smart transitions), off by default
     var metroLoopAutomix by preference(MetroLoopAutomixKey, false)

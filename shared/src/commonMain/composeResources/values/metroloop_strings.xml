@@ -120,7 +120,7 @@
     <string name="metroloop_home_opened_tabs_hide">Hide</string>
     <!-- T48: icons only in the bottom bar (debug builds only). -->
     <string name="metroloop_home_bar_names">Tab names</string>
-    <string name="metroloop_home_bar_names_desc">Off shows only the icons and makes the bar lower.</string>
+    <string name="metroloop_home_bar_names_desc">Shows each name under its icon and makes the bar a little higher.</string>
     <!-- T44: reasons for the three picks under "Three for today". -->
     <plurals name="metroloop_pick_few_songs">
         <item quantity="one">You only know %1$d song by %2$s</item>
