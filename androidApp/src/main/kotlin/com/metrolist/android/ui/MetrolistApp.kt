@@ -167,8 +167,10 @@ import coil3.request.ImageRequest
 import coil3.request.crossfade
 import com.metrolist.android.App
 import com.metrolist.android.BuildConfig
+import com.metrolist.android.LocalAppAccountButton // MetroLoop: T49
 import com.metrolist.android.LocalListenTogetherManager
 import com.metrolist.android.LocalMiniPlayerBottomInset
+import com.metrolist.android.LocalOpenPlayer // MetroLoop: T49
 import com.metrolist.android.LocalPlayerExpanded
 import com.metrolist.android.LocalPlayerExpandedOrExpanding
 import com.metrolist.android.LocalPlaylistAdder
@@ -213,6 +215,9 @@ import com.metrolist.android.ui.screens.BrowseScreen
 import com.metrolist.android.ui.screens.DownloadsScreen
 import com.metrolist.android.ui.screens.HistoryScreen
 import com.metrolist.android.ui.screens.HomeScreen
+import com.metrolist.android.ui.metroloop.HomeBRoute // MetroLoop: T49
+import com.metrolist.android.ui.metroloop.HomeBSlots // MetroLoop: T49
+import com.metrolist.android.ui.metroloop.rememberHomeBAccountExtras // MetroLoop: T49
 import com.metrolist.android.ui.screens.HomeSectionScreen
 import com.metrolist.android.ui.screens.IntegrationsScreen
 import com.metrolist.android.ui.screens.LibraryScreen
@@ -351,6 +356,7 @@ import com.metrolist.shared.ui.menu.contextMenuAnchor
 import com.metrolist.shared.ui.menu.rememberCursorContextMenuState
 import com.metrolist.shared.ui.menu.settingsPage
 import com.metrolist.shared.ui.metroloop.home.HomeLookTheme // MetroLoop: T39
+import com.metrolist.shared.ui.metroloop.home.LocalHomeLook // MetroLoop: T49
 import com.metrolist.shared.ui.metroloop.home.bar.FloatingHomeButton // MetroLoop: T42
 import com.metrolist.shared.ui.metroloop.home.bar.HOME_BAR_WAVE_FADE_IN_END // MetroLoop: T41
 import com.metrolist.shared.ui.metroloop.home.bar.HomeBar // MetroLoop: T40
@@ -952,7 +958,8 @@ fun MetrolistApp(
 
         val topLevelScreens = remember { setOf(Screen.Home, Screen.Library, Screen.EasterEgg) }
         val shouldShowTopBar =
-            navigationState.topLevelRoute in topLevelScreens && currentRoute in topLevelScreens
+            navigationState.topLevelRoute in topLevelScreens && currentRoute in topLevelScreens &&
+                !(homeLook?.style == HomeStyle.HOME_B && currentRoute == Screen.Home) // MetroLoop: T49
 
         val useFloatingTopBar = Settings.shared.floatingTopBar && !hasDesktopCaption
         val topAppBarScrollBehavior = appBarScrollBehavior()
@@ -1122,6 +1129,7 @@ fun MetrolistApp(
         val overscrollFactory = LocalOverscrollFactory.current
 
         var tvAppHasFocus by remember { mutableStateOf(false) }
+        val homeBSlots = remember { HomeBSlots() } // MetroLoop: T49
         NavigationContentProvider(
             miniPlayerContentInset,
             LocalTvAppHasFocus provides { tvAppHasFocus },
@@ -1145,6 +1153,8 @@ fun MetrolistApp(
             LocalContextMenuAnchor provides menuAnchor,
             LocalMouseScrollFactors provides rememberMouseScrollFactors(),
             LocalPlaylistAdder provides addToPlaylist,
+            LocalOpenPlayer provides homeBSlots.openPlayer, // MetroLoop: T49
+            LocalAppAccountButton provides homeBSlots.accountButton, // MetroLoop: T49
         ) {
             val appAccountButton: @Composable (Modifier) -> Unit = { buttonModifier ->
                 val accountName = authManager.accountName
@@ -1176,6 +1186,8 @@ fun MetrolistApp(
                     }
                     if (showAccountMenu) {
                         AccountMenu(
+                            onNavigateToHistory = if (homeLook?.style == HomeStyle.HOME_B) ({ navigator.navigate(Screen.History) }) else null, // MetroLoop: T49
+                            afterMenuContent = if (homeLook?.style == HomeStyle.HOME_B) rememberHomeBAccountExtras(navigator) else null, // MetroLoop: T49
                             onClose = { showAccountMenu = false },
                             onNavigateToLogin = { navigator.navigate(Screen.Login) },
                             onNavigateToTokenLogin = { navigator.navigate(Screen.TokenLogin) },
@@ -1202,6 +1214,7 @@ fun MetrolistApp(
                     }
                 }
             }
+            SideEffect { homeBSlots.setAccountButton(appAccountButton) } // MetroLoop: T49
             Column(
                 Modifier
                     .fillMaxSize()
@@ -1320,6 +1333,7 @@ fun MetrolistApp(
                     val floatingActionsBottomInset = remember { derivedStateOf { calculateFloatingActionsBottomInset() } }
                     var focusPlayPauseOnPlayerExpand by remember { mutableStateOf(false) }
                     var pendingOpenPlayer by rememberSaveable { mutableStateOf(false) }
+                    homeBSlots.openPlayerAction = { pendingOpenPlayer = true } // MetroLoop: T49
                     val miniPlayerFocusRequester = remember { FocusRequester() }
                     val youtubeMusicLabel = stringResource(Res.string.youtube_music)
                     val focusManager = LocalFocusManager.current
@@ -2889,6 +2903,11 @@ fun getEntryProvider(
 ): (NavKey) -> NavEntry<NavKey> =
     entryProvider<NavKey> {
         entry<Screen.Home>(metadata = navTabMetadata) {
+            val homeBLook = LocalHomeLook.current // MetroLoop: T49
+            if (homeBLook?.style == HomeStyle.HOME_B) { // MetroLoop: T49
+                HomeBRoute(homeBLook, homeScrollToTopEvents) // MetroLoop: T49
+                return@entry // MetroLoop: T49
+            } // MetroLoop: T49
             HomeScreen(
                 floatingActionsBottomInset = floatingActionsBottomInset,
                 onNavigateToAlbum = { albumId -> navigator.navigate(Screen.Album(albumId)) },

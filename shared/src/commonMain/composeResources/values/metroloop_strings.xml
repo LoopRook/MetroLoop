@@ -155,4 +155,17 @@
     <string name="metroloop_picks_empty">Nothing to show yet.</string>
     <string name="metroloop_picks_close">Close</string>
     <string name="metroloop_picks_day">Day: %1$s</string>
+    <!-- T49: style B's Home page, its top buttons and settings (debug builds only). -->
+    <string name="metroloop_home_liked_music">Liked music</string>
+    <string name="metroloop_home_top_buttons">Top buttons</string>
+    <string name="metroloop_home_top_buttons_with_names">With names</string>
+    <string name="metroloop_home_top_buttons_icons_only">Icons only</string>
+    <string name="metroloop_home_mix_look">Your Mix look</string>
+    <string name="metroloop_home_mix_look_names">Names</string>
+    <string name="metroloop_home_mix_look_floating">Floating panels</string>
+    <string name="metroloop_home_mix_look_cubes">Cubes</string>
+    <string name="metroloop_home_cube_sides">Cube sides</string>
+    <string name="metroloop_home_cube_sides_acrylic">Acrylic</string>
+    <string name="metroloop_home_cube_sides_plain">Plain</string>
+    <string name="metroloop_home_cube_sides_cover_art">Cover art</string>
 </resources>
