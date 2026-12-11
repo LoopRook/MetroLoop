@@ -122,7 +122,9 @@ fun Modifier.recordBackdrop(backdrop: LiveBackdrop?): Modifier =
 
 /**
  * Draws the recorded page behind the bar, moved to the bar's place and through the material's blur and saturation.
- * The page must be recorded first; without live blur this adds nothing.
+ * The page must have been recorded first; without live blur this adds nothing. The last recorded page stays in the bar
+ * while the sheet lifts (recording stops as soon as the player opens), so the bar's raised material keeps its blur and
+ * its colour until the sheet's fill takes over.
  */
 fun Modifier.drawBackdrop(
     backdrop: LiveBackdrop?,
@@ -133,7 +135,6 @@ fun Modifier.drawBackdrop(
     return this
         .onGloballyPositioned { backdrop.barOrigin = it.positionInWindow() }
         .drawBehind {
-            if (!backdrop.isActive) return@drawBehind
             val layer = backdrop.layer
             if (layer.size.width <= 0 || layer.size.height <= 0) return@drawBehind
             val offset = backdrop.barOrigin - backdrop.pageOrigin
