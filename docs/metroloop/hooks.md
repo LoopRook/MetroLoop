@@ -116,7 +116,7 @@ Merge note: upstream's native repeat-one (`setRepeatOne`, `repeatLoopCount`) nee
 | 369–371 | Imports for the sheet motion, the prism overlay and the style resolver. |
 | 1127 | Reads the resolved MetroLoop style for the player sheet. |
 | 1935 | Adds `.metroLoopPrismOverlay(...)` to the player sheet, starting at the mini player's centre and only while `0 < progress < 1`. |
-| T39 (`// MetroLoop: T39`) | Imports `SystemBarAppearance`, `HomeLookTheme`, `rememberHomeLook`; resolves `homeLook` once from `homeCoverColor` and upright-phone checks, publishes `homeLook` and `isPlayerExpandedOrExpanding` into `SystemBarAppearance`, wraps `MetrolistNavigationScaffold` via `HomeLookTheme(homeLook, ...)` with `containerColor = homeLook?.background ?: ...`, and wraps `BottomSheetMenu` in `HomeLookTheme(if (isPlayerExpandedOrExpanding) null else homeLook)`. |
+| T39 (`// MetroLoop: T39`) | Imports `SystemBarAppearance`, `HomeLookTheme`, `rememberHomeLook`; resolves `homeLook` once from `homeCoverColor` and upright-phone checks, publishes `homeLook` and `isPlayerExpandedOrExpanding` into `SystemBarAppearance`, wraps `MetrolistNavigationScaffold` via `HomeLookTheme(homeLook, ...)` with `containerColor = homeLook?.background ?: ...`, and wraps `BottomSheetMenu` in `HomeLookTheme(if (isPlayerExpandedOrExpanding) null else homeLook)`. The two pure black top bar colours apply only while `homeLook == null`. |
 
 ### `androidApp/src/main/kotlin/com/metrolist/android/ui/player/AndroidPlayerPlatform.kt` (T12, T14b)
 

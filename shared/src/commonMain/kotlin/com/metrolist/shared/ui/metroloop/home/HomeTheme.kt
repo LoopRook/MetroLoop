@@ -177,6 +177,7 @@ fun HomeLookTheme(
     CompositionLocalProvider(LocalHomeLook provides look) {
         MaterialTheme(
             colorScheme = colorScheme,
+            motionScheme = MaterialTheme.motionScheme,
             typography = typography,
             shapes = baseShapes,
             content = content,

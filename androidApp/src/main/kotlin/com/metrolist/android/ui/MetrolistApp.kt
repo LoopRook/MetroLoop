@@ -1710,13 +1710,13 @@ fun MetrolistApp(
                                                         colors =
                                                             TopAppBarDefaults.topAppBarColors(
                                                                 containerColor =
-                                                                    if (pureBlack) {
+                                                                    if (pureBlack && homeLook == null) { // MetroLoop: T39
                                                                         Color.Black
                                                                     } else {
                                                                         MaterialTheme.colorScheme.surfaceContainer
                                                                     },
                                                                 scrolledContainerColor =
-                                                                    if (pureBlack) {
+                                                                    if (pureBlack && homeLook == null) { // MetroLoop: T39
                                                                         Color.Black
                                                                     } else {
                                                                         MaterialTheme.colorScheme.surfaceContainer
