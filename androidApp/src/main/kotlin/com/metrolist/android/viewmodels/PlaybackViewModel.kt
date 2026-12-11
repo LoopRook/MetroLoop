@@ -16,7 +16,9 @@ import coil3.toBitmap
 import com.metrolist.android.playback.PlayerConnection
 import com.metrolist.android.ui.theme.extractThemeColor
 import com.metrolist.android.utils.artworkUiVisible
+import com.metrolist.shared.BuildConfig // MetroLoop: T39
 import com.metrolist.shared.model.SongItem
+import com.metrolist.shared.settings.HomeStyle // MetroLoop: T39
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.utils.artworkColors
 import com.metrolist.shared.utils.collectLatestWhileVisible
@@ -67,6 +69,9 @@ class PlaybackViewModel(
     private val _seedColor = MutableStateFlow<Color?>(null)
     val seedColor: StateFlow<Color?> = _seedColor.asStateFlow()
     private var seedArtworkUrl: String? = null
+    private val _homeCoverColor = MutableStateFlow<Color?>(null) // MetroLoop: T39
+    val homeCoverColor: StateFlow<Color?> = _homeCoverColor.asStateFlow() // MetroLoop: T39
+    private var homeCoverUrl: String? = null // MetroLoop: T39
 
     val hasMedia: StateFlow<Boolean> =
         currentSong
@@ -88,6 +93,24 @@ class PlaybackViewModel(
                         _seedColor.value = null
                     }
                 }
+        }
+        // MetroLoop: T39: extract cover colour for the home styles while active, leaving seedColor untouched.
+        if (BuildConfig.DEBUG) {
+            viewModelScope.launch {
+                combine(
+                    currentSong.map { it?.thumbnail }.distinctUntilChanged(),
+                    snapshotFlow { Settings.shared.metroLoopHomeStyle != HomeStyle.METROLIST },
+                ) { thumbnail, enabled -> thumbnail.takeIf { enabled } }
+                    .distinctUntilChanged()
+                    .collectLatestWhileVisible(artworkUiVisible(application)) { url ->
+                        if (url != null) {
+                            extractHomeCoverColor(url)
+                        } else {
+                            homeCoverUrl = null
+                            _homeCoverColor.value = null
+                        }
+                    }
+            }
         }
     }
 
@@ -114,6 +137,33 @@ class PlaybackViewModel(
         } catch (e: Exception) {
             seedArtworkUrl = null
             _seedColor.value = null
+        }
+    }
+
+    // MetroLoop: T39
+    private suspend fun extractHomeCoverColor(url: String) {
+        if (homeCoverUrl == url) return
+        try {
+            val request =
+                ImageRequest
+                    .Builder(getApplication())
+                    .artworkColors(url)
+                    .allowHardware(false)
+                    .build()
+            val result = imageLoader.execute(request)
+            _homeCoverColor.value =
+                if (result is SuccessResult) {
+                    val bitmap = result.image.toBitmap()
+                    withContext(Dispatchers.Default) { bitmap.extractThemeColor() }
+                } else {
+                    null
+                }
+            homeCoverUrl = url.takeIf { result is SuccessResult }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            homeCoverUrl = null
+            _homeCoverColor.value = null
         }
     }
 
