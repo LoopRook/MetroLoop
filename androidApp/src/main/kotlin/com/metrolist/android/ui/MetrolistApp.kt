@@ -352,6 +352,7 @@ import com.metrolist.shared.ui.metroloop.home.bar.LocalHomeBarMiniPlayerStyle //
 import com.metrolist.shared.ui.metroloop.home.bar.LocalInHomeBar // MetroLoop: T40
 import com.metrolist.shared.ui.metroloop.home.bar.homeBarLayout // MetroLoop: T40
 import com.metrolist.shared.ui.metroloop.home.bar.homeBarPaint // MetroLoop: T40
+import com.metrolist.shared.ui.metroloop.home.bar.homeBarSheetOffset // MetroLoop: T40
 import com.metrolist.shared.ui.metroloop.home.bar.homeBarTabsHeight // MetroLoop: T40
 import com.metrolist.shared.ui.metroloop.home.rememberHomeLook // MetroLoop: T39
 import com.metrolist.shared.ui.metroloop.morph.MetroLoopSheetMotion // MetroLoop: player morph
@@ -1212,6 +1213,19 @@ fun MetrolistApp(
                             spatialSpec = if (resolvedStyle.morph) MetroLoopSheetMotion.spatialSpec else null, // MetroLoop
                             releasePolicy = if (resolvedStyle.morph) MetroLoopSheetMotion.releasePolicy else null, // MetroLoop
                         )
+                    // MetroLoop: T40 keeps the mini player on the tabs while they fold; read in layout and draw only
+                    val homeBarSheetOffsetNow = {
+                        if (homeBarActive && shouldRenderMiniPlayer) {
+                            homeBarSheetOffset(
+                                movingBound = homeBarLayoutAt(navigationVisibilityProgress.value).miniPlayerBottom + miniPlayerHeight,
+                                collapsedBound = playerBottomSheetState.collapsedBound,
+                                sheetValue = playerBottomSheetState.value,
+                                sheetProgress = playerBottomSheetState.progress,
+                            )
+                        } else {
+                            0.dp
+                        }
+                    }
                     ContentUndoHintsSnackbar(snackbarHostState) { page ->
                         coroutineScope.launch {
                             if (hasMedia) playerBottomSheetState.collapseSoft()
@@ -1581,7 +1595,7 @@ fun MetrolistApp(
                                                 tabsHeight = homeBarTabsHeight,
                                                 tabsShown = { navigationVisibilityProgress.value },
                                                 systemBottom = homeBarSystemBottom,
-                                                sheetValue = { playerBottomSheetState.value },
+                                                sheetValue = { playerBottomSheetState.value + homeBarSheetOffsetNow() },
                                                 sheetProgress = { playerBottomSheetState.progress },
                                                 items = items,
                                                 selectedKey = selectedKey,
@@ -2029,6 +2043,7 @@ fun MetrolistApp(
                                         },
                                     ),
                             collapsedHeaderHeight = miniPlayerHeight,
+                            sheetOffset = homeBarSheetOffsetNow, // MetroLoop: T40
                             background = {
                                 if (hasMedia && !playerBottomSheetState.isCollapsed) {
                                     Box(

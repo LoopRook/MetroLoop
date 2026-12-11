@@ -25,6 +25,7 @@ import com.metrolist.shared.generated.resources.mini_player_unsubscribe_artist
 import com.metrolist.shared.generated.resources.remove_from_favorites
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.ui.icons.MetrolistIcons
+import com.metrolist.shared.ui.metroloop.home.bar.LocalHomeBarMiniPlayerStyle // MetroLoop: T40
 import com.metrolist.shared.ui.tv.tvFocusHighlight
 import org.jetbrains.compose.resources.stringResource
 
@@ -39,6 +40,7 @@ fun MiniPlayerActions(
     contentColor: Color,
 ) {
     val settings = Settings.shared
+    val homeBarStyle = LocalHomeBarMiniPlayerStyle.current // MetroLoop: T40
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         if (settings.showMiniPlayerPlaylistButton && onAddToPlaylist != null) {
             MiniPlayerActionButton(
@@ -50,7 +52,7 @@ fun MiniPlayerActions(
             )
         }
         if (settings.showMiniPlayerSubscribeButton && onSubscribeToggle != null) {
-            val activeColor = MaterialTheme.colorScheme.primary
+            val activeColor = homeBarStyle?.paint?.ink ?: MaterialTheme.colorScheme.primary // MetroLoop: T40
             MiniPlayerActionButton(
                 icon = if (isArtistSubscribed) MetrolistIcons.Filled.PersonRemove else MetrolistIcons.Filled.PersonAdd,
                 label =
@@ -68,7 +70,8 @@ fun MiniPlayerActions(
                 label = stringResource(if (isLiked) Res.string.remove_from_favorites else Res.string.add_to_favorites),
                 onClick = onLike,
                 borderColor = borderColor,
-                contentColor = if (isLiked) MaterialTheme.colorScheme.error else contentColor,
+                // MetroLoop: T40 the app theme's red is made for the app's own card, not the home bar
+                contentColor = if (isLiked) homeBarStyle?.paint?.heart ?: MaterialTheme.colorScheme.error else contentColor,
             )
         }
     }
