@@ -108,6 +108,46 @@ class HomeBarMaterialTest {
         }
     }
 
+    /** The pages a blurred bar can sit over, at their lightest and darkest and at one bright hue. */
+    private val livePages: List<Color> = listOf(Color.White, Color.Black, hex("#e4354a"))
+
+    @Test
+    fun textIsReadableOverTheBlurredPage() {
+        for (page in livePages) {
+            for (cover in testCovers + null) {
+                for ((tag, look) in allLooks(cover)) {
+                    for (material in HomeBarMaterial.entries) {
+                        val paint = homeBarPaint(look, material, cover, liveBlur = true)
+                        val surface = paint.base.compositeOver(page)
+                        val selected = homeBarActiveTabColor(look, paint, material)
+                        val label = "$tag $material cover=$cover page=$page"
+                        assertTrue(contrastRatio(paint.ink, surface) >= 4.5, "$label ink")
+                        assertTrue(contrastRatio(paint.inkSoft, surface) >= 3.0, "$label inkSoft")
+                        assertTrue(contrastRatio(selected, surface) >= 4.5, "$label selected")
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun theHeartShowsOnTheBlurredBar() {
+        for (page in livePages) {
+            for (cover in testCovers + null) {
+                for ((tag, look) in allLooks(cover)) {
+                    for (material in listOf(HomeBarMaterial.FROSTED, HomeBarMaterial.ACRYLIC)) {
+                        val paint = homeBarPaint(look, material, cover, liveBlur = true)
+                        val surface = paint.base.compositeOver(page)
+                        assertTrue(
+                            contrastRatio(paint.heart, surface) >= BADGE_CONTRAST,
+                            "$tag $material cover=$cover page=$page on $surface",
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     @Test
     fun micaTextReadsOnTheBlurredCover() {
         for ((tag, look) in allLooks(cover = null)) {

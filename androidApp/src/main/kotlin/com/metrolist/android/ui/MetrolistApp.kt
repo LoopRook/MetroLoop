@@ -354,6 +354,7 @@ import com.metrolist.shared.ui.metroloop.home.bar.homeBarLayout // MetroLoop: T4
 import com.metrolist.shared.ui.metroloop.home.bar.homeBarPaint // MetroLoop: T40
 import com.metrolist.shared.ui.metroloop.home.bar.homeBarSheetOffset // MetroLoop: T40
 import com.metrolist.shared.ui.metroloop.home.bar.homeBarTabsHeight // MetroLoop: T40
+import com.metrolist.shared.ui.metroloop.home.bar.rememberLiveBackdrop // MetroLoop: T41
 import com.metrolist.shared.ui.metroloop.home.rememberHomeLook // MetroLoop: T39
 import com.metrolist.shared.ui.metroloop.morph.MetroLoopSheetMotion // MetroLoop: player morph
 import com.metrolist.shared.ui.metroloop.morph.metroLoopPrismOverlay // MetroLoop: player morph
@@ -394,6 +395,7 @@ import com.metrolist.shared.ui.settings.SettingsPageId
 import com.metrolist.shared.ui.theme.resolveThemeSeedColor
 import com.metrolist.shared.ui.tv.tvFocusHighlight
 import com.metrolist.shared.ui.utils.LocalMouseScrollFactors
+import com.metrolist.shared.ui.utils.supportsNativeBlur // MetroLoop: T41
 import com.metrolist.shared.utils.BlockScreenshots
 import com.metrolist.shared.utils.extractListenTogetherRoomCode
 import com.metrolist.shared.utils.parseYouTubePodcastId
@@ -887,9 +889,10 @@ fun MetrolistApp(
             } else {
                 Settings.shared.metroLoopHomeBarMaterialA
             }
+        val homeBarBlurSupported = supportsNativeBlur() // MetroLoop: T41
         val homeBarPaint = // MetroLoop: T40
-            remember(homeLook, homeBarMaterial, homeCoverColor) {
-                homeLook?.let { homeBarPaint(it, homeBarMaterial, homeCoverColor, liveBlur = false) }
+            remember(homeLook, homeBarMaterial, homeCoverColor, homeBarBlurSupported) {
+                homeLook?.let { homeBarPaint(it, homeBarMaterial, homeCoverColor, liveBlur = homeBarBlurSupported) }
             }
         val homeBarMiniPlayerStyle = // MetroLoop: T40
             remember(homeBarPaint, homeBarShape) {
@@ -1226,6 +1229,18 @@ fun MetrolistApp(
                             0.dp
                         }
                     }
+                    // MetroLoop: T41 the page records itself for the bar; the sheet's progress is read in draw only
+                    val homeBarBackdrop =
+                        if (homeBarActive && homeBarBlurSupported) {
+                            rememberLiveBackdrop(
+                                material = homeBarMaterial,
+                                blurSupported = homeBarBlurSupported,
+                                barVisible = shouldRenderMiniPlayer || shouldShowNavigationBar,
+                                playerOpen = { playerBottomSheetState.progress > 0f },
+                            )
+                        } else {
+                            null
+                        }
                     ContentUndoHintsSnackbar(snackbarHostState) { page ->
                         coroutineScope.launch {
                             if (hasMedia) playerBottomSheetState.collapseSoft()
@@ -1580,6 +1595,8 @@ fun MetrolistApp(
                                     },
                                 contentFocusRequester = contentFocusRequester,
                                 onScrollToTop = ::requestScrollToTop,
+                                // MetroLoop: T41
+                                pageBackdrop = homeBarBackdrop,
                                 // MetroLoop: T40
                                 customBottomBar =
                                     if (homeLook != null && homeBarPaint != null) {
@@ -1601,6 +1618,7 @@ fun MetrolistApp(
                                                 selectedKey = selectedKey,
                                                 onSelect = onSelect,
                                                 itemModifier = itemModifier,
+                                                backdrop = homeBarBackdrop, // MetroLoop: T41
                                             )
                                         }
                                     } else {

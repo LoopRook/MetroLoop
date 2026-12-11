@@ -118,12 +118,14 @@ Merge note: upstream's native repeat-one (`setRepeatOne`, `repeatLoopCount`) nee
 | 1935 | Adds `.metroLoopPrismOverlay(...)` to the player sheet, starting at the mini player's centre and only while `0 < progress < 1`. |
 | T39 (`// MetroLoop: T39`) | Imports `SystemBarAppearance`, `HomeLookTheme`, `rememberHomeLook`; resolves `homeLook` once from `homeCoverColor` and upright-phone checks, publishes `homeLook` and `isPlayerExpandedOrExpanding` into `SystemBarAppearance`, wraps `MetrolistNavigationScaffold` via `HomeLookTheme(homeLook, ...)` with `containerColor = homeLook?.background ?: ...`, and wraps `BottomSheetMenu` in `HomeLookTheme(if (isPlayerExpandedOrExpanding) null else homeLook)`. The two pure black top bar colours apply only while `homeLook == null`. |
 | T40 (`// MetroLoop: T40`) | Imports `previewThumbnailUrl`, `HomeStyle`, and the `home.bar` API; computes `homeBarLayout` from the settled tab target (`if (shouldShowNavigationBar) 1f else 0f`), and `homeBarPaint` (`liveBlur = false`), and `homeBarMiniPlayerStyle` when `homeLook != null`; derives `miniPlayerHeight` (MODERN), `miniPlayerCollapsedBound`, `floatingActionsMinInset`, and snackbar bottom padding from that settled layout, while `miniPlayerContentInset` and the collapsed clip compute their own moving layout inside the layout/draw lambdas; passes `HomeBar` through `MetrolistNavigationScaffold`'s `customBottomBar` slot with `tabsShown = { navigationVisibilityProgress.value }` (read only in layout/draw); and provides `LocalInHomeBar` and `LocalHomeBarMiniPlayerStyle` around `MiniPlayer` inside `collapsedContent` without wrapping the player sheet in `HomeLookTheme`. `homeBarSheetOffsetNow` gives the sheet and `HomeBar` the distance the folding tabs still have to travel, so the mini player and tabs move as one. |
+| T41 (`// MetroLoop: T41`) | Imports `rememberLiveBackdrop` and `supportsNativeBlur`; computes `homeBarPaint` with `liveBlur = supportsNativeBlur()` (Solid's paint below Android 12), creates `homeBarBackdrop` with `rememberLiveBackdrop(material, blurSupported, barVisible, playerOpen)` beside the sheet state so `playerBottomSheetState.progress` is read in draw only, and passes it to `MetrolistNavigationScaffold` as `pageBackdrop` and to `HomeBar` as `backdrop`. |
 
 ### `androidApp/src/main/kotlin/com/metrolist/android/ui/Navigation.kt` (T40)
 
 | Hook | Purpose |
 |---|---|
 | `customBottomBar` parameter, `useFloatingNavigation`, and `AdaptiveNavigationScaffold(..., customBottomBar = customBottomBar)` (`// MetroLoop: T40`) | Passes an optional bottom bar slot through to `AdaptiveNavigationScaffold`, reusing `items`, `selectedKey`, `onSelect`, and `itemModifier` (keeping Search's long press and TalkBack action). While non-null, disables `floatingNavigationItems()` reordering so the tabs follow `visibleNavigationItems()` (Home, Search, Library) and honour show/hide settings. |
+| `pageBackdrop` parameter and `AdaptiveNavigationScaffold(..., pageBackdrop = pageBackdrop)` (`// MetroLoop: T41`) | Passes the live backdrop through to the page slot. Null (the default) leaves every other caller unchanged. |
 
 ### `androidApp/src/main/kotlin/com/metrolist/android/ui/components/MiniPlayer.kt` (T40)
 
@@ -197,6 +199,7 @@ Merge note: upstream's native repeat-one (`setRepeatOne`, `repeatLoopCount`) nee
 | Hook | Purpose |
 |---|---|
 | `customBottomBar` slot, `hasCustomBottomBar`, `floatingBar`, `slimBar`, `customNavigation`, overlay `Box` (`// MetroLoop: T40`) | Optional bottom bar slot rendered at `Alignment.BottomCenter` beside `FloatingNavigation`. When non-null on a navigation-bar layout, disables both `floatingBar` and `slimBar` and passes `visibleItems`, `selectedKey`, `onSelect`, and `itemModifier` to the custom bar; when null, every code path is unchanged. |
+| `pageBackdrop` parameter and `.recordBackdrop(pageBackdrop)` on the page slot's `Box` (`// MetroLoop: T41`) | The page records itself into the live backdrop's graphics layer and draws the recorded copy only while `backdropActive` is true, so scrolling costs one record and one blurred draw. With no backdrop (or while inactive) the modifier adds nothing and the page draws exactly as before, with no extra layer. |
 
 ### `shared/src/commonMain/kotlin/com/metrolist/shared/ui/components/sliders/PlaybackProgressSlider.kt` (H9)
 

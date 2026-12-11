@@ -98,6 +98,8 @@ import com.metrolist.shared.generated.resources.expand_sidebar
 import com.metrolist.shared.ui.haptics.HapticEvent
 import com.metrolist.shared.ui.haptics.rememberMetrolistHaptics
 import com.metrolist.shared.ui.icons.MetrolistIcons
+import com.metrolist.shared.ui.metroloop.home.bar.LiveBackdrop // MetroLoop: T41
+import com.metrolist.shared.ui.metroloop.home.bar.recordBackdrop // MetroLoop: T41
 import com.metrolist.shared.ui.utils.DragScrollableColumn
 import org.jetbrains.compose.resources.stringResource
 import sh.calvin.reorderable.ReorderableItem
@@ -324,6 +326,8 @@ fun <T> AdaptiveNavigationScaffold(
             itemModifier: @Composable (T) -> Modifier,
         ) -> Unit
     )? = null,
+    // MetroLoop: T41 the page slot records itself for the blurred bar while non-null
+    pageBackdrop: LiveBackdrop? = null,
     content: @Composable () -> Unit,
 ) {
     val visibleItems = if (isEditing) items else items.filter { it.visible }
@@ -414,7 +418,13 @@ fun <T> AdaptiveNavigationScaffold(
                 ) {
                     // MetroLoop: T40
                     val clipContent = hasCustomBottomBar || floatingBar || slimBar
-                    Box(Modifier.fillMaxSize().then(if (clipContent) Modifier.clipToBounds() else Modifier)) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .then(if (clipContent) Modifier.clipToBounds() else Modifier)
+                            // MetroLoop: T41 record the page for the blurred bar, only while the backdrop is active
+                            .recordBackdrop(pageBackdrop),
+                    ) {
                         // Custom navigation layouts use the same content color as a Material surface.
                         CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface, content = content)
                     }

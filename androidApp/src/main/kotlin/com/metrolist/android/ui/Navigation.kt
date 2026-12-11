@@ -49,6 +49,7 @@ import com.metrolist.shared.ui.LocalIsTv
 import com.metrolist.shared.ui.haptics.HapticEvent
 import com.metrolist.shared.ui.haptics.rememberMetrolistHaptics
 import com.metrolist.shared.ui.icons.MetrolistIcons
+import com.metrolist.shared.ui.metroloop.home.bar.LiveBackdrop // MetroLoop: T41
 import com.metrolist.shared.ui.navigation.AdaptiveLayout
 import com.metrolist.shared.ui.navigation.AdaptiveNavigationItem
 import com.metrolist.shared.ui.navigation.AdaptiveNavigationScaffold
@@ -131,6 +132,8 @@ fun MetrolistNavigationScaffold(
             itemModifier: @Composable (Screen) -> Modifier,
         ) -> Unit
     )? = null,
+    // MetroLoop: T41
+    pageBackdrop: LiveBackdrop? = null,
     content: @Composable () -> Unit,
 ) {
     val useDesktopUi = LocalUseDesktopUi.current
@@ -256,6 +259,7 @@ fun MetrolistNavigationScaffold(
                 )
         },
         customBottomBar = customBottomBar, // MetroLoop: T40
+        pageBackdrop = pageBackdrop, // MetroLoop: T41
         content = { content() },
     )
 }
