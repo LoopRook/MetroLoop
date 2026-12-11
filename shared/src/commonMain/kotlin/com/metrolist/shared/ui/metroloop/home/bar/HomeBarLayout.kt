@@ -26,6 +26,9 @@ val HomeBarEdgeTopCornerRadius: Dp = 26.dp
 /** Standard height of the tabs strip, matching `.bar0 .nav` (74 dp). */
 val HomeBarTabsHeight: Dp = 74.dp
 
+/** Side of the Home button the folded bar keeps at its start, also the smallest a touch target may be. */
+val HomeBarHomeButtonSize: Dp = 48.dp
+
 /** Progress at which the player sheet's fill is complete; the bar hides its material and may stop growing after it. */
 const val HOME_BAR_SHEET_FILL_END = 0.08f
 
@@ -56,7 +59,8 @@ data class HomeBarLayout(
 
 /**
  * Computes the height of the bottom bar, the bottom edge of the mini player room inside it, and the bottom inset page
- * content needs so its last row clears the bar. [tabsShown] is 1 when tabs are shown and 0 when folded.
+ * content needs so its last row clears the bar. [tabsShown] is 1 when tabs are shown and 0 when folded. [homeButton]
+ * says a Home button waits in the folded bar, so an empty bar still has its 48 dp instead of nothing.
  */
 fun homeBarLayout(
     shape: HomeBarShape,
@@ -65,12 +69,15 @@ fun homeBarLayout(
     tabsHeight: Dp,
     tabsShown: Float,
     systemBottom: Dp,
+    homeButton: Boolean = false,
 ): HomeBarLayout {
     val safeSystem = systemBottom.coerceAtLeast(0.dp)
     val clampedTabsShown = tabsShown.coerceIn(0f, 1f)
     val visibleMini = if (hasMusic) miniPlayerHeight.coerceAtLeast(0.dp) else 0.dp
     val visibleTabs = tabsHeight.coerceAtLeast(0.dp) * clampedTabsShown
-    val contentHeight = visibleMini + visibleTabs
+    // The Home button shares its row with the mini player, so only a bar without music grows to fit it.
+    val homeRoom = if (visibleMini <= 0.dp && homeButton) HomeBarHomeButtonSize else 0.dp
+    val contentHeight = visibleMini + maxOf(visibleTabs, homeRoom)
     if (contentHeight <= 0.dp) {
         return HomeBarLayout(
             barHeight = 0.dp,
@@ -122,6 +129,7 @@ fun homeBarHeightForSheet(
     tabsHeight: Dp,
     tabsShown: Float,
     systemBottom: Dp,
+    homeButton: Boolean = false,
 ): Dp {
     val layout =
         homeBarLayout(
@@ -131,6 +139,7 @@ fun homeBarHeightForSheet(
             tabsHeight = tabsHeight,
             tabsShown = tabsShown,
             systemBottom = systemBottom,
+            homeButton = homeButton,
         )
     if (!hasMusic) return layout.barHeight
     val bottomGap = homeBarBottomGap(shape, systemBottom)

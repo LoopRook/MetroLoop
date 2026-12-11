@@ -45,3 +45,8 @@ enum class HomeBarShape { FLOATING, EDGE }
 // Home bottom bar material, under metroloop_home_bar_material_a and metroloop_home_bar_material_b:
 // append only, never reorder.
 enum class HomeBarMaterial { FROSTED, ACRYLIC, MICA, SOLID }
+
+// What the home tabs do on an opened page (T42), under metroloop_home_opened_tabs: append only, never reorder.
+// SHRINK_NOW folds them as the page opens, STAY keeps them, SHRINK_ON_SCROLL waits for the first scroll and HIDE never
+// shows them on an opened page.
+enum class OpenedPageTabs { SHRINK_NOW, STAY, SHRINK_ON_SCROLL, HIDE }

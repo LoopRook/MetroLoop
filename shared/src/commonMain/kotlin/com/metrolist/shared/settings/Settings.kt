@@ -165,6 +165,7 @@ import com.metrolist.shared.constants.MetroLoopHomeBarMaterialBKey // MetroLoop:
 import com.metrolist.shared.constants.MetroLoopHomeBarShapeKey // MetroLoop: T40 home bar keys
 import com.metrolist.shared.constants.MetroLoopHomeLetteringAKey // MetroLoop: T39 home style keys
 import com.metrolist.shared.constants.MetroLoopHomeLetteringColorAKey // MetroLoop: T39 home style keys
+import com.metrolist.shared.constants.MetroLoopHomeOpenedTabsKey // MetroLoop: T42 opened page tabs key
 import com.metrolist.shared.constants.MetroLoopHomeStyleKey // MetroLoop: T39 home style keys
 import com.metrolist.shared.constants.MetroLoopHomeThemeAKey // MetroLoop: T39 home style keys
 import com.metrolist.shared.constants.MetroLoopHomeThemeBKey // MetroLoop: T39 home style keys
@@ -1109,6 +1110,7 @@ class Settings(
     var metroLoopHomeBarShape by preference(MetroLoopHomeBarShapeKey, HomeBarShape.FLOATING) // MetroLoop: T40
     var metroLoopHomeBarMaterialA by preference(MetroLoopHomeBarMaterialAKey, HomeBarMaterial.FROSTED) // MetroLoop: T40
     var metroLoopHomeBarMaterialB by preference(MetroLoopHomeBarMaterialBKey, HomeBarMaterial.ACRYLIC) // MetroLoop: T40
+    var metroLoopHomeOpenedTabs by preference(MetroLoopHomeOpenedTabsKey, OpenedPageTabs.SHRINK_NOW) // MetroLoop: T42
 
     // MetroLoop: Automix (track analysis for smart transitions), off by default
     var metroLoopAutomix by preference(MetroLoopAutomixKey, false)
