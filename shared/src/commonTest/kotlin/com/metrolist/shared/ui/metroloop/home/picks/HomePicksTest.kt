@@ -41,6 +41,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
@@ -425,6 +426,26 @@ class HomePicksTest {
             now += 31.minutes
             picks.refresh()
             assertEquals(2, source.calls.count { it == "recaps" }, "the retry happens after half an hour")
+        }
+
+    @Test
+    fun anEmptyRecapAnswerIsAskedAgainTheNextDay() =
+        runTest {
+            configureRealistic(includeOldPlay = false)
+            val recaps = source.recapMap
+            source.recapMap = emptyMap()
+            picks.refresh()
+            assertEquals(1, source.calls.count { it == "recaps" })
+
+            source.recapMap = recaps
+            now += 1.days
+            picks.refresh()
+            assertEquals(2, source.calls.count { it == "recaps" }, "an empty week of recaps is not kept")
+            assertTrue(savedPicks().recaps.isNotEmpty())
+
+            now += 1.days
+            picks.refresh()
+            assertEquals(2, source.calls.count { it == "recaps" }, "recaps that came back are kept for the week")
         }
 
     @Test

@@ -264,7 +264,8 @@ fun recapYear(
     playlistId: String,
     name: String,
 ): Int? {
-    if (!playlistId.startsWith("LRYR")) return null
+    // The library list gives browse IDs, which start with "VL" ("VLLRYR..."); the database stores them without it.
+    if (!playlistId.removePrefix("VL").startsWith("LRYR")) return null
     val value = YEAR_IN_NAME.find(name)?.value ?: return null
     val year = value.toIntOrNull() ?: return null
     return year.takeIf { it in 1900..2999 }

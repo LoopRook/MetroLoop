@@ -9,6 +9,7 @@ package com.metrolist.shared.ui.metroloop.home.picks
 import com.metrolist.shared.api.YouTubeRepository
 import com.metrolist.shared.auth.AuthManager
 import com.metrolist.shared.db.MusicDatabase
+import com.metrolist.shared.db.refreshYouTubeHistory
 import com.metrolist.shared.model.AlbumItem
 import com.metrolist.shared.model.ArtistPageResult
 import com.metrolist.shared.model.HomeSection
@@ -17,11 +18,12 @@ import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.state.GlobalYouTube
 import com.metrolist.shared.youtube.playback.PlaybackNetworkStateStore
+import kotlin.time.Clock
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
-import kotlin.time.Clock
 
 /**
  * What the picks service needs from the phone and YouTube Music. Each method either answers or throws; an empty answer
@@ -68,7 +70,20 @@ class YouTubeHomePicksSource(
     private val homeLock = Mutex()
     private var homeCache: Triple<HomeCacheKey, Long, List<HomeSection>>? = null
 
-    override suspend fun facts(now: Long): ListeningFacts = database.listeningFacts(now)
+    override suspend fun facts(now: Long): ListeningFacts {
+        // Plays from the website and other apps reach the app only through YouTube's history. Metrolist copies it
+        // when its History page opens; the picks copy it first, so the facts count them too. It asks at most once in
+        // five minutes, and does nothing when history is paused or nobody is signed in. A failure keeps what is there.
+        if (online()) {
+            try {
+                database.refreshYouTubeHistory()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+            }
+        }
+        return database.listeningFacts(now)
+    }
 
     override suspend fun artist(id: String): ArtistPageResult {
         check(online()) { "Offline" }

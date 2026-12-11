@@ -174,6 +174,7 @@ class TodayPicksTest {
         assertEquals(2023, recapYear("LRYR2023playlist", "2023 Recap"))
         assertEquals(2024, recapYear("LRYRwhatever", "Récap 2024"))
         assertEquals(2019, recapYear("LRYRwhatever", "Año 2019 en música"))
+        assertEquals(2024, recapYear("VLLRYRwhatever", "2024 Recap"))
         assertNull(recapYear("VLPL2023", "2023"))
         assertNull(recapYear("LRYRwhatever", "Recap"))
         assertNull(recapYear("LRYRwhatever", "Live 20234"))

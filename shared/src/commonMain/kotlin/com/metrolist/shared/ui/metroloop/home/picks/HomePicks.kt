@@ -341,7 +341,10 @@ class HomePicks(
             if (needsHome) home = homeSections(now)
             var recaps = needed.recaps.mapValues { (_, songs) -> playable(songs) }
             var recapsFailed = false
-            val recapsFresh = needed.recapsOn?.let { today.toEpochDays() - it.toEpochDays() in 0 until RECAP_DAYS } == true
+            // An empty answer is asked again the next day: an empty week would hide recaps that arrive late.
+            val recapsFresh =
+                needed.recaps.isNotEmpty() &&
+                    needed.recapsOn?.let { today.toEpochDays() - it.toEpochDays() in 0 until RECAP_DAYS } == true
             if ((needsComeBack || needsUsed) && !recapsFresh) {
                 val fetched = recaps(now)
                 if (fetched.isSuccess) {
@@ -491,7 +494,9 @@ class HomePicks(
             val current = currentRecord() ?: return
             var recaps = current.recaps.mapValues { (_, songs) -> playable(songs) }
             var recapsFailed = false
-            val fresh = current.recapsOn?.let { ask.day.toEpochDays() - it.toEpochDays() in 0 until RECAP_DAYS } == true
+            val fresh =
+                current.recaps.isNotEmpty() &&
+                    current.recapsOn?.let { ask.day.toEpochDays() - it.toEpochDays() in 0 until RECAP_DAYS } == true
             if (!fresh) {
                 val fetched = recaps(now)
                 if (fetched.isSuccess) {
