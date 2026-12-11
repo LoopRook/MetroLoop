@@ -237,63 +237,62 @@ fun <T> HomeBar(
                                     placeable.placeRelative(0, 0)
                                 }
                             }
-                        }
-                        .clipToBounds()
+                        }.clipToBounds()
                         .graphicsLayer { alpha = tabsShown().coerceIn(0f, 1f) },
             ) {
-                    Row(
-                        modifier =
-                            Modifier
-                                .align(Alignment.TopCenter)
-                                .fillMaxWidth()
-                                .height(tabsHeight)
-                                .padding(top = 4.dp, bottom = 11.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        items.forEach { item ->
-                            val selected = item.key == selectedKey
-                            val tint = if (selected) activeTabColor else paint.inkSoft
-                            Column(
-                                modifier =
-                                    Modifier
-                                        .weight(1f)
-                                        .fillMaxHeight()
-                                        .heightIn(min = 48.dp)
-                                        .then(itemModifier(item.key))
-                                        .focusProperties { canFocus = tabsInteractive }
-                                        .then(if (!tabsInteractive) Modifier.clearAndSetSemantics {} else Modifier)
-                                        .selectable(
-                                            selected = selected,
-                                            enabled = tabsInteractive,
-                                            onClick = { onSelect(item.key) },
-                                            role = Role.Tab,
-                                            interactionSource = remember(item.key) { MutableInteractionSource() },
-                                            indication = ripple(bounded = false, color = paint.ink),
-                                        ),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center,
-                            ) {
-                                Icon(
-                                    imageVector = if (selected) item.selectedIcon else item.icon,
-                                    contentDescription = null,
-                                    tint = tint,
-                                    modifier = Modifier.size(25.dp),
-                                )
-                                Spacer(Modifier.height(2.dp))
-                                Text(
-                                    text = item.label,
-                                    color = tint,
-                                    fontSize = if (look.style == HomeStyle.HOME_B) 11.sp else 11.5.sp,
-                                    lineHeight = 14.sp,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    textAlign = TextAlign.Center,
-                                )
-                            }
+                Row(
+                    modifier =
+                        Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .height(tabsHeight)
+                            .padding(top = 4.dp, bottom = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    items.forEach { item ->
+                        val selected = item.key == selectedKey
+                        val tint = if (selected) activeTabColor else paint.inkSoft
+                        Column(
+                            modifier =
+                                Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .heightIn(min = 48.dp)
+                                    .then(itemModifier(item.key))
+                                    .focusProperties { canFocus = tabsInteractive }
+                                    .then(if (!tabsInteractive) Modifier.clearAndSetSemantics {} else Modifier)
+                                    .selectable(
+                                        selected = selected,
+                                        enabled = tabsInteractive,
+                                        onClick = { onSelect(item.key) },
+                                        role = Role.Tab,
+                                        interactionSource = remember(item.key) { MutableInteractionSource() },
+                                        indication = ripple(bounded = false, color = paint.ink),
+                                    ),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            Icon(
+                                imageVector = if (selected) item.selectedIcon else item.icon,
+                                contentDescription = null,
+                                tint = tint,
+                                modifier = Modifier.size(25.dp),
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = item.label,
+                                color = tint,
+                                fontSize = if (look.style == HomeStyle.HOME_B) 11.sp else 11.5.sp,
+                                lineHeight = 14.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center,
+                            )
                         }
                     }
                 }
+            }
         }
     }
 }

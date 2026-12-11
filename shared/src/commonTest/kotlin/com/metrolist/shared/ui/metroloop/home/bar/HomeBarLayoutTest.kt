@@ -76,7 +76,8 @@ class HomeBarLayoutTest {
     }
 
     @Test
-    fun contentInsetAlwaysCoversTheBar() {        for (shape in HomeBarShape.entries) {
+    fun contentInsetAlwaysCoversTheBar() {
+        for (shape in HomeBarShape.entries) {
             for (hasMusic in listOf(false, true)) {
                 for (tabsShown in listOf(0f, 0.5f, 1f)) {
                     for (systemBottom in listOf(0.dp, 24.dp, 48.dp)) {
