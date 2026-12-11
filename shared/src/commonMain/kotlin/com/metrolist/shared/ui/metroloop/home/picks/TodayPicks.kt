@@ -194,7 +194,8 @@ fun nearFavourite(
     val top = leaders.take(LEADER_WINDOW)
     if (top.isEmpty()) return null
     val others = top.filterNot { it.id == mixLeader?.id }
-    return others.ifEmpty { top }.inDayOrder(date, "near-favourite") { it.id }.firstOrNull()
+    val pool = if (others.isEmpty()) top else others
+    return pool.inDayOrder(date, "near-favourite") { it.id }.firstOrNull()
 }
 
 /**
@@ -351,11 +352,12 @@ fun usedToPlay(
     groups["played"] = (played + forgotten).distinctBy { dedupeKey(it) }
 
     val visible =
-        groups.keys
+        groups.keys.toList()
             .inDayOrder(date, "used-to-play-groups") { it }
             .mapNotNull { key ->
                 val songs =
-                    groups.getValue(key)
+                    groups
+                        .getValue(key)
                         .filter(::keep)
                         .distinctBy { dedupeKey(it) }
                         .inDayOrder(date, "used-to-play-$key") { it.id }
@@ -431,7 +433,8 @@ private fun fetchOrder(candidates: List<AlbumCandidate>): List<AlbumCandidate> {
     val first = ArrayList<AlbumCandidate>(candidates.size)
     val rest = ArrayList<AlbumCandidate>(candidates.size)
     for (candidate in candidates) {
-        val key = candidate.shelf.artist.id.takeIf { it.isNotBlank() } ?: candidate.album.id
+        val shelfId = candidate.shelf.artist.id
+        val key = if (shelfId.isNotBlank()) shelfId else candidate.album.id
         val taken = perArtist[key] ?: 0
         if (taken < ALBUMS_PER_ARTIST) {
             perArtist[key] = taken + 1
