@@ -1626,6 +1626,14 @@ class YouTubeRepository(
         applyContentFilters: Boolean = true,
     ): AlbumPage? = loadAlbum(albumId, loadAllPages, applyContentFilters, allowOfflineFallback = true, innerTube.sessionSnapshot())
 
+    /**
+     * MetroLoop: T47 an album's full list, never a partial local copy on failure. A complete downloaded album is a good
+     * answer; anything else that fails throws, so the picks can tell an empty album from a failed request.
+     */
+    suspend fun getAlbumWithoutFallback(albumId: String): AlbumPage =
+        loadAlbum(albumId, loadAllPages = true, applyContentFilters = false, allowOfflineFallback = false, innerTube.sessionSnapshot())
+            ?: error("No album")
+
     private suspend fun loadAlbum(
         albumId: String,
         loadAllPages: Boolean,

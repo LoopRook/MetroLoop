@@ -74,6 +74,9 @@ private fun clearStoredYouTubeSession() {
     YtLogger
         .w("YouTubeSession", "Clearing stored YouTube session data from Settings")
     val _ = runCatching { Settings.shared.lastHomePageJson = "" }
+    // MetroLoop: T47 the saved picks belong to the account that was cleared.
+    runCatching { Settings.shared.metroloopHomePicksJson = "" }
+    runCatching { Settings.shared.metroloopHomeReleasesJson = "" }
     Settings.shared.applyStringBatch(
         mapOf(
             "innerTubeCookie" to "",

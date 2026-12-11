@@ -1055,6 +1055,10 @@ class Settings(
     var homeSectionVisibility by preference("")
     var lastHomePageJson by blobPreference("lastHomePageJson")
 
+    // MetroLoop: T47 the day's picks and what has been seen of new releases, handled like lastHomePageJson.
+    var metroloopHomePicksJson by blobPreference("metroloopHomePicksJson")
+    var metroloopHomeReleasesJson by blobPreference("metroloopHomeReleasesJson")
+
     var enableSystemWindowFrame by preference(false)
     var minimizeToTrayOnClose by preference(defaultMinimizeToTrayOnClose())
     var desktopTrayToggleOnClick by preference(true)
