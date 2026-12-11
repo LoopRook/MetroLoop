@@ -156,7 +156,7 @@ private fun resolveStyleA(input: HomeLookInput): HomeLook {
         floor = background,
         deep = background,
         ink = ink,
-        inkSoft = softInk(ink, background),
+        inkSoft = softInk(ink, background, backgroundTop),
         panel = panel,
         panelDark = PanelDarkA,
         accent = accent.color,
@@ -232,46 +232,62 @@ private fun styleBRoom(
     }
 
 private fun fromCoverRoom(cover: Color): Room {
-    val wall = darkenUntilReadable(mixSrgb(cover, CoverWallB, COVER_WALL_B), InkBLight, TEXT_CONTRAST)
+    // Darken the cover itself so wall, wallLight, floor and deep all keep light ink readable on bright covers.
+    val safeCover =
+        walkTowards(cover, Color.Black) { candidate ->
+            contrastRatio(InkBLight, mixSrgb(candidate, CoverWallB, COVER_WALL_B)) >= TEXT_CONTRAST &&
+                contrastRatio(InkBLight, mixSrgb(candidate, CoverWallHiB, COVER_WALL_HI_B)) >= TEXT_CONTRAST
+        }
     return Room(
-        wall = wall,
-        wallLight = mixSrgb(cover, CoverWallHiB, COVER_WALL_HI_B),
-        floor = mixSrgb(cover, CoverFloorB, COVER_FLOOR_B),
-        deep = mixSrgb(cover, CoverDeepB, COVER_DEEP_B),
+        wall = mixSrgb(safeCover, CoverWallB, COVER_WALL_B),
+        wallLight = mixSrgb(safeCover, CoverWallHiB, COVER_WALL_HI_B),
+        floor = mixSrgb(safeCover, CoverFloorB, COVER_FLOOR_B),
+        deep = mixSrgb(safeCover, CoverDeepB, COVER_DEEP_B),
         panel = PanelDarkB,
         panelDark = PanelDarkDarkB,
     )
 }
 
-/** A wall the owner picked gets its own depth: a light wall lightens towards white, a dark one towards its own black. */
+/** A wall the owner picked gets its own depth, choosing the row from the resolved ink and keeping every layer readable. */
 private fun customRoom(wall: Color): Room {
-    val darkInk = contrastRatio(InkB, wall) >= contrastRatio(InkBLight, wall)
-    return if (darkInk) {
+    val ink = readableInk(wall, InkB, InkBLight)
+    val darkWall = ink.luminance() > wall.luminance()
+    val awayFromInk = if (darkWall) Color.Black else Color.White
+
+    fun readable(surface: Color): Color = walkTowards(surface, awayFromInk) { contrastRatio(ink, it) >= TEXT_CONTRAST }
+    return if (!darkWall) {
         Room(
             wall = wall,
-            wallLight = mixSrgb(wall, Color.White, CUSTOM_LIGHT_WALL_HI),
-            floor = mixSrgb(wall, Color.Black, CUSTOM_LIGHT_WALL_FLOOR),
-            deep = mixSrgb(wall, Color.White, CUSTOM_LIGHT_WALL_DEEP),
+            wallLight = readable(mixSrgb(wall, Color.White, CUSTOM_LIGHT_WALL_HI)),
+            floor = readable(mixSrgb(wall, Color.Black, CUSTOM_LIGHT_WALL_FLOOR)),
+            deep = readable(mixSrgb(wall, Color.White, CUSTOM_LIGHT_WALL_DEEP)),
             panel = PanelLightB,
             panelDark = PanelLightDarkB,
         )
     } else {
         Room(
             wall = wall,
-            wallLight = mixSrgb(wall, Color.White, CUSTOM_DARK_WALL_HI),
-            floor = mixSrgb(wall, Color.Black, CUSTOM_DARK_WALL_FLOOR),
-            deep = mixSrgb(wall, Color.Black, CUSTOM_DARK_WALL_DEEP),
+            wallLight = readable(mixSrgb(wall, Color.White, CUSTOM_DARK_WALL_HI)),
+            floor = readable(mixSrgb(wall, Color.Black, CUSTOM_DARK_WALL_FLOOR)),
+            deep = readable(mixSrgb(wall, Color.Black, CUSTOM_DARK_WALL_DEEP)),
             panel = PanelDarkB,
             panelDark = PanelDarkDarkB,
         )
     }
 }
 
-/** The soft ink: 72% of the ink over the background, moved until it reads as text. */
+/** The soft ink: 72% of the ink over the background, moved until it reads on [background] and reaches 3:1 on [backgroundTop]. */
 internal fun softInk(
     ink: Color,
     background: Color,
-): Color = moveUntilReadable(mixSrgb(ink, background, SOFT_INK_SHARE), background, TEXT_CONTRAST).color
+    backgroundTop: Color = background,
+): Color {
+    val onBackground = moveUntilReadable(mixSrgb(ink, background, SOFT_INK_SHARE), background, TEXT_CONTRAST).color
+    return walkTowards(onBackground, ink) {
+        contrastRatio(it, background) >= TEXT_CONTRAST &&
+            contrastRatio(it, backgroundTop) >= SOFT_INK_TOP_CONTRAST
+    }
+}
 
 /** The heart stays the style's red unless the page hides it, in which case it takes the ink. */
 private fun heartOn(
@@ -304,4 +320,5 @@ private const val CUSTOM_DARK_WALL_HI = 0.78f
 private const val CUSTOM_DARK_WALL_FLOOR = 0.80f
 private const val CUSTOM_DARK_WALL_DEEP = 0.92f
 private const val SOFT_INK_SHARE = 0.72f
+private const val SOFT_INK_TOP_CONTRAST = 3.0
 private const val WHITE_ON_ACCENT_CONTRAST = 3.0

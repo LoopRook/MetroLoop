@@ -81,6 +81,29 @@ fun moveUntilReadable(
 }
 
 /**
+ * Walks [color] towards [target] in up to [WALK_STEPS] steps of [WALK_SHARE] per sRGB channel until [satisfied] holds,
+ * keeping unrounded channels between steps and rounding only to test and return.
+ */
+internal fun walkTowards(
+    color: Color,
+    target: Color,
+    satisfied: (Color) -> Boolean,
+): Color {
+    if (satisfied(color)) return color
+    var red = color.red
+    var green = color.green
+    var blue = color.blue
+    repeat(WALK_STEPS) {
+        red += (target.red - red) * WALK_SHARE
+        green += (target.green - green) * WALK_SHARE
+        blue += (target.blue - blue) * WALK_SHARE
+        val moved = Color(red, green, blue, color.alpha)
+        if (satisfied(moved)) return moved
+    }
+    return Color(target.red, target.green, target.blue, color.alpha)
+}
+
+/**
  * Darkens [color] until [ink] reaches [minContrast] on it, for a page whose top tint is a cover: the walk is the one
  * [moveUntilReadable] uses, always towards black, and it tests [ink] against the moving colour.
  */
@@ -88,20 +111,7 @@ fun darkenUntilReadable(
     color: Color,
     ink: Color,
     minContrast: Double,
-): Color {
-    if (contrastRatio(ink, color) >= minContrast) return color
-    var red = color.red
-    var green = color.green
-    var blue = color.blue
-    repeat(WALK_STEPS) {
-        red -= red * WALK_SHARE
-        green -= green * WALK_SHARE
-        blue -= blue * WALK_SHARE
-        val moved = Color(red, green, blue, color.alpha)
-        if (contrastRatio(ink, moved) >= minContrast) return moved
-    }
-    return Color.Black
-}
+): Color = walkTowards(color, Color.Black) { contrastRatio(ink, it) >= minContrast }
 
 /**
  * Style A's backgrounds, in the order the settings row lists them: light grey, white, cream, sage, pale blue, pale pink,

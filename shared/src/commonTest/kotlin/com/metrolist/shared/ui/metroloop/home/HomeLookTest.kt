@@ -5,6 +5,7 @@
 
 package com.metrolist.shared.ui.metroloop.home
 
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 import com.metrolist.shared.settings.HomeLettering
@@ -178,5 +179,84 @@ class HomeLookTest {
         assertFalse(pageIconsAreDark(null, appDark = true, playerOpen = true))
         assertTrue(pageIconsAreDark(null, appDark = false, playerOpen = false))
         assertTrue(pageIconsAreDark(null, appDark = false, playerOpen = true))
+    }
+
+    @Test
+    fun fromCoverStyleBDarkensAllSurfacesForBrightCovers() {
+        for (cover in listOf(hex("#ffffff"), hex("#f2ff00"), hex("#00ffd0"), hex("#808080"))) {
+            val look = resolveHomeLook(input(HomeStyle.HOME_B, themeB = HomeThemeChoice.FROM_COVER, cover = cover))
+            assertTrue(contrastRatio(look.ink, look.background) >= 4.5, "background, cover $cover")
+            assertTrue(contrastRatio(look.ink, look.wallLight) >= 4.5, "wallLight, cover $cover")
+            assertTrue(contrastRatio(look.ink, look.floor) >= 4.5, "floor, cover $cover")
+            assertTrue(contrastRatio(look.ink, look.deep) >= 4.5, "deep, cover $cover")
+        }
+    }
+
+    @Test
+    fun customStyleBWallIsReadableAcrossEveryGrey() {
+        for (v in 0..255) {
+            val wall = Color(v, v, v)
+            val look = resolveHomeLook(input(HomeStyle.HOME_B, themeB = HomeThemeChoice.CUSTOM, wallB = wall))
+            assertTrue(contrastRatio(look.ink, look.background) >= 4.5, "grey $v background")
+            assertTrue(contrastRatio(look.ink, look.wallLight) >= 4.5, "grey $v wallLight")
+            assertTrue(contrastRatio(look.ink, look.floor) >= 4.5, "grey $v floor")
+            assertTrue(contrastRatio(look.ink, look.deep) >= 4.5, "grey $v deep")
+        }
+    }
+
+    @Test
+    fun softInkReadsOverStyleATintedTop() {
+        for (theme in listOf(HomeThemeChoice.LIGHT, HomeThemeChoice.FROM_COVER)) {
+            for (cover in listOf(Color.Black, Color.White, hex("#e4354a"), hex("#2462d6"))) {
+                val look = resolveHomeLook(input(HomeStyle.HOME_A, themeA = theme, cover = cover))
+                assertTrue(contrastRatio(look.inkSoft, look.background) >= 4.5, "$theme, cover $cover background")
+                assertTrue(contrastRatio(look.inkSoft, look.backgroundTop) >= 3.0, "$theme, cover $cover backgroundTop")
+            }
+        }
+    }
+
+    @Test
+    fun schemeRolesDoNotLeakFromOppositeBase() {
+        val cases =
+            listOf(
+                resolveHomeLook(input(HomeStyle.HOME_A, themeA = HomeThemeChoice.LIGHT)) to darkColorScheme(),
+                resolveHomeLook(input(HomeStyle.HOME_B, themeB = HomeThemeChoice.LIGHT)) to darkColorScheme(),
+                resolveHomeLook(input(HomeStyle.HOME_A, themeA = HomeThemeChoice.DARK)) to lightColorScheme(),
+                resolveHomeLook(input(HomeStyle.HOME_B, themeB = HomeThemeChoice.DARK)) to lightColorScheme(),
+            )
+        for ((look, oppositeBase) in cases) {
+            val scheme = look.toColorScheme(oppositeBase)
+            val tag = "${look.style} dark=${look.isDark}"
+            assertEquals(scheme.primary, scheme.surfaceTint, "$tag surfaceTint")
+            assertEquals(look.inkSoft, scheme.tertiary, "$tag tertiary")
+            assertTrue(contrastRatio(scheme.outline, scheme.surface) >= 1.7, "$tag outline")
+            assertTrue(contrastRatio(scheme.error, scheme.surface) >= 3.0, "$tag error")
+            assertTrue(contrastRatio(scheme.tertiary, scheme.surface) >= 3.0, "$tag tertiary on surface")
+            assertTrue(contrastRatio(scheme.inversePrimary, scheme.inverseSurface) >= 4.5, "$tag inversePrimary")
+            val onPairs =
+                listOf(
+                    "onPrimary" to (scheme.onPrimary to scheme.primary),
+                    "onPrimaryContainer" to (scheme.onPrimaryContainer to scheme.primaryContainer),
+                    "onSecondary" to (scheme.onSecondary to scheme.secondary),
+                    "onSecondaryContainer" to (scheme.onSecondaryContainer to scheme.secondaryContainer),
+                    "onTertiary" to (scheme.onTertiary to scheme.tertiary),
+                    "onTertiaryContainer" to (scheme.onTertiaryContainer to scheme.tertiaryContainer),
+                    "onBackground" to (scheme.onBackground to scheme.background),
+                    "onSurface" to (scheme.onSurface to scheme.surface),
+                    "onSurfaceVariant" to (scheme.onSurfaceVariant to scheme.surfaceVariant),
+                    "inverseOnSurface" to (scheme.inverseOnSurface to scheme.inverseSurface),
+                    "onError" to (scheme.onError to scheme.error),
+                    "onErrorContainer" to (scheme.onErrorContainer to scheme.errorContainer),
+                    "onPrimaryFixed" to (scheme.onPrimaryFixed to scheme.primaryFixed),
+                    "onPrimaryFixedVariant" to (scheme.onPrimaryFixedVariant to scheme.primaryFixedDim),
+                    "onSecondaryFixed" to (scheme.onSecondaryFixed to scheme.secondaryFixed),
+                    "onSecondaryFixedVariant" to (scheme.onSecondaryFixedVariant to scheme.secondaryFixedDim),
+                    "onTertiaryFixed" to (scheme.onTertiaryFixed to scheme.tertiaryFixed),
+                    "onTertiaryFixedVariant" to (scheme.onTertiaryFixedVariant to scheme.tertiaryFixedDim),
+                )
+            for ((name, pair) in onPairs) {
+                assertTrue(contrastRatio(pair.first, pair.second) >= 4.5, "$tag $name")
+            }
+        }
     }
 }
