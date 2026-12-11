@@ -110,4 +110,5 @@
     <string name="metroloop_home_bar_material_acrylic">Acrylic</string>
     <string name="metroloop_home_bar_material_mica">Mica</string>
     <string name="metroloop_home_bar_material_solid">Solid</string>
+    <string name="metroloop_home_bar_no_blur">This phone can't blur what's behind the bar, so Frosted and Acrylic look like Solid.</string>
 </resources>

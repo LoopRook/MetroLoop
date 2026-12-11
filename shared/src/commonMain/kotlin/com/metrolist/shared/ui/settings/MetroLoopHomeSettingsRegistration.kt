@@ -31,6 +31,7 @@ import com.metrolist.shared.ui.metroloop.home.WALLS_B
 import com.metrolist.shared.ui.metroloop.home.colorAdjustment
 import com.metrolist.shared.ui.metroloop.home.colorToRgbLong
 import com.metrolist.shared.ui.theme.parseThemeSeedColor
+import com.metrolist.shared.ui.utils.supportsNativeBlur // MetroLoop: T41
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -272,6 +273,8 @@ private fun SettingsGroupRegistryBuilder.homeBarRows(
     choice(
         id = materialId,
         title = stringResource(Res.string.metroloop_home_bar_material),
+        // MetroLoop: T41 below Android 12 Frosted and Acrylic cannot blur the page
+        description = if (supportsNativeBlur()) null else stringResource(Res.string.metroloop_home_bar_no_blur),
         valueLabel = materialChoices.first { it.id == material.name }.label,
         choices = materialChoices,
         selectedChoiceId = material.name,
