@@ -85,8 +85,7 @@ internal fun song(
     vararg artists: String,
 ): SongItem = SongItem(id, title, null, artists.map { ArtistTiny("UC$it", it) }, null)
 
-internal fun desiredArtists(vararg names: String): List<KnownArtist> =
-    names.map { KnownArtist("UC$it", it, null, 0, 0, 0) }
+internal fun desiredArtists(vararg names: String): List<KnownArtist> = names.map { KnownArtist("UC$it", it, null, 0, 0, 0) }
 
 internal fun known(
     song: SongItem,
