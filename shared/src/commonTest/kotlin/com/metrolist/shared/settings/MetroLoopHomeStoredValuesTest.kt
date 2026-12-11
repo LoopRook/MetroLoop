@@ -30,6 +30,9 @@ class MetroLoopHomeStoredValuesTest {
         assertEquals(HomeBarMaterial.ACRYLIC, settings.metroLoopHomeBarMaterialB)
         assertEquals(OpenedPageTabs.SHRINK_NOW, settings.metroLoopHomeOpenedTabs)
         assertEquals(false, settings.metroLoopHomeBarNames)
+        assertEquals(HomeTopButtons.WITH_NAMES, settings.metroLoopHomeTopButtonsB)
+        assertEquals(HomeMixLook.NAMES, settings.metroLoopHomeMixLookB)
+        assertEquals(HomeCubeSides.ACRYLIC, settings.metroLoopHomeCubeSidesB)
         for (key in HOME_KEYS) {
             assertNull(map.getIntOrNull(key), key)
             assertNull(map.getLongOrNull(key), key)
@@ -48,6 +51,9 @@ class MetroLoopHomeStoredValuesTest {
                 putInt("metroloop_home_bar_material_a", 2)
                 putInt("metroloop_home_bar_material_b", 3)
                 putInt("metroloop_home_opened_tabs", 3)
+                putInt("metroloop_home_top_buttons_b", 1)
+                putInt("metroloop_home_mix_look_b", 2)
+                putInt("metroloop_home_cube_sides_b", 2)
             }
         val settings = Settings(map)
         assertEquals(HomeStyle.HOME_B, settings.metroLoopHomeStyle)
@@ -58,12 +64,18 @@ class MetroLoopHomeStoredValuesTest {
         assertEquals(HomeBarMaterial.MICA, settings.metroLoopHomeBarMaterialA)
         assertEquals(HomeBarMaterial.SOLID, settings.metroLoopHomeBarMaterialB)
         assertEquals(OpenedPageTabs.HIDE, settings.metroLoopHomeOpenedTabs)
+        assertEquals(HomeTopButtons.ICONS_ONLY, settings.metroLoopHomeTopButtonsB)
+        assertEquals(HomeMixLook.CUBES, settings.metroLoopHomeMixLookB)
+        assertEquals(HomeCubeSides.COVER_ART, settings.metroLoopHomeCubeSidesB)
         assertEquals(listOf("METROLIST", "HOME_A", "HOME_B"), HomeStyle.entries.map { it.name })
         assertEquals(listOf("LIGHT", "DARK", "FROM_COVER", "SYSTEM", "CUSTOM"), HomeThemeChoice.entries.map { it.name })
         assertEquals(listOf("PLAIN", "FROM_COVER", "OWN"), HomeLettering.entries.map { it.name })
         assertEquals(listOf("FLOATING", "EDGE"), HomeBarShape.entries.map { it.name })
         assertEquals(listOf("FROSTED", "ACRYLIC", "MICA", "SOLID"), HomeBarMaterial.entries.map { it.name })
         assertEquals(listOf("SHRINK_NOW", "STAY", "SHRINK_ON_SCROLL", "HIDE"), OpenedPageTabs.entries.map { it.name })
+        assertEquals(listOf("WITH_NAMES", "ICONS_ONLY"), HomeTopButtons.entries.map { it.name })
+        assertEquals(listOf("NAMES", "FLOATING", "CUBES"), HomeMixLook.entries.map { it.name })
+        assertEquals(listOf("ACRYLIC", "PLAIN", "COVER_ART"), HomeCubeSides.entries.map { it.name })
     }
 
     @Test
@@ -84,6 +96,9 @@ class MetroLoopHomeStoredValuesTest {
         settings.metroLoopHomeBarMaterialB = HomeBarMaterial.SOLID
         settings.metroLoopHomeOpenedTabs = OpenedPageTabs.HIDE
         settings.metroLoopHomeBarNames = true
+        settings.metroLoopHomeTopButtonsB = HomeTopButtons.ICONS_ONLY
+        settings.metroLoopHomeMixLookB = HomeMixLook.CUBES
+        settings.metroLoopHomeCubeSidesB = HomeCubeSides.COVER_ART
         assertEquals(before, MetroLoopPresets.detect(settings.metroLoopStyleOptions()))
         for (key in HOME_KEYS) {
             assertFalse(key in METROLOOP_STYLE_KEYS, key)
@@ -105,6 +120,9 @@ class MetroLoopHomeStoredValuesTest {
         assertEquals("metroloop_home_bar_material_b", com.metrolist.shared.constants.MetroLoopHomeBarMaterialBKey)
         assertEquals("metroloop_home_opened_tabs", com.metrolist.shared.constants.MetroLoopHomeOpenedTabsKey)
         assertEquals("metroloop_home_bar_names", com.metrolist.shared.constants.MetroLoopHomeBarNamesKey)
+        assertEquals("metroloop_home_top_buttons_b", com.metrolist.shared.constants.MetroLoopHomeTopButtonsBKey)
+        assertEquals("metroloop_home_mix_look_b", com.metrolist.shared.constants.MetroLoopHomeMixLookBKey)
+        assertEquals("metroloop_home_cube_sides_b", com.metrolist.shared.constants.MetroLoopHomeCubeSidesBKey)
     }
 
     private companion object {
@@ -123,6 +141,9 @@ class MetroLoopHomeStoredValuesTest {
                 "metroloop_home_bar_material_b",
                 "metroloop_home_opened_tabs",
                 "metroloop_home_bar_names",
+                "metroloop_home_top_buttons_b",
+                "metroloop_home_mix_look_b",
+                "metroloop_home_cube_sides_b",
             )
     }
 }
