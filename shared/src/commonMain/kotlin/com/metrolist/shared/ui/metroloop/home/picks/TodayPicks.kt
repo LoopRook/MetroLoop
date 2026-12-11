@@ -1,0 +1,454 @@
+/*
+ * MetroLoop (Metrolist fork), GPL-3.0.
+ * T44: three picks for today and the songs the owner used to play. Pure: the same facts and the same day always give
+ * the same picks, and nothing here reads the clock, the settings or the network.
+ */
+
+package com.metrolist.shared.ui.metroloop.home.picks
+
+import com.metrolist.shared.model.AlbumItem
+import com.metrolist.shared.model.ArtistItem
+import com.metrolist.shared.model.ArtistPageResult
+import com.metrolist.shared.model.SongItem
+import com.metrolist.shared.model.YTItem
+import com.metrolist.shared.model.isVideoSong
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.serializers.LocalDateIso8601Serializer
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+
+/** The three places under "Three for today". */
+enum class PickKind {
+    GO_DEEPER,
+    SOMEWHERE_NEAR,
+    COME_BACK,
+}
+
+/** Why this pick is here. Every part is true for this pick, and carries the numbers it says. */
+@Serializable
+sealed interface PickReason {
+    /** The songs the owner knows by this artist, played or liked. */
+    @Serializable
+    data class FewSongs(
+        val artist: String,
+        val songs: Int,
+    ) : PickReason
+
+    @Serializable
+    data class FansAlsoLike(
+        val favouriteId: String,
+        val favourite: String,
+        val artist: String,
+    ) : PickReason
+
+    @Serializable
+    data class PlayedALot(
+        val plays: Int,
+    ) : PickReason
+
+    @Serializable
+    data class FromRecap(
+        val year: Int,
+    ) : PickReason
+
+    @Serializable
+    data object YouTubeForgotten : PickReason
+
+    @Serializable
+    data object LikedNotRecent : PickReason
+}
+
+@Serializable
+data class TodayPick(
+    val kind: PickKind,
+    val item: YTItem,
+    val reason: PickReason,
+)
+
+/** One item the owner put away, out for [NOT_TODAY_DAYS] local days. */
+@Serializable
+data class NotToday(
+    val itemId: String,
+    @Serializable(with = LocalDateIso8601Serializer::class) val on: LocalDate,
+)
+
+/** How long "Not today" holds an item away. */
+const val NOT_TODAY_DAYS = 30
+
+/**
+ * The JSON the picks are saved with. The class discriminator is not `type`, because [AlbumItem] has a property with
+ * that name and the default would refuse to write it; the home page cache uses the same setting.
+ */
+val homePicksJson =
+    Json {
+        ignoreUnknownKeys = true
+        classDiscriminator = "_type"
+    }
+
+/** True while an entry is still inside its window, so the item can not be offered. */
+fun List<NotToday>.hides(
+    itemId: String,
+    date: LocalDate,
+): Boolean = any { it.itemId == itemId && it.covers(date) }
+
+/** Drops entries whose 30 days are over; saving these is what keeps the saved text small. */
+fun List<NotToday>.prunedOn(date: LocalDate): List<NotToday> = filter { it.covers(date) }
+
+private fun NotToday.covers(date: LocalDate): Boolean = date.toEpochDays() - on.toEpochDays() < NOT_TODAY_DAYS
+
+/** One artist page, read by item type. [songs] is their popular list, not a video shelf. */
+data class ArtistShelf(
+    val artist: ArtistItem,
+    val albums: List<AlbumItem>,
+    val songs: List<SongItem>,
+    val similar: List<ArtistItem>,
+)
+
+private const val ALBUM_FETCH_LIMIT = 6
+private const val DAY_WINDOW = 5
+private const val SIXTY_DAYS_MS = 60L * DAY_MS
+private const val LIKED_COVER_MS = 7L * DAY_MS
+private const val USED_TO_PLAY_COUNT = 4
+
+/**
+ * Reads an artist page by item type, never by shelf title: YouTube translates the titles. The header, the latest
+ * release copy, the library shelf and the artist themselves are left out, and so are videos.
+ */
+fun ArtistPageResult.toShelf(artist: ArtistItem): ArtistShelf {
+    val skipped = setOf("header", "latest_release") + setOfNotNull(librarySection)
+    val popularSection = popularSongsSection(skipped)
+    val albums = LinkedHashMap<String, AlbumItem>()
+    val similar = LinkedHashMap<String, ArtistItem>()
+    for ((title, items) in sections) {
+        if (title in skipped) continue
+        for (item in items) {
+            when (item) {
+                is AlbumItem -> if (item.id.isNotBlank()) albums.getOrPut(item.id) { item }
+                is ArtistItem -> if (item.id.isNotBlank() && item.id != artist.id) similar.getOrPut(item.id) { item }
+                else -> Unit
+            }
+        }
+    }
+    val songs =
+        sections[popularSection].orEmpty()
+            .filterIsInstance<SongItem>()
+            .filter { !it.isUnavailable && !it.isVideoSong && !it.isPodcastOrEpisode() }
+            .distinctBy { it.id }
+    return ArtistShelf(artist, albums.values.toList(), songs, similar.values.toList())
+}
+
+/** The section `api/ArtistSongs.kt` would read, without its request: the top tracks, then the same fallbacks. */
+private fun ArtistPageResult.popularSongsSection(skipped: Set<String>): String? {
+    val candidates = sections.filterKeys { it !in skipped && it !in videoSections }
+    topTracksSection?.let { if (it in candidates) return it }
+    candidates.entries
+        .firstOrNull { (_, items) ->
+            items.filterIsInstance<SongItem>().any { !it.isVideoSong && !it.isPodcastOrEpisode() && it.album != null }
+        }?.let { return it.key }
+    return candidates.entries
+        .firstOrNull { (_, items) ->
+            items.isNotEmpty() && items.all { it is SongItem && !it.isVideoSong && !it.isPodcastOrEpisode() }
+        }?.key
+}
+
+/** Artists the owner knows by one to three songs, the most played first. Their page can be opened. */
+fun deeperArtists(facts: ListeningFacts): List<KnownArtist> {
+    val counts = KnownSongCounts(facts.songs)
+    return facts.artists
+        .asSequence()
+        .filter { it.id.startsWith("UC") }
+        .filter { counts.of(it.id, it.name) in 1..3 }
+        .sortedWith(
+            compareByDescending<KnownArtist> { it.plays90 }
+                .thenByDescending { it.likedSongs }
+                .thenBy { it.name },
+        ).toList()
+}
+
+/**
+ * The favourite behind "Somewhere near": one of the top five leaders, moved by the day, and never the mix leader
+ * while there is another one.
+ */
+fun nearFavourite(
+    leaders: List<KnownArtist>,
+    mixLeader: KnownArtist?,
+    date: LocalDate,
+): KnownArtist? {
+    val top = leaders.take(DAY_WINDOW)
+    if (top.isEmpty()) return null
+    val others = top.filterNot { it.id == mixLeader?.id }
+    return others.ifEmpty { top }.rotatedByDay(date).firstOrNull()
+}
+
+/**
+ * Albums worth fetching for the shelves: the ones the owner has not put away, at most six, in order. The artists keep
+ * their order, and the day moves through the first few of them so the pick changes at midnight.
+ */
+fun albumsToFetch(
+    shelves: List<ArtistShelf>,
+    hidden: List<NotToday>,
+    date: LocalDate,
+): List<AlbumItem> = albumCandidates(shelves, hidden, date).take(ALBUM_FETCH_LIMIT).map { it.album }
+
+/**
+ * An album of an artist the owner knows by a few songs, with no song of it known to them under any ID. The album's own
+ * list must have been fetched: an album missing from [albumSongs] is not offered.
+ */
+fun goDeeper(
+    shelves: List<ArtistShelf>,
+    albumSongs: Map<String, List<SongItem>>,
+    facts: ListeningFacts,
+    hidden: List<NotToday>,
+    date: LocalDate,
+): TodayPick? {
+    val counts = KnownSongCounts(facts.songs)
+    for (candidate in albumCandidates(shelves, hidden, date)) {
+        val songs = albumSongs[candidate.album.id]?.filterNot { it.isUnavailable } ?: continue
+        if (songs.isEmpty() || songs.any(facts::knows)) continue
+        val artist = candidate.shelf.artist
+        val known = counts.of(artist.id, artist.title)
+        // The same rule as deeperArtists, so the reason can never name a number that is zero or too high.
+        if (known !in 1..3) continue
+        return TodayPick(PickKind.GO_DEEPER, candidate.album, PickReason.FewSongs(artist.title, known))
+    }
+    return null
+}
+
+/**
+ * An artist the owner has never played, liked or saved, from the people fans of [favourite] like. Their newest album,
+ * or their most popular song when they have none.
+ */
+fun somewhereNear(
+    favourite: KnownArtist,
+    strangers: List<ArtistShelf>,
+    facts: ListeningFacts,
+    hidden: List<NotToday>,
+    date: LocalDate,
+): TodayPick? {
+    val candidates = ArrayList<Pair<ArtistShelf, YTItem>>()
+    for (shelf in strangers) {
+        val artist = shelf.artist
+        if (artist.id.isBlank() || artist.id == favourite.id) continue
+        if (facts.knowsArtist(artist.id, artist.title)) continue
+        val item =
+            shelf.albums.filterNot { hidden.hides(it.id, date) }.maxWithOrNull(compareBy { it.year?.toIntOrNull() })
+                ?: shelf.songs.firstOrNull { !it.isUnavailable && !hidden.hides(it.id, date) }
+                ?: continue
+        candidates += shelf to item
+    }
+    val (shelf, item) = candidates.rotatedByDay(date).firstOrNull() ?: return null
+    val reason = PickReason.FansAlsoLike(favourite.id, favourite.name, shelf.artist.title)
+    return TodayPick(PickKind.SOMEWHERE_NEAR, item, reason)
+}
+
+/** The year of a YouTube Music Recap playlist, read from its name in any language, or null when it is not one. */
+fun recapYear(
+    playlistId: String,
+    name: String,
+): Int? {
+    if (!playlistId.startsWith("LRYR")) return null
+    return YEAR_IN_NAME.find(name)?.value?.toIntOrNull()?.takeIf { it in 1900..2999 }
+}
+
+/**
+ * The first of these that has something: a song played five times or more and not for 60 days, a song from an earlier
+ * year's Recap, YouTube Music's own forgotten favourites, or a liked song with no play at all once the history covers
+ * a week.
+ */
+fun comeBack(
+    facts: ListeningFacts,
+    recaps: Map<Int, List<SongItem>>,
+    youTubeForgotten: List<SongItem>,
+    hidden: List<NotToday>,
+    now: Long,
+    date: LocalDate,
+): TodayPick? {
+    val cutoff = now - SIXTY_DAYS_MS
+
+    val played =
+        facts.songs
+            .filter { it.plays >= 5 && it.latestPossiblePlay != null && it.latestPossiblePlay <= cutoff }
+            .filterNot { it.song.isUnavailable || hidden.hides(it.song.id, date) }
+            .sortedWith(
+                compareByDescending<KnownSong> { it.plays }
+                    .thenBy { it.latestPossiblePlay }
+                    .thenBy { it.song.id },
+            )
+    played.rotatedByDay(date).firstOrNull()?.let {
+        return TodayPick(PickKind.COME_BACK, it.song, PickReason.PlayedALot(it.plays))
+    }
+
+    val years = recaps.keys.filter { it < date.year }.sortedDescending()
+    for (year in years.rotatedByDay(date)) {
+        val songs = recapSongs(recaps[year].orEmpty(), facts, hidden, date, cutoff)
+        songs.rotatedByDay(date).firstOrNull()?.let {
+            return TodayPick(PickKind.COME_BACK, it, PickReason.FromRecap(year))
+        }
+    }
+
+    val forgotten =
+        youTubeForgotten
+            .filter { it.id.isNotBlank() && !it.isUnavailable && !hidden.hides(it.id, date) }
+            .filterNot { facts.playedSince(it, cutoff) }
+            .distinctBy { dedupeKey(it) }
+    forgotten.rotatedByDay(date).firstOrNull()?.let {
+        return TodayPick(PickKind.COME_BACK, it, PickReason.YouTubeForgotten)
+    }
+
+    val coveredSince = facts.coveredSince
+    if (coveredSince != null && now - coveredSince >= LIKED_COVER_MS) {
+        val liked =
+            facts.songs
+                .filter { it.liked && it.latestPossiblePlay == null && !it.song.isUnavailable }
+                .filterNot { hidden.hides(it.song.id, date) }
+                .sortedBy { it.song.id }
+        liked.rotatedByDay(date).firstOrNull()?.let {
+            return TodayPick(PickKind.COME_BACK, it.song, PickReason.LikedNotRecent)
+        }
+    }
+    return null
+}
+
+/**
+ * Four songs for "You used to play these": played a lot once, from an earlier Recap, or YouTube's forgotten
+ * favourites. Liked alone is not a past play. [except] is today's Come back, which is not repeated here.
+ */
+fun usedToPlay(
+    facts: ListeningFacts,
+    recaps: Map<Int, List<SongItem>>,
+    youTubeForgotten: List<SongItem>,
+    now: Long,
+    date: LocalDate,
+    except: String?,
+): List<SongItem> {
+    val cutoff = now - SIXTY_DAYS_MS
+    val exceptKey = except?.let { id -> facts.songs.firstOrNull { id in it.ids } }?.let { songKey(it.song) }
+    fun keep(song: SongItem): Boolean = song.id != except && (exceptKey == null || songKey(song) != exceptKey)
+
+    // One group per year, so the four span more than one year when more than one has something to give.
+    val groups = ArrayList<List<SongItem>>()
+    for (year in recaps.keys.filter { it < date.year }.sortedDescending()) {
+        groups += recapSongs(recaps[year].orEmpty(), facts, emptyList(), date, cutoff)
+    }
+    val played =
+        facts.songs
+            .filter { it.plays >= 5 && (it.latestPossiblePlay == null || it.latestPossiblePlay <= cutoff) }
+            .sortedWith(
+                compareByDescending<KnownSong> { it.plays }
+                    .thenBy { it.latestPossiblePlay }
+                    .thenBy { it.song.id },
+            ).map { it.song }
+    val forgotten =
+        youTubeForgotten
+            .filter { it.id.isNotBlank() && !it.isUnavailable }
+            .filterNot { facts.playedSince(it, cutoff) }
+    groups += (played + forgotten).distinctBy { dedupeKey(it) }
+
+    val visible =
+        groups
+            .map { group -> group.filter(::keep).distinctBy(::dedupeKey).rotatedByDay(date) }
+            .filter { it.isNotEmpty() }
+    val picked = ArrayList<SongItem>(USED_TO_PLAY_COUNT)
+    val seen = HashSet<Any>()
+    val rounds = visible.maxOfOrNull { it.size } ?: 0
+    for (round in 0 until rounds) {
+        for (songs in visible) {
+            val song = songs.getOrNull(round) ?: continue
+            if (!seen.add(dedupeKey(song))) continue
+            picked += song
+            if (picked.size == USED_TO_PLAY_COUNT) return picked
+        }
+    }
+    return picked
+}
+
+/** A song from a Recap: playable, not put away, and not played in the last 60 days under any ID. */
+private fun recapSongs(
+    songs: List<SongItem>,
+    facts: ListeningFacts,
+    hidden: List<NotToday>,
+    date: LocalDate,
+    cutoff: Long,
+): List<SongItem> =
+    songs
+        .filter { it.id.isNotBlank() && !it.isUnavailable && !hidden.hides(it.id, date) }
+        .filterNot { facts.playedSince(it, cutoff) }
+        .distinctBy { dedupeKey(it) }
+
+/** The same song under two IDs is one song here, and a live or a remix stays its own. */
+private fun dedupeKey(song: SongItem): Any = songKey(song) ?: song.id
+
+/** A play in the last 60 days under any of the song's IDs. */
+private fun ListeningFacts.playedSince(
+    song: SongItem,
+    cutoff: Long,
+): Boolean = song(song)?.latestPossiblePlay?.let { it > cutoff } == true
+
+private class AlbumCandidate(
+    val album: AlbumItem,
+    val shelf: ArtistShelf,
+)
+
+/**
+ * Every album on the shelves in offer order: the artists in their order, the day's artist first, full albums before
+ * singles and EPs, and the same album only once.
+ */
+private fun albumCandidates(
+    shelves: List<ArtistShelf>,
+    hidden: List<NotToday>,
+    date: LocalDate,
+): List<AlbumCandidate> {
+    val seen = HashSet<String>()
+    val perShelf = ArrayList<List<AlbumCandidate>>()
+    for (shelf in shelves) {
+        val albums =
+            shelf.albums
+                .filter { it.id.isNotBlank() && !hidden.hides(it.id, date) }
+                .sortedWith(compareBy<AlbumItem> { if (it.isFullLength()) 0 else 1 })
+        val candidates = albums.filter { seen.add(it.id) }.map { AlbumCandidate(it, shelf) }
+        if (candidates.isNotEmpty()) perShelf += candidates
+    }
+    return perShelf.rotatedByDay(date).flatten()
+}
+
+/** YouTube names album types in English only; without a type, five songs or more is a full album. */
+private fun AlbumItem.isFullLength(): Boolean =
+    when (val cleaned = type?.trim()?.lowercase()) {
+        null, "" -> (songCount ?: 0) >= 5
+        else -> cleaned == "album"
+    }
+
+/** The day's place in a list of at most [DAY_WINDOW] entries, so a short list still changes with the day. */
+private fun <T> List<T>.rotatedByDay(date: LocalDate): List<T> {
+    if (size <= 1) return this
+    val count = minOf(DAY_WINDOW, size)
+    val days = date.toEpochDays()
+    val start = (((days % count) + count) % count).toInt()
+    return drop(start) + take(start)
+}
+
+/** How many songs the owner knows by each artist, played or liked, counted once per song. */
+private class KnownSongCounts(songs: List<KnownSong>) {
+    private val byId = HashMap<String, Int>()
+    private val byName = HashMap<String, Int>()
+
+    init {
+        for (known in songs) {
+            val ids = HashSet<String>()
+            val names = HashSet<String>()
+            for (artist in known.song.artists) {
+                artist.id?.takeIf(String::isNotBlank)?.let(ids::add)
+                cleanedArtistName(artist.name).takeIf(String::isNotEmpty)?.let(names::add)
+            }
+            ids.forEach { byId[it] = (byId[it] ?: 0) + 1 }
+            names.forEach { byName[it] = (byName[it] ?: 0) + 1 }
+        }
+    }
+
+    fun of(
+        id: String,
+        name: String,
+    ): Int = maxOf(if (id.isBlank()) 0 else byId[id] ?: 0, byName[cleanedArtistName(name)] ?: 0)
+}
+
+private val YEAR_IN_NAME = Regex("""(?<!\d)\d{4}(?!\d)""")

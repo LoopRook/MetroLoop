@@ -110,4 +110,14 @@
     <string name="metroloop_home_bar_material_acrylic">Acrylic</string>
     <string name="metroloop_home_bar_material_mica">Mica</string>
     <string name="metroloop_home_bar_material_solid">Solid</string>
+    <!-- T44: reasons for the three picks under "Three for today". -->
+    <plurals name="metroloop_pick_few_songs">
+        <item quantity="one">You only know %1$d song by %2$s</item>
+        <item quantity="other">You only know %1$d songs by %2$s</item>
+    </plurals>
+    <string name="metroloop_pick_fans_also_like">%1$s fans like %2$s</string>
+    <string name="metroloop_pick_played_a_lot">You played this a lot, but not lately</string>
+    <string name="metroloop_pick_from_recap">From your %1$d Recap</string>
+    <string name="metroloop_pick_youtube_forgotten">You haven\'t played this in a while</string>
+    <string name="metroloop_pick_liked_not_recent">You liked this, but haven\'t played it lately</string>
 </resources>
