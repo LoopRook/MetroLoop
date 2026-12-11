@@ -130,7 +130,8 @@ fun ArtistPageResult.toShelf(artist: ArtistItem): ArtistShelf {
         }
     }
     val songs =
-        sections[popularSection].orEmpty()
+        sections[popularSection]
+            .orEmpty()
             .filterIsInstance<SongItem>()
             .filter { !it.isUnavailable && !it.isVideoSong && !it.isPodcastOrEpisode() }
             .distinctBy { it.id }
@@ -247,7 +248,9 @@ fun recapYear(
     name: String,
 ): Int? {
     if (!playlistId.startsWith("LRYR")) return null
-    return YEAR_IN_NAME.find(name)?.value?.toIntOrNull()?.takeIf { it in 1900..2999 }
+    val value = YEAR_IN_NAME.find(name)?.value ?: return null
+    val year = value.toIntOrNull() ?: return null
+    return year.takeIf { it in 1900..2999 }
 }
 
 /**
@@ -323,6 +326,7 @@ fun usedToPlay(
 ): List<SongItem> {
     val cutoff = now - SIXTY_DAYS_MS
     val exceptKey = except?.let { id -> facts.songs.firstOrNull { id in it.ids } }?.let { songKey(it.song) }
+
     fun keep(song: SongItem): Boolean = song.id != except && (exceptKey == null || songKey(song) != exceptKey)
 
     // One group per year, so the four span more than one year when more than one has something to give.
@@ -428,7 +432,9 @@ private fun <T> List<T>.rotatedByDay(date: LocalDate): List<T> {
 }
 
 /** How many songs the owner knows by each artist, played or liked, counted once per song. */
-private class KnownSongCounts(songs: List<KnownSong>) {
+private class KnownSongCounts(
+    songs: List<KnownSong>,
+) {
     private val byId = HashMap<String, Int>()
     private val byName = HashMap<String, Int>()
 

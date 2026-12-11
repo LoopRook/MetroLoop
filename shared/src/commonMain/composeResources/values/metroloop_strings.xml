@@ -118,6 +118,6 @@
     <string name="metroloop_pick_fans_also_like">%1$s fans like %2$s</string>
     <string name="metroloop_pick_played_a_lot">You played this a lot, but not lately</string>
     <string name="metroloop_pick_from_recap">From your %1$d Recap</string>
-    <string name="metroloop_pick_youtube_forgotten">You haven\'t played this in a while</string>
-    <string name="metroloop_pick_liked_not_recent">You liked this, but haven\'t played it lately</string>
+    <string name="metroloop_pick_youtube_forgotten">You haven't played this in a while</string>
+    <string name="metroloop_pick_liked_not_recent">You liked this, but haven't played it lately</string>
 </resources>

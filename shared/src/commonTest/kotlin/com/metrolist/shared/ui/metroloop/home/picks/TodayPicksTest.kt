@@ -182,8 +182,9 @@ class TodayPicksTest {
     @Test
     fun likedIsNotUsedWithAShortHistory() {
         val liked = known(song("liked", "Liked", "L"), liked = true)
-        fun factsCovering(days: Long) =
-            facts(listOf(liked), desiredArtists("L"), coveredSince = now - days * DAY_MS)
+
+        fun factsCovering(days: Long) = facts(listOf(liked), desiredArtists("L"), coveredSince = now - days * DAY_MS)
+
         assertNull(comeBack(factsCovering(6), emptyMap(), emptyList(), emptyList(), now, day))
         assertNull(comeBack(facts(emptyList(), coveredSince = null), emptyMap(), emptyList(), emptyList(), now, day))
         assertEquals(
