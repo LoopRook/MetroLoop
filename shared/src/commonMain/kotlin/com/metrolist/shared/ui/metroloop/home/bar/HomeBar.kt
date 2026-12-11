@@ -10,6 +10,7 @@ package com.metrolist.shared.ui.metroloop.home.bar
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -53,6 +54,7 @@ import androidx.compose.ui.graphics.ImageShader
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
@@ -269,13 +271,12 @@ fun <T> HomeBar(
                         .graphicsLayer { alpha = ((1f - tabsShown()) * 2f).coerceIn(0f, 1f) }
                         .focusProperties { canFocus = homeEnabled }
                         .then(if (homeEnabled) Modifier else Modifier.clearAndSetSemantics {})
-                        .selectable(
-                            selected = false,
+                        .clickable(
                             enabled = homeEnabled,
-                            onClick = { onSelect(homeItem.key) },
                             role = Role.Button,
                             interactionSource = remember { MutableInteractionSource() },
                             indication = ripple(bounded = false, color = paint.ink),
+                            onClick = { onSelect(homeItem.key) },
                         ),
                 contentAlignment = Alignment.Center,
             ) {
@@ -395,13 +396,12 @@ fun <T> FloatingHomeButton(
                 .size(HomeBarHomeButtonSize)
                 .shadow(8.dp, RoundedCornerShape(corner), ambientColor = shadowColor, spotColor = shadowColor)
                 .clip(RoundedCornerShape(corner))
-                .background(paint.base)
-                .selectable(
-                    selected = false,
-                    onClick = { onSelect(item.key) },
+                .background(paint.base.compositeOver(look.background))
+                .clickable(
                     role = Role.Button,
                     interactionSource = remember { MutableInteractionSource() },
                     indication = ripple(bounded = false, color = paint.ink),
+                    onClick = { onSelect(item.key) },
                 ),
         contentAlignment = Alignment.Center,
     ) {

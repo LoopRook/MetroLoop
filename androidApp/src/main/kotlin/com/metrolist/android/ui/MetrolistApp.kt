@@ -2099,7 +2099,9 @@ fun MetrolistApp(
                                 }
                             }
                             // MetroLoop: T42 a deep page that hides its tabs keeps Home beside its own back arrow
-                            if (homeBesideBack && homeLook != null && homeBarPaint != null) {
+                            if (homeBesideBack && !isPlayerExpandedOrExpanding && !isInPipMode && homeLook != null &&
+                                homeBarPaint != null
+                            ) {
                                 FloatingHomeButton(
                                     item =
                                         AdaptiveNavigationItem(
