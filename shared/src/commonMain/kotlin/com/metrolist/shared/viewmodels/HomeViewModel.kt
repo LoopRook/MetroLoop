@@ -634,6 +634,9 @@ class HomeViewModel(
                             speedDialPool = null
                             latestSpeedDialItemMetadata = emptyMap()
                             Settings.shared.lastHomePageJson = ""
+                            // MetroLoop: T47 the saved picks belong to the account that left.
+                            Settings.shared.metroloopHomePicksJson = ""
+                            Settings.shared.metroloopHomeReleasesJson = ""
                             _uiState.value = HomeUiState(isLoading = true)
                         }
                         previousSession = session
@@ -1730,6 +1733,9 @@ class HomeViewModel(
         cachedSelectedChipContent = null
         chipContentCache = emptyMap()
         Settings.shared.lastHomePageJson = ""
+        // MetroLoop: T47 the saved picks belong to the language that changed.
+        Settings.shared.metroloopHomePicksJson = ""
+        Settings.shared.metroloopHomeReleasesJson = ""
         val selectedChip = _uiState.value.selectedChip?.takeUnless { Settings.shared.hidePodcasts && it.isPodcastChip }
         loadHomeData(
             params = selectedChip?.params,

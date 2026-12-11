@@ -18,6 +18,8 @@ internal val largeSettingKeys =
     setOf(
         "aiSlopBlocklistCache",
         "lastHomePageJson",
+        "metroloopHomePicksJson", // MetroLoop: T47
+        "metroloopHomeReleasesJson", // MetroLoop: T47
         "persistentPlaybackState",
         "persistentPlaybackPosition",
         "playbackClientHealthJson",

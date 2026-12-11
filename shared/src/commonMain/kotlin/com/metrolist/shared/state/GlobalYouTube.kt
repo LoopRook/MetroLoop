@@ -117,11 +117,15 @@ object GlobalYouTube {
             settings.lastResolvedContentCountry = resolvedGl
             settings.visitorData = ""
             settings.lastHomePageJson = ""
+            settings.metroloopHomePicksJson = "" // MetroLoop: T47
+            settings.metroloopHomeReleasesJson = ""
             innerTube.visitorData = ""
         }
         if (resolvedHl != settings.lastResolvedContentLanguage) {
             settings.lastResolvedContentLanguage = resolvedHl
             settings.lastHomePageJson = ""
+            settings.metroloopHomePicksJson = "" // MetroLoop: T47
+            settings.metroloopHomeReleasesJson = ""
         }
 
         resolvedContentLocale.value = YouTubeLocale(gl = resolvedGl, hl = resolvedHl)

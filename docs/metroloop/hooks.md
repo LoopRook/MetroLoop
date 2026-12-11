@@ -175,6 +175,18 @@ Merge note: upstream's native repeat-one (`setRepeatOne`, `repeatLoopCount`) nee
 | T40 | Home bottom bar: three imports (`// MetroLoop: T40 home bar keys`) and three properties after `metroLoopHomeAccentB`: `metroLoopHomeBarShape` (`HomeBarShape`, default `FLOATING`), `metroLoopHomeBarMaterialA` (`HomeBarMaterial`, default `FROSTED`), and `metroLoopHomeBarMaterialB` (`HomeBarMaterial`, default `ACRYLIC`). New keys, no migration, outside the presets. |
 | T42 | Tabs on opened pages: the `MetroLoopHomeOpenedTabsKey` import (`// MetroLoop: T42 opened page tabs key`) and `metroLoopHomeOpenedTabs` (`OpenedPageTabs`, default `SHRINK_NOW`) after `metroLoopHomeBarMaterialB`. The enum is appended in `MetroLoopSettingEnums.kt`. New key, no migration, outside the presets. |
 | T48 | Tab names: the `MetroLoopHomeBarNamesKey` import and `metroLoopHomeBarNames` (`Boolean`, default `true`) after `metroLoopHomeOpenedTabs`. New key, no migration, outside the presets. |
+| T47 | The day's picks: two `blobPreference` properties after `lastHomePageJson`, `metroloopHomePicksJson` and `metroloopHomeReleasesJson` (the saved day and the release store). Both are new keys, outside the presets, and are added to `largeSettingKeys` in `PlatformSettings.kt`. |
+
+### T47: today's picks (upstream hooks)
+
+The picks themselves are in `shared/.../ui/metroloop/home/picks/`; only the stored text is touched outside it. Search the files for `// MetroLoop: T47`.
+
+| File | Hook |
+|---|---|
+| `settings/PlatformSettings.kt` | `metroloopHomePicksJson` and `metroloopHomeReleasesJson` in `largeSettingKeys`, so both are whole files, not preferences. |
+| `auth/YouTubeSession.kt` | `clearStoredYouTubeSession` clears both texts next to `lastHomePageJson`, because the saved picks belong to the account that was cleared. |
+| `state/GlobalYouTube.kt` | `applyContentRegion` clears both texts where `lastHomePageJson` is cleared, on a country or language change. |
+| `viewmodels/HomeViewModel.kt` | The session-change branch and `invalidateCacheForLocaleChange` clear both texts, like `lastHomePageJson`. |
 
 ### `shared/src/commonMain/kotlin/com/metrolist/shared/ui/components/BottomSheet.kt` (MetroLoop morph, sheetOverlay, T40)
 
@@ -428,7 +440,7 @@ Some of these carry no `// MetroLoop:` tag, so grep alone will miss them. Verify
 | `shared/src/commonMain/kotlin/com/metrolist/shared/ui/mobile/MobilePlayerPlatform.kt` | 111 | Adds the no-op `hideStatusBars` parameter (T14b). |
 | `shared/src/commonMain/kotlin/com/metrolist/shared/ui/player/FullscreenArtworkBleed.kt` | 155–156, 212–213, 330–345 | `sharpLayer` and `measureContrast` parameters, so the Sketch Wave effect moves the sharp cover only (T14a). |
 
-Fork-only files (no tags needed, take ours on conflict): everything under `shared/src/*/kotlin/com/metrolist/shared/ui/metroloop/`, `settings/MetroLoopSettingEnums.kt`, `constants/MetroLoopPreferenceKeys.kt`, `ui/settings/MetroLoopSettingsRegistration.kt`, `playback/automix/PlannedMixWindow.kt`, and `composeResources/values/metroloop_strings.xml`, `metroloop.properties` (the branding config) and `update/MetroLoopUpdatePolicy.kt`.
+Fork-only files (no tags needed, take ours on conflict): everything under `shared/src/*/kotlin/com/metrolist/shared/ui/metroloop/`, `settings/MetroLoopSettingEnums.kt`, `constants/MetroLoopPreferenceKeys.kt`, `ui/settings/MetroLoopSettingsRegistration.kt`, `ui/settings/MetroLoopHomeSettingsRegistration.kt`, `playback/automix/PlannedMixWindow.kt`, and `composeResources/values/metroloop_strings.xml`, `metroloop.properties` (the branding config) and `update/MetroLoopUpdatePolicy.kt`.
 
 ## Merging upstream Metrolist
 
