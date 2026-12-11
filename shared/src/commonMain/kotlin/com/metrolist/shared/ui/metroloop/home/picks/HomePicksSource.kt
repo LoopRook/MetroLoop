@@ -12,7 +12,9 @@ import com.metrolist.shared.db.MusicDatabase
 import com.metrolist.shared.model.AlbumItem
 import com.metrolist.shared.model.ArtistPageResult
 import com.metrolist.shared.model.HomeSection
+import com.metrolist.shared.model.PlaylistItem
 import com.metrolist.shared.model.SongItem
+import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.state.GlobalYouTube
 import com.metrolist.shared.youtube.playback.PlaybackNetworkStateStore
 import kotlinx.coroutines.sync.Mutex
@@ -42,7 +44,7 @@ interface HomePicksSource {
     /** The home page and up to three more pages. */
     suspend fun homeSections(): List<HomeSection>
 
-    /** Library playlists that are a Recap, by year. */
+    /** Library playlists that are a Recap, by year. Throws when the playlist list failed or was incomplete. */
     suspend fun recaps(): Map<Int, List<SongItem>>
 
     /** YouTube Music's own new release shelf. */
@@ -53,14 +55,18 @@ interface HomePicksSource {
     fun online(): Boolean
 }
 
-/** Where the real picks read. A failure is thrown, so the service never mistakes it for an empty answer. */
+/**
+ * Where the real picks read. A failure is thrown, so the service never mistakes it for an empty answer. The home cache
+ * is per account and language: another account must never reuse the previous account's quick picks.
+ */
 class YouTubeHomePicksSource(
     private val database: MusicDatabase,
     private val youtube: YouTubeRepository = GlobalYouTube.repository,
+    private val settings: Settings = Settings.shared,
     private val clock: Clock = Clock.System,
 ) : HomePicksSource {
     private val homeLock = Mutex()
-    private var homeCache: Pair<Long, List<HomeSection>>? = null
+    private var homeCache: Triple<HomeCacheKey, Long, List<HomeSection>>? = null
 
     override suspend fun facts(now: Long): ListeningFacts = database.listeningFacts(now)
 
@@ -68,6 +74,7 @@ class YouTubeHomePicksSource(
         check(online()) { "Offline" }
         val page = youtube.getArtist(id)
         // getArtist falls back to a stored copy when the request fails. Stored copies carry no section browse IDs.
+        // MetroLoop: L4 this is a guess; a fresh page with no "see all" links is treated as failed and retried.
         check(page.sections.isNotEmpty()) { "Empty artist page" }
         check(page.sectionBrowseIds.isNotEmpty()) { "Stored artist page" }
         return page
@@ -77,9 +84,7 @@ class YouTubeHomePicksSource(
 
     override suspend fun album(id: String): List<SongItem> {
         check(online()) { "Offline" }
-        val page = youtube.getAlbum(id, loadAllPages = true, applyContentFilters = false) ?: error("No album")
-        check(page.playlistPage != null) { "Stored album page" }
-        return page.songs
+        return youtube.getAlbumWithoutFallback(id).songs
     }
 
     override suspend fun songDetails(id: String): SongItem? = youtube.getSongMetadata(id)
@@ -87,7 +92,8 @@ class YouTubeHomePicksSource(
     override suspend fun homeSections(): List<HomeSection> =
         homeLock.withLock {
             val now = clock.now().toEpochMilliseconds()
-            homeCache?.takeIf { now - it.first < HOME_CACHE_MS }?.second?.let { return@withLock it }
+            val key = HomeCacheKey(account(), contentLanguage(settings))
+            homeCache?.takeIf { it.first == key && now - it.second < HOME_CACHE_MS }?.third?.let { return@withLock it }
             val first = youtube.getHomePageData()
             val sections = first.sections.toMutableList()
             var continuation = first.continuation
@@ -98,13 +104,16 @@ class YouTubeHomePicksSource(
                 continuation = next
                 pages++
             }
-            sections.also { homeCache = now to it }
+            sections.also { homeCache = Triple(key, now, it) }
         }
 
     override suspend fun recaps(): Map<Int, List<SongItem>> {
         val yearNow = clock.now().toLocalDateTime(TimeZone.currentSystemDefault()).year
         val result = LinkedHashMap<Int, List<SongItem>>()
-        for (playlist in youtube.getUserPlaylists()) {
+        // getUserPlaylists() hides a failed or incomplete list as an empty one; that must not settle a week of recaps.
+        val library = youtube.getUserPlaylistsResult()
+        check(library.complete) { "Incomplete playlist library" }
+        for (playlist in library.items.filterIsInstance<PlaylistItem>()) {
             val year = recapYear(playlist.id, playlist.title)?.takeIf { it < yearNow } ?: continue
             val sections =
                 youtube
@@ -131,8 +140,21 @@ class YouTubeHomePicksSource(
 
     override fun online(): Boolean = PlaybackNetworkStateStore.current.connected
 
+    private data class HomeCacheKey(
+        val account: String,
+        val language: String,
+    )
+
     private companion object {
         const val HOME_PAGES = 4
         const val HOME_CACHE_MS = 5 * 60_000L
     }
+}
+
+/** The language the picks belong to, from the app's own resolved content language; never a guessed default. */
+internal fun contentLanguage(settings: Settings): String {
+    val resolved = settings.lastResolvedContentLanguage
+    if (resolved.isNotBlank()) return resolved
+    val configured = settings.contentLanguage
+    return if (configured.isBlank() || configured.equals(GlobalYouTube.SYSTEM, ignoreCase = true)) "" else configured
 }

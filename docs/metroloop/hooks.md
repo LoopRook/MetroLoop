@@ -187,6 +187,7 @@ The picks themselves are in `shared/.../ui/metroloop/home/picks/`; only the stor
 | `auth/YouTubeSession.kt` | `clearStoredYouTubeSession` clears both texts next to `lastHomePageJson`, because the saved picks belong to the account that was cleared. |
 | `state/GlobalYouTube.kt` | `applyContentRegion` clears both texts where `lastHomePageJson` is cleared, on a country or language change. |
 | `viewmodels/HomeViewModel.kt` | The session-change branch and `invalidateCacheForLocaleChange` clear both texts, like `lastHomePageJson`. |
+| `api/YouTubeRepository.kt` | `getAlbumWithoutFallback(albumId)` below `getAlbum`: the album list with `allowOfflineFallback = false`, so a complete downloaded album is a good answer and a failed request throws. Used by `YouTubeHomePicksSource.album` for Go deeper. |
 
 ### `shared/src/commonMain/kotlin/com/metrolist/shared/ui/components/BottomSheet.kt` (MetroLoop morph, sheetOverlay, T40)
 

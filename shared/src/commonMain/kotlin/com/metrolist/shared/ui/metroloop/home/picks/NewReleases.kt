@@ -48,6 +48,8 @@ data class ReleaseStore(
     val startedOn: LocalDate? = null,
     val seen: List<SeenRelease> = emptyList(),
     val checked: Map<String, LocalDate> = emptyMap(),
+    // MetroLoop: T47 the store belongs to one account; null in stores saved before this field existed.
+    val account: String? = null,
 )
 
 enum class ReleaseReason {
@@ -59,8 +61,9 @@ enum class ReleaseReason {
 }
 
 /**
- * A release that is news. For [LIKE_AN_ARTIST_YOU_PLAY], [artist] is the favourite's name and the release's own artist
- * is on [album]; every other reason that names an artist puts it in [artist].
+ * A release that is news. For [LIKE_AN_ARTIST_YOU_PLAY], [artist] is the favourite's name, [favouriteId] is that
+ * favourite when it is known, and the release's own artist is on [album]; every other reason that names an artist puts
+ * it in [artist].
  */
 @Serializable
 data class NewRelease(
@@ -68,6 +71,8 @@ data class NewRelease(
     val reason: ReleaseReason,
     val artistId: String?,
     val artist: String?,
+    // MetroLoop: T47 the favourite behind LIKE_AN_ARTIST_YOU_PLAY, so a later block can find it by ID.
+    val favouriteId: String? = null,
 )
 
 /** The day's 20 pages, most played first, then most liked. Pages without a `UC` ID cannot be opened. */
@@ -183,7 +188,10 @@ fun newThisWeek(
             .filter { !it.old && inNewsWindow(it.firstSeen, today) }
             .mapNotNull { entry ->
                 reasonFor(entry, facts, similar)?.let { picked ->
-                    Candidate(entry.firstSeen, NewRelease(entry.album, picked.reason, releaseArtistId(entry), picked.artist))
+                    Candidate(
+                        entry.firstSeen,
+                        NewRelease(entry.album, picked.reason, releaseArtistId(entry), picked.artist, picked.favouriteId),
+                    )
                 }
             }
     val fromArtists =
@@ -240,6 +248,7 @@ private data class Candidate(
 private data class PickedReason(
     val reason: ReleaseReason,
     val artist: String?,
+    val favouriteId: String? = null,
 )
 
 private data class AlbumKey(
@@ -273,7 +282,11 @@ private fun reasonFor(
     }
     for (ref in refs) {
         val id = ref.id ?: continue
-        similar[id]?.let { return PickedReason(ReleaseReason.LIKE_AN_ARTIST_YOU_PLAY, it) }
+        similar[id]?.let { favourite ->
+            val favouriteId =
+                facts.artists.firstOrNull { cleanedArtistName(it.name) == cleanedArtistName(favourite) }?.id
+            return PickedReason(ReleaseReason.LIKE_AN_ARTIST_YOU_PLAY, favourite, favouriteId)
+        }
     }
     return if (entry.artistId == null) PickedReason(ReleaseReason.ON_YOUTUBE_MUSIC, null) else null
 }
