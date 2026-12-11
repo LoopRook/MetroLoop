@@ -189,6 +189,7 @@ import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.icons.SongStatusIcons
 import com.metrolist.shared.ui.menu.artworkMenuActions
 import com.metrolist.shared.ui.menu.onSecondaryClick
+import com.metrolist.shared.ui.metroloop.home.songBadgeTint // MetroLoop: T39
 import com.metrolist.shared.ui.navigation.AdaptiveWidthBreakpoint
 import com.metrolist.shared.ui.navigation.AlbumArtworkSource
 import com.metrolist.shared.ui.navigation.ContentMaxWidth
@@ -1694,7 +1695,7 @@ private fun ArtistSongListItem(
                 Icon(
                     imageVector = SongStatusIcons.Saved,
                     contentDescription = stringResource(Res.string.saved_to_library),
-                    tint = Color.Unspecified,
+                    tint = songBadgeTint(), // MetroLoop: T39
                     modifier = Modifier.padding(start = 8.dp).size(10.dp),
                 )
             }
@@ -1702,7 +1703,7 @@ private fun ArtistSongListItem(
                 Icon(
                     imageVector = SongStatusIcons.Downloaded,
                     contentDescription = stringResource(Res.string.downloaded),
-                    tint = Color.Unspecified,
+                    tint = songBadgeTint(), // MetroLoop: T39
                     modifier = Modifier.padding(start = 8.dp).size(11.dp),
                 )
             }

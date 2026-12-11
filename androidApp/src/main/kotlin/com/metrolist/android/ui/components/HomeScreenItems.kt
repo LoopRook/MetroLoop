@@ -16,7 +16,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.metrolist.android.playback.PlayerConnection
@@ -40,6 +39,7 @@ import com.metrolist.shared.state.SongLikeState
 import com.metrolist.shared.ui.components.CollectionPreviews
 import com.metrolist.shared.ui.components.isLikedAsState
 import com.metrolist.shared.ui.icons.SongStatusIcons
+import com.metrolist.shared.ui.metroloop.home.songBadgeTint // MetroLoop: T39
 import kotlinx.coroutines.CoroutineScope
 import org.jetbrains.compose.resources.stringResource
 
@@ -92,7 +92,7 @@ fun ExplicitBadge(modifier: Modifier = Modifier) {
     Icon(
         imageVector = SongStatusIcons.Explicit,
         contentDescription = stringResource(Res.string.explicit),
-        tint = Color.Unspecified,
+        tint = songBadgeTint(), // MetroLoop: T39
         modifier = modifier.offset(y = 1.dp).size(10.dp),
     )
 }
@@ -158,7 +158,7 @@ private fun SongStatusBadges(
             Icon(
                 imageVector = SongStatusIcons.Liked,
                 contentDescription = stringResource(Res.string.song_liked),
-                tint = Color.Unspecified,
+                tint = songBadgeTint(liked = true), // MetroLoop: T39
                 modifier = Modifier.offset(y = 1.dp).size(11.dp, 10.dp),
             )
         }
@@ -166,7 +166,7 @@ private fun SongStatusBadges(
             Icon(
                 imageVector = SongStatusIcons.Saved,
                 contentDescription = stringResource(Res.string.saved_to_library),
-                tint = Color.Unspecified,
+                tint = songBadgeTint(), // MetroLoop: T39
                 modifier = Modifier.offset(y = 1.dp).size(10.dp),
             )
         }
@@ -174,7 +174,7 @@ private fun SongStatusBadges(
             Icon(
                 imageVector = SongStatusIcons.Downloaded,
                 contentDescription = stringResource(Res.string.filter_downloaded),
-                tint = Color.Unspecified,
+                tint = songBadgeTint(), // MetroLoop: T39
                 modifier = Modifier.offset(y = 1.dp).size(11.dp),
             )
         }

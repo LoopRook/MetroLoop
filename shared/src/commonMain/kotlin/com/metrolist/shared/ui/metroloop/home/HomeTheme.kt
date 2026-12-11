@@ -25,6 +25,7 @@ import androidx.compose.ui.text.font.FontFamily
 import com.metrolist.shared.BuildConfig
 import com.metrolist.shared.settings.HomeStyle
 import com.metrolist.shared.settings.Settings
+import com.metrolist.shared.ui.theme.contrastRatio
 import com.metrolist.shared.ui.theme.parseThemeSeedColor
 
 // The two inks the scheme's on-colours pick from. They match Style A's; on a coloured control the difference from
@@ -44,13 +45,19 @@ private val SchemeLightInk = Color(0xFFFFFFFF)
  */
 fun HomeLook.toColorScheme(base: ColorScheme): ColorScheme {
     val baseline = if (isDark) darkColorScheme() else lightColorScheme()
-    val primary = if (style == HomeStyle.HOME_A) accent else ink
+    val primary = schemePrimary
     val onPrimary = readableInk(primary, SchemeDarkInk, SchemeLightInk)
     val primaryContainer = mixSrgb(primary, background, PRIMARY_CONTAINER_SHARE)
     val onPrimaryContainer = readableInk(primaryContainer, SchemeDarkInk, SchemeLightInk)
     val secondary = inkSoft
     val onSecondary = readableInk(secondary, SchemeDarkInk, SchemeLightInk)
-    val secondaryContainer = mixSrgb(primary, background, SECONDARY_CONTAINER_SHARE)
+    val containerHigh = mixSrgb(ink, background, CONTAINER_HIGH_SHARE)
+    val containerHighest = mixSrgb(ink, background, CONTAINER_HIGHEST_SHARE)
+    // A slider's empty track is this colour on a settings row; a mid-tone accent alone can land on the row's own colour.
+    val secondaryContainer =
+        walkTowards(mixSrgb(primary, background, SECONDARY_CONTAINER_SHARE), ink) {
+            contrastRatio(it, containerHigh) >= TRACK_CONTRAST && contrastRatio(it, containerHighest) >= TRACK_CONTRAST
+        }
     val onSecondaryContainer = readableInk(secondaryContainer, SchemeDarkInk, SchemeLightInk)
     val inverseOnSurface = readableInk(panel, SchemeDarkInk, SchemeLightInk)
     val inversePrimary = moveUntilReadable(primary, panel, TEXT_CONTRAST).color
@@ -87,8 +94,8 @@ fun HomeLook.toColorScheme(base: ColorScheme): ColorScheme {
         surfaceContainerLowest = mixSrgb(ink, background, CONTAINER_LOWEST_SHARE),
         surfaceContainerLow = mixSrgb(ink, background, CONTAINER_LOW_SHARE),
         surfaceContainer = mixSrgb(ink, background, CONTAINER_SHARE),
-        surfaceContainerHigh = mixSrgb(ink, background, CONTAINER_HIGH_SHARE),
-        surfaceContainerHighest = mixSrgb(ink, background, CONTAINER_HIGHEST_SHARE),
+        surfaceContainerHigh = containerHigh,
+        surfaceContainerHighest = containerHighest,
         surfaceDim = mixSrgb(Color.Black, background, SURFACE_DIM_SHARE),
         surfaceBright = mixSrgb(Color.White, background, SURFACE_BRIGHT_SHARE),
         primaryFixed = primaryContainer,
@@ -106,8 +113,15 @@ fun HomeLook.toColorScheme(base: ColorScheme): ColorScheme {
     )
 }
 
-private const val PRIMARY_CONTAINER_SHARE = 0.20f
-private const val SECONDARY_CONTAINER_SHARE = 0.14f
+/** The scheme's `primary`: the accent in Style A, the ink in Style B. */
+internal val HomeLook.schemePrimary: Color
+    get() = if (style == HomeStyle.HOME_A) accent else ink
+
+/** What a slider's empty track needs against the row it sits on to be made out. */
+private const val TRACK_CONTRAST = 1.15
+
+internal const val PRIMARY_CONTAINER_SHARE = 0.20f
+private const val SECONDARY_CONTAINER_SHARE = 0.22f
 private const val OUTLINE_SHARE = 0.45f
 private const val OUTLINE_VARIANT_SHARE = 0.18f
 private const val SURFACE_VARIANT_SHARE = 0.10f
@@ -115,7 +129,7 @@ private const val CONTAINER_LOWEST_SHARE = 0.03f
 private const val CONTAINER_LOW_SHARE = 0.05f
 private const val CONTAINER_SHARE = 0.07f
 private const val CONTAINER_HIGH_SHARE = 0.10f
-private const val CONTAINER_HIGHEST_SHARE = 0.13f
+internal const val CONTAINER_HIGHEST_SHARE = 0.13f
 private const val SURFACE_DIM_SHARE = 0.08f
 private const val SURFACE_BRIGHT_SHARE = 0.08f
 
