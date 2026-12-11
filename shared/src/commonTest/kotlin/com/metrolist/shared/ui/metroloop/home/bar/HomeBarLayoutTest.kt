@@ -176,4 +176,14 @@ class HomeBarLayoutTest {
         assertEquals(0.dp, homeBarSheetOffset(176.dp, collapsedBound = 0.dp, sheetValue = 0.dp, sheetProgress = 0f))
         assertEquals(0.dp, homeBarSheetOffset(102.dp, collapsedBound = 102.dp, sheetValue = 102.dp, sheetProgress = 0f))
     }
+
+    @Test
+    fun theFoldOffsetFadesAsTheSheetOpensOrIsSwipedAway() {
+        // The tabs still have 74 dp to travel; the sheet is half open, then half swiped away.
+        assertEquals(37.dp, homeBarSheetOffset(176.dp, collapsedBound = 102.dp, sheetValue = 467.dp, sheetProgress = 0.5f))
+        assertEquals(37.dp, homeBarSheetOffset(176.dp, collapsedBound = 102.dp, sheetValue = 51.dp, sheetProgress = -0.07f))
+        // A spring can overshoot either end.
+        assertEquals(0.dp, homeBarSheetOffset(176.dp, collapsedBound = 102.dp, sheetValue = 840.dp, sheetProgress = 1.01f))
+        assertEquals(0.dp, homeBarSheetOffset(176.dp, collapsedBound = 102.dp, sheetValue = (-5).dp, sheetProgress = -0.15f))
+    }
 }

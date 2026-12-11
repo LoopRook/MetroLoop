@@ -12,6 +12,7 @@ import com.metrolist.shared.settings.HomeBarMaterial
 import com.metrolist.shared.settings.HomeStyle
 import com.metrolist.shared.settings.HomeThemeChoice
 import com.metrolist.shared.ui.metroloop.home.BACKGROUNDS_A
+import com.metrolist.shared.ui.metroloop.home.BADGE_CONTRAST
 import com.metrolist.shared.ui.metroloop.home.HomeLook
 import com.metrolist.shared.ui.metroloop.home.HomeLookInput
 import com.metrolist.shared.ui.metroloop.home.WALLS_B
@@ -185,7 +186,7 @@ class HomeBarMaterialTest {
                 for (material in listOf(HomeBarMaterial.SOLID, HomeBarMaterial.MICA)) {
                     val paint = homeBarPaint(look, material, cover, liveBlur = false)
                     for (surface in homeBarTextSurfaces(look, material, paint.base)) {
-                        assertTrue(contrastRatio(paint.heart, surface) >= 3.0, "$tag $material cover=$cover on $surface")
+                        assertTrue(contrastRatio(paint.heart, surface) >= BADGE_CONTRAST, "$tag $material cover=$cover on $surface")
                     }
                 }
             }
