@@ -263,12 +263,7 @@ private fun reasonFor(
 ): PickedReason? {
     val refs = artistRefs(entry, facts)
     for (ref in refs) {
-        var known = facts.artists.firstOrNull { ref.id != null && it.id == ref.id }
-        if (known == null && ref.name.isNotBlank()) {
-            val wanted = cleanedArtistName(ref.name)
-            known = facts.artists.firstOrNull { cleanedArtistName(it.name) == wanted }
-        }
-        if (known == null) continue
+        val known = facts.knownArtist(ref) ?: continue
         val name = known.name.ifBlank { ref.name }
         when {
             known.plays90 >= 4 -> return PickedReason(ReleaseReason.YOU_PLAY_A_LOT, name)
@@ -281,6 +276,15 @@ private fun reasonFor(
         similar[id]?.let { return PickedReason(ReleaseReason.LIKE_AN_ARTIST_YOU_PLAY, it) }
     }
     return if (entry.artistId == null) PickedReason(ReleaseReason.ON_YOUTUBE_MUSIC, null) else null
+}
+
+/** By ID, or by name when one of the two has no real ID: two artists with real IDs can share a name. */
+private fun ListeningFacts.knownArtist(ref: ArtistRef): KnownArtist? {
+    artists.firstOrNull { ref.id != null && it.id == ref.id }?.let { return it }
+    val wanted = cleanedArtistName(ref.name)
+    if (wanted.isEmpty()) return null
+    val hasRealId = ref.id?.startsWith("UC") == true
+    return artists.firstOrNull { cleanedArtistName(it.name) == wanted && !(hasRealId && it.id.startsWith("UC")) }
 }
 
 private fun artistRefs(

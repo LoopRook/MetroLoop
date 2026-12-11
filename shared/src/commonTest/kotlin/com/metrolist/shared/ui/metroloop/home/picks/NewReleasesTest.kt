@@ -134,6 +134,24 @@ class NewReleasesTest {
     }
 
     @Test
+    fun anotherArtistWithTheSameNameIsNotTheOneTheyPlay() {
+        fun reasonWith(knownId: String): ReleaseReason {
+            val store = ReleaseStore().withYouTubeList(listOf(release("yt", "Fresh", "Nova")), day)
+            return newThisWeek(store, factsOf(artist(knownId, "Nova", plays = 5)), emptyMap(), day).single().reason
+        }
+        assertEquals(ReleaseReason.ON_YOUTUBE_MUSIC, reasonWith("UCother"))
+        assertEquals(ReleaseReason.YOU_PLAY_A_LOT, reasonWith("LA123"))
+        assertEquals(ReleaseReason.YOU_PLAY_A_LOT, reasonWith(""))
+    }
+
+    @Test
+    fun aNameWithNothingLeftAfterCleaningMatchesNobody() {
+        val store = ReleaseStore().withYouTubeList(listOf(release("yt", "Fresh", "!!!")), day)
+        val news = newThisWeek(store, factsOf(artist("", "???", plays = 5)), emptyMap(), day)
+        assertEquals(ReleaseReason.ON_YOUTUBE_MUSIC, news.single().reason)
+    }
+
+    @Test
     fun aYouTubeReleaseByASimilarArtistNamesTheFavourite() {
         val store = ReleaseStore().withYouTubeList(listOf(release("yt", "Fresh", "S")), day)
         val news = newThisWeek(store, factsOf(), mapOf("UCS" to "Favourite"), day)
