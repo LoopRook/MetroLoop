@@ -14,14 +14,19 @@ import com.metrolist.shared.model.ArtistTiny
 import com.metrolist.shared.model.HomeSection
 import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.model.YTItem
+import com.metrolist.shared.settings.BlockedContent
 import com.metrolist.shared.settings.HomeStyle
 import com.metrolist.shared.settings.Settings
 import com.russhwolf.settings.MapSettings
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
@@ -36,6 +41,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
 class HomePicksTest {
@@ -64,7 +70,7 @@ class HomePicksTest {
         Settings.replaceSharedForTest(null)
     }
 
-    private fun newPicks(): HomePicks = HomePicks(source, clock, { zone }, scope, settings)
+    private fun newPicks(): HomePicks = HomePicks(source, clock, { zone }, scope, settings, Dispatchers.Unconfined)
 
     @Test
     fun picksChangeOnceADay() =
@@ -72,7 +78,7 @@ class HomePicksTest {
             configureRealistic()
             picks.refresh()
             assertEquals(LocalDate(2026, 12, 10), picks.state.value.day)
-            assertNotNull(picks.state.value.mix)
+            val firstMix = assertNotNull(picks.state.value.mix)
 
             now = LocalDateTime(2026, 12, 10, 23, 59).toInstant(zone)
             picks.refresh()
@@ -82,6 +88,7 @@ class HomePicksTest {
             picks.refresh()
             assertEquals(LocalDate(2026, 12, 11), picks.state.value.day)
             val secondMix = assertNotNull(picks.state.value.mix)
+            assertTrue(firstMix.songs.map { it.id } != secondMix.songs.map { it.id }, "the new day really makes a new mix")
 
             // The same instant seen in New York is still 10 December; the picks change once, not on every look.
             zone = TimeZone.of("America/New_York")
@@ -328,7 +335,13 @@ class HomePicksTest {
             )
         val releases =
             ReleaseReason.entries.mapIndexed { index, reason ->
-                NewRelease(album("r$index", "Release $index"), reason, "UCleader1", "Leader One")
+                NewRelease(
+                    album("r$index", "Release $index"),
+                    reason,
+                    "UCleader1",
+                    "Leader One",
+                    if (reason == ReleaseReason.LIKE_AN_ARTIST_YOU_PLAY) "UCfavourite" else null,
+                )
             }
         val saved =
             SavedPicks(
@@ -338,6 +351,7 @@ class HomePicksTest {
                 leaders = listOf(leader),
                 leaderId = "UCleader1",
                 mixes = mapOf("UCleader1" to mix),
+                mixSettled = setOf("UCleader1"),
                 today = picks,
                 used = listOf(song("u1"), song("u2")),
                 releases = releases,
@@ -377,10 +391,368 @@ class HomePicksTest {
             else -> false
         }
 
+    private fun savedPicks(): SavedPicks = homePicksJson.decodeFromString(settings.metroloopHomePicksJson)
+
+    private fun savedStore(): ReleaseStore = releaseStoreJson.decodeFromString(settings.metroloopHomeReleasesJson)
+
+    private fun gate(name: String): CompletableDeferred<Unit> = CompletableDeferred<Unit>().also { source.gates[name] = it }
+
+    @Test
+    fun aFailedRecapFetchIsNotSavedForAWeek() =
+        runTest {
+            configureRealistic(includeOldPlay = false)
+            source.home = source.home.filterNot { it.browseId == "FEmusic_forgotten_favorites" }
+            source.fail = { it == "recaps" }
+            picks.refresh()
+
+            val first = savedPicks()
+            assertNull(first.recapsOn)
+            assertFalse("today:COME_BACK" in first.made)
+            assertFalse("used" in first.made)
+            assertTrue(
+                picks.state.value.today
+                    .none { it.kind == PickKind.COME_BACK },
+            )
+            assertTrue(
+                picks.state.value.used
+                    .isEmpty(),
+            )
+            assertEquals(1, source.calls.count { it == "recaps" })
+
+            picks.refresh()
+            assertEquals(1, source.calls.count { it == "recaps" }, "a failed recap fetch is not asked again at once")
+
+            now += 31.minutes
+            picks.refresh()
+            assertEquals(2, source.calls.count { it == "recaps" }, "the retry happens after half an hour")
+        }
+
+    @Test
+    fun aBlockedArtistLeavesThePageAtOnceDuringARefresh() =
+        runTest {
+            configureRealistic()
+            val releaseGate = gate("releases")
+            val job = launch { picks.refresh() }
+            runCurrent()
+            assertTrue(
+                picks.state.value.leaders
+                    .any { it.id == "UCleader1" },
+            )
+
+            BlockedContent.blockArtist("UCleader1", "Leader One")
+
+            assertEquals(
+                null,
+                picks.state.value.leaders
+                    .firstOrNull { it.id == "UCleader1" },
+            )
+            assertTrue(
+                picks.state.value.mix
+                    ?.songs
+                    .orEmpty()
+                    .none { song -> song.artists.any { it.id == "UCleader1" } },
+            )
+
+            releaseGate.complete(Unit)
+            job.join()
+
+            assertEquals(
+                null,
+                picks.state.value.leaders
+                    .firstOrNull { it.id == "UCleader1" },
+            )
+            assertTrue(savedPicks().leaders.none { it.id == "UCleader1" })
+        }
+
+    @Test
+    fun leadWorksDuringARefresh() =
+        runTest {
+            configureRealistic()
+            val dayLeader = assertNotNull(leaderOfTheDay(mixLeaders(richFacts()), LocalDate(2026, 12, 10)))
+            val radioGate = gate("radio:${dayLeader.id}")
+            val job = launch { picks.refresh() }
+            runCurrent()
+            val target = savedPicks().leaders.first { it.id != dayLeader.id }.id
+
+            picks.lead(target)
+            radioGate.complete(Unit)
+            job.join()
+
+            assertEquals(
+                target,
+                picks.state.value.mix
+                    ?.leaderId,
+                "the late day-leader mix does not overwrite the tap",
+            )
+        }
+
+    @Test
+    fun goToWorksDuringARefresh() =
+        runTest {
+            configureRealistic()
+            val pageGate = gate("artist:UCleader1")
+            val job = launch { picks.refresh() }
+            runCurrent()
+
+            picks.goTo(ArtistItem("UCdeep1", "Deep 1", null))
+            assertEquals(
+                "UCdeep1",
+                picks.state.value.web
+                    ?.centre
+                    ?.id,
+            )
+
+            pageGate.complete(Unit)
+            job.join()
+            assertEquals(
+                "UCdeep1",
+                picks.state.value.web
+                    ?.centre
+                    ?.id,
+                "the late web answer does not overwrite the tap",
+            )
+        }
+
+    @Test
+    fun notTodayWorksDuringARefresh() =
+        runTest {
+            configureRealistic()
+            val releaseGate = gate("releases")
+            val job = launch { picks.refresh() }
+            runCurrent()
+            val old =
+                picks.state.value.today
+                    .firstOrNull { it.kind == PickKind.GO_DEEPER }
+            assertNotNull(old)
+
+            picks.notToday(PickKind.GO_DEEPER)
+
+            assertTrue(savedPicks().hidden.any { it.itemId == old.item.id })
+            assertTrue(
+                picks.state.value.today
+                    .none { it.kind == PickKind.GO_DEEPER && it.item.id == old.item.id },
+            )
+            releaseGate.complete(Unit)
+            job.join()
+        }
+
+    @Test
+    fun aCancelledRefreshKeepsItsFinishedParts() =
+        runTest {
+            configureRealistic()
+            val releaseGate = gate("releases")
+            val job = launch { picks.refresh() }
+            runCurrent()
+
+            job.cancelAndJoin()
+
+            val saved = savedPicks()
+            assertTrue(saved.mixSettled.isNotEmpty())
+            assertTrue(saved.today.isNotEmpty())
+            assertTrue(saved.used.isNotEmpty())
+            assertTrue(
+                picks.state.value.today
+                    .isNotEmpty(),
+            )
+            releaseGate.complete(Unit)
+        }
+
+    @Test
+    fun anAccountSwitchDuringARefreshWritesNothingForTheOldAccount() =
+        runTest {
+            configureRealistic()
+            val releaseGate = gate("releases")
+            val job = launch { picks.refresh() }
+            runCurrent()
+
+            source.accountId = "account-b"
+            releaseGate.complete(Unit)
+            job.join()
+
+            if (settings.metroloopHomePicksJson.isNotBlank()) {
+                assertEquals("account-a", savedPicks().account, "nothing is written for account b from account a's refresh")
+            }
+            if (settings.metroloopHomeReleasesJson.isNotBlank()) {
+                assertEquals("account-a", savedStore().account)
+            }
+
+            source.factsValue = otherFacts()
+            picks.refresh()
+            assertEquals("account-b", savedPicks().account)
+            assertFalse(settings.metroloopHomePicksJson.contains("UCleader1"))
+            assertEquals("account-b", savedStore().account)
+        }
+
+    @Test
+    fun aLanguageChangeStartsCleanAndRefetchesPages() =
+        runTest {
+            configureRealistic()
+            picks.refresh()
+            val pageCalls = source.calls.count { it == "artist:UCleader1" }
+
+            settings.lastResolvedContentLanguage = "fr-FR"
+            picks.refresh()
+
+            assertEquals("fr-FR", savedPicks().language)
+            assertTrue(source.calls.count { it == "artist:UCleader1" } > pageCalls, "the page cache belongs to the language")
+        }
+
+    @Test
+    fun aFailedFactsOnANewDayKeepsYesterdaysPicks() =
+        runTest {
+            configureRealistic()
+            picks.refresh()
+            val day = picks.state.value.day
+            val mix = picks.state.value.mix
+
+            now = LocalDateTime(2026, 12, 11, 10, 0).toInstant(zone)
+            source.fail = { it == "facts" }
+            picks.refresh()
+
+            assertEquals(day, picks.state.value.day)
+            assertEquals(mix, picks.state.value.mix)
+            assertTrue(
+                picks.state.value.today
+                    .isNotEmpty(),
+            )
+        }
+
+    @Test
+    fun aFailedSongDetailsLeavesTheWebUnsettled() =
+        runTest {
+            configureRealistic()
+            source.fail = { it.startsWith("details:") }
+            picks.refresh()
+
+            assertEquals(
+                30_000L,
+                picks.state.value.sample
+                    ?.startMs,
+            )
+            assertFalse("web" in savedPicks().made)
+
+            now += 31.minutes
+            source.fail = { false }
+            picks.refresh()
+
+            assertEquals(
+                80_000L,
+                picks.state.value.sample
+                    ?.startMs,
+            )
+            assertTrue("web" in savedPicks().made)
+        }
+
+    @Test
+    fun aBlockedFavouriteDisappearsFromAReleaseReason() =
+        runTest {
+            configureRealistic()
+            picks.refresh()
+            val liked =
+                savedPicks().releases.firstOrNull { it.reason == ReleaseReason.LIKE_AN_ARTIST_YOU_PLAY }
+            assertNotNull(liked)
+            val favouriteId = assertNotNull(liked.favouriteId)
+            val favouriteName = liked.artist.orEmpty()
+
+            BlockedContent.blockArtist(favouriteId, favouriteName)
+            picks.refresh()
+
+            assertTrue(
+                picks.state.value.releases.none {
+                    it.reason == ReleaseReason.LIKE_AN_ARTIST_YOU_PLAY && it.favouriteId == favouriteId
+                },
+            )
+            assertTrue(
+                savedPicks().releases.none {
+                    it.reason == ReleaseReason.LIKE_AN_ARTIST_YOU_PLAY && it.artist == favouriteName
+                },
+            )
+        }
+
+    @Test
+    fun aFailedRequestIsRetriedAtMostEveryThirtyMinutes() =
+        runTest {
+            configureRealistic(includeOldPlay = false)
+            source.home = source.home.filterNot { it.browseId == "FEmusic_forgotten_favorites" }
+            source.fail = { it == "home" || it == "recaps" }
+            picks.refresh()
+            assertEquals(1, source.calls.count { it == "home" })
+
+            picks.refresh()
+            assertEquals(1, source.calls.count { it == "home" }, "not on every refresh")
+
+            now += 31.minutes
+            picks.refresh()
+            assertEquals(2, source.calls.count { it == "home" })
+        }
+
+    @Test
+    fun aFailedRadioForATappedLeaderIsRetriedLater() =
+        runTest {
+            configureRealistic()
+            picks.refresh()
+            source.radios["UCleader2"] = emptyList()
+            picks.lead("UCleader2")
+            assertEquals(
+                "UCleader2",
+                picks.state.value.mix
+                    ?.leaderId,
+            )
+            assertFalse("UCleader2" in savedPicks().mixSettled)
+            assertEquals(1, source.calls.count { it == "radio:UCleader2" })
+
+            picks.lead("UCleader1")
+            picks.lead("UCleader2")
+            assertEquals(1, source.calls.count { it == "radio:UCleader2" }, "an empty radio is not asked again at once")
+
+            now += 31.minutes
+            picks.lead("UCleader1")
+            picks.lead("UCleader2")
+            assertEquals(2, source.calls.count { it == "radio:UCleader2" })
+
+            val unsettled = savedPicks().leaders.firstOrNull { it.id !in savedPicks().mixSettled }
+            assertNotNull(unsettled)
+            source.offline = true
+            val radiosBefore = source.calls.count { it.startsWith("radio:") }
+            picks.lead(unsettled.id)
+            assertEquals(
+                unsettled.id,
+                picks.state.value.mix
+                    ?.leaderId,
+            )
+            assertEquals(radiosBefore, source.calls.count { it.startsWith("radio:") })
+        }
+
+    @Test
+    fun aTimeZoneMovedBackKeepsTapsWorking() =
+        runTest {
+            configureRealistic()
+            now = LocalDateTime(2026, 12, 11, 10, 0).toInstant(zone)
+            picks.refresh()
+            assertEquals(LocalDate(2026, 12, 11), picks.state.value.day)
+
+            zone = TimeZone.of("America/New_York")
+            now = LocalDateTime(2026, 12, 11, 3, 0).toInstant(TimeZone.of("Europe/Berlin"))
+
+            picks.lead("UCleader2")
+            assertEquals(
+                "UCleader2",
+                picks.state.value.mix
+                    ?.leaderId,
+            )
+            picks.goTo(ArtistItem("UCdeep1", "Deep 1", null))
+            assertEquals(
+                "UCdeep1",
+                picks.state.value.web
+                    ?.centre
+                    ?.id,
+            )
+        }
+
     // ---- The owner's phone, as a fixture: hundreds of songs, several places for the picks to come from. ----
 
-    private fun configureRealistic() {
-        val facts = richFacts()
+    private fun configureRealistic(includeOldPlay: Boolean = true) {
+        val facts = factsOf(0, includeOldPlay)
         source.factsValue = facts
         val fresh = (1..40).map { song("fresh-$it", "Fresh $it", "UCfresh", "Fresh Artist") }
         facts.artists.forEach { source.radios[it.id] = fresh }
@@ -427,6 +799,8 @@ class HomePicksTest {
             listOf(
                 album("yt-1", "YouTube Release One", "2026", artistId = "UCyoutube1"),
                 album("yt-2", "YouTube Release Two", "2019", artistId = "UCyoutube2"),
+                // A neighbour of the first leader: the release reason is "Leader One fans like Near 1".
+                album("yt-3", "Near Release", "2026", artistId = "UCnear1"),
             )
         source.releaseList = youtubeAlbums
         val quick = fresh.take(20) + popular.take(5)
@@ -451,7 +825,10 @@ class HomePicksTest {
 
     private fun richerFacts(): ListeningFacts = factsOf(extraLeaderPlays = 40)
 
-    private fun factsOf(extraLeaderPlays: Int): ListeningFacts {
+    private fun factsOf(
+        extraLeaderPlays: Int,
+        includeOldPlay: Boolean = true,
+    ): ListeningFacts {
         val songs = ArrayList<KnownSong>()
         val artists = ArrayList<KnownArtist>()
 
@@ -489,16 +866,18 @@ class HomePicksTest {
             artists += KnownArtist(id, name, null, 1, 2, 0)
         }
         val back = song("UCback-s0", "Old Favourite", "UCback", "Come Back Artist", duration = 210, downloaded = true)
-        songs +=
-            KnownSong(
-                song = back,
-                ids = setOf(back.id),
-                plays = 7,
-                latestPossiblePlay = now.toEpochMilliseconds() - 90L * DAY_MS,
-                liked = true,
-                downloaded = true,
-            )
-        artists += KnownArtist("UCback", "Come Back Artist", null, 2, 1, 1)
+        if (includeOldPlay) {
+            songs +=
+                KnownSong(
+                    song = back,
+                    ids = setOf(back.id),
+                    plays = 7,
+                    latestPossiblePlay = now.toEpochMilliseconds() - 90L * DAY_MS,
+                    liked = true,
+                    downloaded = true,
+                )
+            artists += KnownArtist("UCback", "Come Back Artist", null, 2, 1, 1)
+        }
         return ListeningFacts(songs, artists, now.toEpochMilliseconds() - 30L * DAY_MS)
     }
 
@@ -573,6 +952,7 @@ class HomePicksTest {
         val detailSongs = HashMap<String, SongItem>()
         var fail: (String) -> Boolean = { false }
         var delayMs = 0L
+        val gates = HashMap<String, CompletableDeferred<Unit>>()
         val calls = mutableListOf<String>()
         var inFlight = 0
         var maxInFlight = 0
@@ -585,6 +965,7 @@ class HomePicksTest {
             inFlight++
             if (inFlight > maxInFlight) maxInFlight = inFlight
             try {
+                gates[name]?.await()
                 if (delayMs > 0) delay(delayMs)
                 if (fail(name)) throw IllegalStateException("failed request")
                 return value()
