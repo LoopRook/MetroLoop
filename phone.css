@@ -1,0 +1,21 @@
+/* Shared by phone-a.html and phone-b.html: the phone on its own, ready to sit in the page. */
+html,body{background:transparent;overflow:hidden}
+.stage{display:block;padding:9px;margin:0}
+.side{display:none!important}
+
+/* Tabs show icons only; the names stay for screen readers. The bar is lower as a result. */
+.nav{padding:8px 0 12px}
+.nav button{position:relative;min-height:44px}
+.nav svg{margin:5px auto}
+.nav button>span{position:absolute!important;width:1px!important;height:1px!important;overflow:hidden!important;clip-path:inset(50%)!important;white-space:nowrap;animation:none!important;display:block}
+.nav .swap svg{animation:swp .34s cubic-bezier(.2,1.3,.4,1)}
+
+/* Account icon in place of a letter */
+.av svg{width:22px;height:22px;fill:currentColor}
+
+/* The row under the player: shuffle, like and repeat now switch on and off */
+.tg{display:grid;place-items:center;width:48px;height:48px;opacity:.55;transition:opacity .2s}
+.tg[aria-pressed=true]{opacity:1}
+.tg.lk[aria-pressed=true] svg{fill:#ff5470}
+
+@media (prefers-reduced-motion:reduce){.nav .swap svg{animation:none}}
