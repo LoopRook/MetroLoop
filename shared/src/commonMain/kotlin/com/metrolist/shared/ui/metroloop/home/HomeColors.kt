@@ -7,6 +7,8 @@
 package com.metrolist.shared.ui.metroloop.home
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import com.metrolist.shared.ui.theme.contrastRatio
 
 /** Text contrast the styles promise (WCAG AA for normal text). */
@@ -172,3 +174,24 @@ val ACCENTS_B: List<Color> =
 
 /** The accent Style B shares: the red heart and the red accent both start here. */
 internal val StyleBRed: Color = Color(0xFFE4354A)
+
+/** Which way [moveUntilReadable] had to push a chosen colour, if at all. */
+internal enum class ColorAdjustment {
+    NONE,
+    DARKER,
+    LIGHTER,
+}
+
+/** Reports whether [chosen] had to move darker or lighter to reach [minContrast] on [background]. */
+internal fun colorAdjustment(
+    chosen: Color,
+    background: Color,
+    minContrast: Double,
+): ColorAdjustment {
+    val moved = moveUntilReadable(chosen, background, minContrast)
+    if (!moved.changed) return ColorAdjustment.NONE
+    return if (moved.color.luminance() < chosen.luminance()) ColorAdjustment.DARKER else ColorAdjustment.LIGHTER
+}
+
+/** Encodes an opaque colour as the 24-bit RGB [Long] format stored in `selectedThemeColor` and the home colour keys. */
+internal fun colorToRgbLong(color: Color): Long = (color.toArgb() and 0xFFFFFF).toLong()

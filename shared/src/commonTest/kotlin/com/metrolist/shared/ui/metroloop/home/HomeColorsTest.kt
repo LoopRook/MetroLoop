@@ -7,6 +7,7 @@ package com.metrolist.shared.ui.metroloop.home
 
 import androidx.compose.ui.graphics.Color
 import com.metrolist.shared.ui.theme.contrastRatio
+import com.metrolist.shared.ui.theme.parseThemeSeedColor
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -61,6 +62,22 @@ class HomeColorsTest {
                     "$accent on $wall",
                 )
             }
+        }
+    }
+
+    @Test
+    fun colorAdjustmentReportsDarkerLighterAndNone() {
+        assertEquals(ColorAdjustment.NONE, colorAdjustment(hex("#1c6b45"), hex("#f6efe2"), TEXT_CONTRAST))
+        assertEquals(ColorAdjustment.DARKER, colorAdjustment(hex("#b4541a"), hex("#f6efe2"), TEXT_CONTRAST))
+        assertEquals(ColorAdjustment.LIGHTER, colorAdjustment(hex("#b3261e"), hex("#1d2433"), TEXT_CONTRAST))
+        assertEquals(ColorAdjustment.DARKER, colorAdjustment(hex("#f2c230"), hex("#c9cacb"), CONTROL_CONTRAST))
+        assertEquals(ColorAdjustment.LIGHTER, colorAdjustment(hex("#141517"), hex("#2c3a55"), CONTROL_CONTRAST))
+    }
+
+    @Test
+    fun readyColorsRoundTripThroughStoredRgbLongs() {
+        for (color in BACKGROUNDS_A + LETTERING_A + WALLS_B + ACCENTS_B) {
+            assertEquals(color, parseThemeSeedColor(colorToRgbLong(color)), "$color")
         }
     }
 }

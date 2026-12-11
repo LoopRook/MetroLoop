@@ -1,0 +1,278 @@
+/*
+ * MetroLoop (Metrolist fork), GPL-3.0.
+ * T39: hidden debug settings group for the home styles ("Home page"). Shown only on Android debug builds.
+ */
+
+@file:Suppress("ktlint:standard:no-wildcard-imports")
+
+package com.metrolist.shared.ui.settings
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import com.metrolist.shared.BuildConfig
+import com.metrolist.shared.generated.resources.*
+import com.metrolist.shared.settings.HomeLettering
+import com.metrolist.shared.settings.HomeStyle
+import com.metrolist.shared.settings.HomeThemeChoice
+import com.metrolist.shared.settings.Settings
+import com.metrolist.shared.ui.metroloop.home.ACCENTS_B
+import com.metrolist.shared.ui.metroloop.home.BACKGROUNDS_A
+import com.metrolist.shared.ui.metroloop.home.CONTROL_CONTRAST
+import com.metrolist.shared.ui.metroloop.home.ColorAdjustment
+import com.metrolist.shared.ui.metroloop.home.LETTERING_A
+import com.metrolist.shared.ui.metroloop.home.TEXT_CONTRAST
+import com.metrolist.shared.ui.metroloop.home.WALLS_B
+import com.metrolist.shared.ui.metroloop.home.colorAdjustment
+import com.metrolist.shared.ui.metroloop.home.colorToRgbLong
+import com.metrolist.shared.ui.theme.parseThemeSeedColor
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.stringResource
+
+private const val ANY_COLOR_CHOICE_ID = "ANY"
+
+private val BackgroundALabels: List<StringResource> =
+    listOf(
+        Res.string.metroloop_home_color_light_grey,
+        Res.string.metroloop_home_color_white,
+        Res.string.metroloop_home_color_cream,
+        Res.string.metroloop_home_color_sage,
+        Res.string.metroloop_home_color_pale_blue,
+        Res.string.metroloop_home_color_pale_pink,
+        Res.string.metroloop_home_color_navy,
+        Res.string.metroloop_home_color_forest,
+        Res.string.metroloop_home_color_near_black,
+    )
+
+private val LetteringALabels: List<StringResource> =
+    listOf(
+        Res.string.metroloop_home_color_black,
+        Res.string.metroloop_home_color_red,
+        Res.string.metroloop_home_color_blue,
+        Res.string.metroloop_home_color_green,
+        Res.string.metroloop_home_color_purple,
+        Res.string.metroloop_home_color_orange,
+        Res.string.metroloop_home_color_white,
+    )
+
+private val WallBLabels: List<StringResource> =
+    listOf(
+        Res.string.metroloop_home_color_grey,
+        Res.string.metroloop_home_color_sand,
+        Res.string.metroloop_home_color_sage,
+        Res.string.metroloop_home_color_blue,
+        Res.string.metroloop_home_color_rose,
+        Res.string.metroloop_home_color_lilac,
+        Res.string.metroloop_home_color_navy,
+        Res.string.metroloop_home_color_forest,
+        Res.string.metroloop_home_color_wine,
+        Res.string.metroloop_home_color_charcoal,
+    )
+
+private val AccentBLabels: List<StringResource> =
+    listOf(
+        Res.string.metroloop_home_color_red,
+        Res.string.metroloop_home_color_orange,
+        Res.string.metroloop_home_color_yellow,
+        Res.string.metroloop_home_color_green,
+        Res.string.metroloop_home_color_blue,
+        Res.string.metroloop_home_color_purple,
+        Res.string.metroloop_home_color_black,
+        Res.string.metroloop_home_color_white,
+    )
+
+/**
+ * Hidden "Home page" settings group for the debug-only home styles. Shown only on Android debug builds; release builds
+ * and other platforms register nothing.
+ */
+@Composable
+internal fun SettingsPageRegistryBuilder.metroLoopHomeGroup(
+    settings: Settings,
+    host: SharedSettingsHost,
+) {
+    if (!BuildConfig.DEBUG || host.platform != SettingsPlatform.ANDROID) return
+    val style = settings.metroLoopHomeStyle
+    val styleChoices =
+        listOf(
+            SettingsChoice(HomeStyle.METROLIST.name, stringResource(Res.string.metroloop_option_metrolist)),
+            SettingsChoice(HomeStyle.HOME_A.name, stringResource(Res.string.metroloop_home_style_a)),
+            SettingsChoice(HomeStyle.HOME_B.name, stringResource(Res.string.metroloop_home_style_b)),
+        )
+    val themeChoices =
+        listOf(
+            SettingsChoice(HomeThemeChoice.LIGHT.name, stringResource(Res.string.metroloop_home_theme_light)),
+            SettingsChoice(HomeThemeChoice.DARK.name, stringResource(Res.string.metroloop_home_theme_dark)),
+            SettingsChoice(HomeThemeChoice.FROM_COVER.name, stringResource(Res.string.metroloop_home_theme_from_cover)),
+            SettingsChoice(HomeThemeChoice.SYSTEM.name, stringResource(Res.string.metroloop_home_theme_system)),
+            SettingsChoice(HomeThemeChoice.CUSTOM.name, stringResource(Res.string.metroloop_option_custom)),
+        )
+    group("metroloopHome", stringResource(Res.string.metroloop_group_home)) {
+        choice(
+            id = "metroloopHomeStyle",
+            title = stringResource(Res.string.metroloop_home_style),
+            description = stringResource(Res.string.metroloop_home_style_desc),
+            valueLabel = styleChoices.first { it.id == style.name }.label,
+            choices = styleChoices,
+            selectedChoiceId = style.name,
+        ) { settings.metroLoopHomeStyle = HomeStyle.valueOf(it) }
+
+        when (style) {
+            HomeStyle.METROLIST -> Unit
+
+            HomeStyle.HOME_A -> {
+                val themeA = settings.metroLoopHomeThemeA
+                choice(
+                    id = "metroloopHomeThemeA",
+                    title = stringResource(Res.string.metroloop_home_theme),
+                    valueLabel = themeChoices.first { it.id == themeA.name }.label,
+                    choices = themeChoices,
+                    selectedChoiceId = themeA.name,
+                ) { settings.metroLoopHomeThemeA = HomeThemeChoice.valueOf(it) }
+
+                if (themeA == HomeThemeChoice.CUSTOM) {
+                    homeColorRow(
+                        id = "metroloopHomeBackgroundA",
+                        title = stringResource(Res.string.metroloop_home_background),
+                        readyColors = BACKGROUNDS_A.zip(BackgroundALabels),
+                        selectedValue = settings.metroLoopHomeBackgroundA,
+                        description = null,
+                        onColorSelected = { settings.metroLoopHomeBackgroundA = it },
+                    )
+                    val letteringChoices =
+                        listOf(
+                            SettingsChoice(HomeLettering.PLAIN.name, stringResource(Res.string.metroloop_home_lettering_plain)),
+                            SettingsChoice(HomeLettering.FROM_COVER.name, stringResource(Res.string.metroloop_home_theme_from_cover)),
+                            SettingsChoice(HomeLettering.OWN.name, stringResource(Res.string.metroloop_home_lettering_own)),
+                        )
+                    val letteringA = settings.metroLoopHomeLetteringA
+                    choice(
+                        id = "metroloopHomeLetteringA",
+                        title = stringResource(Res.string.metroloop_home_lettering),
+                        valueLabel = letteringChoices.first { it.id == letteringA.name }.label,
+                        choices = letteringChoices,
+                        selectedChoiceId = letteringA.name,
+                    ) { settings.metroLoopHomeLetteringA = HomeLettering.valueOf(it) }
+
+                    if (letteringA == HomeLettering.OWN) {
+                        val background = parseThemeSeedColor(settings.metroLoopHomeBackgroundA)
+                        val chosen = parseThemeSeedColor(settings.metroLoopHomeLetteringColorA)
+                        val adjustmentNote =
+                            when (colorAdjustment(chosen, background, TEXT_CONTRAST)) {
+                                ColorAdjustment.NONE -> null
+                                ColorAdjustment.DARKER -> stringResource(Res.string.metroloop_home_lettering_darker)
+                                ColorAdjustment.LIGHTER -> stringResource(Res.string.metroloop_home_lettering_lighter)
+                            }
+                        homeColorRow(
+                            id = "metroloopHomeLetteringColorA",
+                            title = stringResource(Res.string.metroloop_home_lettering_color),
+                            readyColors = LETTERING_A.zip(LetteringALabels),
+                            selectedValue = settings.metroLoopHomeLetteringColorA,
+                            description = adjustmentNote,
+                            onColorSelected = { settings.metroLoopHomeLetteringColorA = it },
+                        )
+                    }
+                }
+            }
+
+            HomeStyle.HOME_B -> {
+                val themeB = settings.metroLoopHomeThemeB
+                choice(
+                    id = "metroloopHomeThemeB",
+                    title = stringResource(Res.string.metroloop_home_theme),
+                    valueLabel = themeChoices.first { it.id == themeB.name }.label,
+                    choices = themeChoices,
+                    selectedChoiceId = themeB.name,
+                ) { settings.metroLoopHomeThemeB = HomeThemeChoice.valueOf(it) }
+
+                if (themeB == HomeThemeChoice.CUSTOM) {
+                    homeColorRow(
+                        id = "metroloopHomeWallB",
+                        title = stringResource(Res.string.metroloop_home_wall),
+                        readyColors = WALLS_B.zip(WallBLabels),
+                        selectedValue = settings.metroLoopHomeWallB,
+                        description = null,
+                        onColorSelected = { settings.metroLoopHomeWallB = it },
+                    )
+                    val wall = parseThemeSeedColor(settings.metroLoopHomeWallB)
+                    val accent = parseThemeSeedColor(settings.metroLoopHomeAccentB)
+                    val adjustmentNote =
+                        when (colorAdjustment(accent, wall, CONTROL_CONTRAST)) {
+                            ColorAdjustment.NONE -> null
+                            ColorAdjustment.DARKER -> stringResource(Res.string.metroloop_home_accent_darker)
+                            ColorAdjustment.LIGHTER -> stringResource(Res.string.metroloop_home_accent_lighter)
+                        }
+                    homeColorRow(
+                        id = "metroloopHomeAccentB",
+                        title = stringResource(Res.string.metroloop_home_accent),
+                        readyColors = ACCENTS_B.zip(AccentBLabels),
+                        selectedValue = settings.metroLoopHomeAccentB,
+                        description = adjustmentNote,
+                        onColorSelected = { settings.metroLoopHomeAccentB = it },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsGroupRegistryBuilder.homeColorRow(
+    id: String,
+    title: String,
+    readyColors: List<Pair<Color, StringResource>>,
+    selectedValue: Long,
+    description: String?,
+    onColorSelected: (Long) -> Unit,
+) {
+    val anyLabel = stringResource(Res.string.metroloop_home_any_color)
+    val currentColor = parseThemeSeedColor(selectedValue)
+    val matchedIndex = readyColors.indexOfFirst { it.first == currentColor }
+    var pickerOpen by rememberSaveable(id) { mutableStateOf(false) }
+    val showPicker = pickerOpen || matchedIndex < 0
+    val choices =
+        buildList {
+            readyColors.forEachIndexed { index, (_, labelRes) ->
+                add(SettingsChoice(index.toString(), stringResource(labelRes)))
+            }
+            add(SettingsChoice(ANY_COLOR_CHOICE_ID, anyLabel))
+        }
+    val selectedChoiceId = if (showPicker) ANY_COLOR_CHOICE_ID else matchedIndex.toString()
+    val valueLabel = choices.first { it.id == selectedChoiceId }.label
+    choice(
+        id = id,
+        title = title,
+        description = description,
+        valueLabel = valueLabel,
+        choices = choices,
+        selectedChoiceId = selectedChoiceId,
+    ) { picked ->
+        if (picked == ANY_COLOR_CHOICE_ID) {
+            pickerOpen = true
+        } else {
+            pickerOpen = false
+            picked.toIntOrNull()?.let { index ->
+                readyColors.getOrNull(index)?.first?.let { color ->
+                    onColorSelected(colorToRgbLong(color))
+                }
+            }
+        }
+    }
+    if (showPicker) {
+        val pickerDesc = description ?: stringResource(Res.string.metroloop_home_any_color_desc)
+        custom(
+            id = "${id}Picker",
+            title = anyLabel,
+            description = pickerDesc,
+        ) {
+            ThemeSeedColorSetting(
+                title = title,
+                description = pickerDesc,
+                selectedValue = selectedValue,
+                onColorSelected = onColorSelected,
+            )
+        }
+    }
+}
