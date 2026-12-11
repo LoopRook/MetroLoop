@@ -204,6 +204,9 @@ import com.metrolist.android.ui.components.calculateMiniPlayerInsets
 import com.metrolist.android.ui.components.calculateNavigationContentInset
 import com.metrolist.android.ui.components.shouldUseDesktopCaption
 import com.metrolist.android.ui.components.shouldUseDesktopMiniPlayer
+import com.metrolist.android.ui.metroloop.HomeBRoute // MetroLoop: T49
+import com.metrolist.android.ui.metroloop.HomeBSlots // MetroLoop: T49
+import com.metrolist.android.ui.metroloop.rememberHomeBAccountExtras // MetroLoop: T49
 import com.metrolist.android.ui.player.AndroidPlayerPlatform
 import com.metrolist.android.ui.player.MusicVideoSurface
 import com.metrolist.android.ui.player.PictureInPictureHelper
@@ -215,9 +218,6 @@ import com.metrolist.android.ui.screens.BrowseScreen
 import com.metrolist.android.ui.screens.DownloadsScreen
 import com.metrolist.android.ui.screens.HistoryScreen
 import com.metrolist.android.ui.screens.HomeScreen
-import com.metrolist.android.ui.metroloop.HomeBRoute // MetroLoop: T49
-import com.metrolist.android.ui.metroloop.HomeBSlots // MetroLoop: T49
-import com.metrolist.android.ui.metroloop.rememberHomeBAccountExtras // MetroLoop: T49
 import com.metrolist.android.ui.screens.HomeSectionScreen
 import com.metrolist.android.ui.screens.IntegrationsScreen
 import com.metrolist.android.ui.screens.LibraryScreen
