@@ -130,7 +130,7 @@ Merge note: upstream's native repeat-one (`setRepeatOne`, `repeatLoopCount`) nee
 | Hook | Purpose |
 |---|---|
 | Imports of `HomeBarShape`, bar geometry constants, `LocalInHomeBar`, `LocalHomeBarMiniPlayerStyle` (`// MetroLoop: T40`) | Read home bar state and ink via composition locals without wrapping the player sheet in `HomeLookTheme`. |
-| `MiniPlayer`, `MiniPlayerCard`, `ModernMiniPlayerContent` (`// MetroLoop: T40`) | While `LocalInHomeBar.current` is true, forces Metrolist's MODERN layout at the bar's width (12 dp horizontal padding for Floating, 0 dp for Edge), suppresses blurred/gradient/solid-black mini player backgrounds, drops card elevation and border, passes `paint.base` and `transparentWhenCollapsed = true` to `PlayerSheetSurface`, and uses `paint.ink` / `paint.inkSoft` for text, progress ring, and actions. Leaves every gesture and TalkBack action untouched. |
+| `MiniPlayer`, `MiniPlayerCard`, `ModernMiniPlayerContent` (`// MetroLoop: T40`) | While `LocalInHomeBar.current` is true, forces Metrolist's MODERN layout at the bar's width (12 dp horizontal padding for Floating, 0 dp for Edge), clips the card to that width so a sideways skip cannot draw its content over the page, suppresses blurred/gradient/solid-black mini player backgrounds, drops card elevation and border, passes `paint.base` and `transparentWhenCollapsed = true` to `PlayerSheetSurface`, and uses `paint.ink` / `paint.inkSoft` for text, progress ring, and actions. Leaves every gesture and TalkBack action untouched. |
 
 ### `androidApp/src/main/kotlin/com/metrolist/android/ui/player/AndroidPlayerPlatform.kt` (T12, T14b)
 

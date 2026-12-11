@@ -65,6 +65,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
@@ -375,6 +376,9 @@ fun MiniPlayer(
                     } else {
                         Modifier
                     },
+                ).then(
+                    // MetroLoop: T40 a sideways skip must not draw the card's content over the page
+                    if (inHomeBar) Modifier.clipToBounds() else Modifier,
                 ).miniPlayerGestures(
                     layoutDirection = layoutDirection,
                     hapticManager = hapticManager,
