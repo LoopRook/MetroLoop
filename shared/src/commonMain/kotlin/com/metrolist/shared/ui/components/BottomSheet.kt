@@ -361,8 +361,17 @@ fun BottomSheet(
                             ).createOutline(size, layoutDirection, this)
                         }
                     if (morphCollapsedContainer) {
-                        val color = if (style != null) lerp(style.color.copy(alpha = 1f), expandedColor, progress) else expandedColor
-                        drawOutline(outline, color)
+                        // MetroLoop: T40 keep collapsed mini player transparent over HomeBar, then fill smoothly as it lifts
+                        val fillAlpha =
+                            if (style?.transparentWhenCollapsed == true) {
+                                (progress / 0.08f).coerceIn(0f, 1f)
+                            } else {
+                                1f
+                            }
+                        if (fillAlpha > 0f) {
+                            val color = if (style != null) lerp(style.color.copy(alpha = 1f), expandedColor, progress) else expandedColor
+                            drawOutline(outline, color, alpha = fillAlpha)
+                        }
                     }
                     // The graphicsLayer above already clips to this outline; clipping again doubles the path mask cost.
                     drawContent()

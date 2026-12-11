@@ -315,6 +315,15 @@ fun <T> AdaptiveNavigationScaffold(
     isEditing: Boolean = false,
     onReorderFinished: ((List<T>) -> Unit)? = null,
     onToggleVisibility: ((T) -> Unit)? = null,
+    // MetroLoop: T40 optional custom bottom bar replacing Metrolist's bottom bars when non-null
+    customBottomBar: (
+        @Composable (
+            items: List<AdaptiveNavigationItem<T>>,
+            selectedKey: T?,
+            onSelect: (T) -> Unit,
+            itemModifier: @Composable (T) -> Modifier,
+        ) -> Unit
+    )? = null,
     content: @Composable () -> Unit,
 ) {
     val visibleItems = if (isEditing) items else items.filter { it.visible }
@@ -362,9 +371,10 @@ fun <T> AdaptiveNavigationScaffold(
                 navigationSuiteType == NavigationSuiteType.WideNavigationRailExpanded ||
                     navigationSuiteType == NavigationSuiteType.WideNavigationRailCollapsed
             )
-    val floatingBar = floatingNavigation && navigationSuiteType.isNavigationBar
-    val slimBar = !floatingBar && navigationSuiteType.isShortNavigationBar
-    val customNavigation = desktopRail || floatingBar || slimBar
+    val hasCustomBottomBar = customBottomBar != null && navigationSuiteType.isNavigationBar // MetroLoop: T40
+    val floatingBar = !hasCustomBottomBar && floatingNavigation && navigationSuiteType.isNavigationBar // MetroLoop: T40
+    val slimBar = !hasCustomBottomBar && !floatingBar && navigationSuiteType.isShortNavigationBar // MetroLoop: T40
+    val customNavigation = desktopRail || hasCustomBottomBar || floatingBar || slimBar // MetroLoop: T40
     val density = LocalDensity.current
 
     // Keep the screen under one lookahead parent when navigation preferences or window size change.
@@ -402,9 +412,14 @@ fun <T> AdaptiveNavigationScaffold(
                         .fillMaxWidth()
                         .then(if (desktopRail) Modifier.background(MaterialTheme.colorScheme.surfaceContainer) else Modifier),
                 ) {
-                    Box(Modifier.fillMaxSize().then(if (floatingBar || slimBar) Modifier.clipToBounds() else Modifier)) {
+                    Box(Modifier.fillMaxSize().then(if (hasCustomBottomBar || floatingBar || slimBar) Modifier.clipToBounds() else Modifier)) { // MetroLoop: T40
                         // Custom navigation layouts use the same content color as a Material surface.
                         CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface, content = content)
+                    }
+                    if (hasCustomBottomBar) { // MetroLoop: T40
+                        Box(modifier = Modifier.align(Alignment.BottomCenter)) {
+                            customBottomBar(visibleItems, selectedKey, onSelect, itemModifier)
+                        }
                     }
                     if (floatingBar) {
                         // Keep reporting zero height after the exit removes the animated bar.

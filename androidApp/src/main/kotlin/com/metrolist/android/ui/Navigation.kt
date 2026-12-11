@@ -122,11 +122,20 @@ fun MetrolistNavigationScaffold(
     bottomExitFocusRequester: FocusRequester = FocusRequester.Default,
     contentFocusRequester: FocusRequester = FocusRequester.Default,
     onScrollToTop: (Screen) -> Unit = {},
+    // MetroLoop: T40
+    customBottomBar: (
+        @Composable (
+            items: List<AdaptiveNavigationItem<Screen>>,
+            selectedKey: Screen?,
+            onSelect: (Screen) -> Unit,
+            itemModifier: @Composable (Screen) -> Modifier,
+        ) -> Unit
+    )? = null,
     content: @Composable () -> Unit,
 ) {
     val useDesktopUi = LocalUseDesktopUi.current
     val isTv = LocalIsTv.current
-    val useFloatingNavigation = floatingNavigation && !useDesktopUi && !isTv
+    val useFloatingNavigation = floatingNavigation && !useDesktopUi && !isTv && customBottomBar == null // MetroLoop: T40
     val screens =
         if (useDesktopUi) {
             (visibleSidebarScreens(Settings.shared.sidebarNavItems) + Screen.Search + Screen.Settings).distinct()
@@ -246,6 +255,7 @@ fun MetrolistNavigationScaffold(
                     },
                 )
         },
+        customBottomBar = customBottomBar, // MetroLoop: T40
         content = { content() },
     )
 }
