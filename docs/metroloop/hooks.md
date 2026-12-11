@@ -175,7 +175,7 @@ Merge note: upstream's native repeat-one (`setRepeatOne`, `repeatLoopCount`) nee
 |---|---|
 | 76–77 | Imports for `SheetReleasePolicy` and `SheetSettle`. |
 | 212, 372 | `sheetOverlay: Modifier` parameter, drawn over the sheet surface only; no-op unless the morph passes one. |
-| T40 (`// MetroLoop: T40`) | In `morphCollapsedContainer`, when `style.transparentWhenCollapsed` is true, keeps the sheet surface fill at alpha 0 while `progress <= 0f` (so `HomeBar` shows cleanly behind the collapsed mini player) and ramps it smoothly to full opacity over `progress` in `0f..0.08f` using `style.color` (`paint.base`) -> `expandedColor` as the player opens. |
+| T40 (`// MetroLoop: T40`) | In `morphCollapsedContainer`, when `style.transparentWhenCollapsed` is true, keeps the sheet surface fill at alpha 0 while `progress <= 0f` (so `HomeBar` shows cleanly behind the collapsed mini player) and ramps it smoothly to full opacity over `progress` in `0f..HOME_BAR_SHEET_FILL_END` (the constant shared with `HomeBarLayout.kt`) using `style.color` (`paint.base`) -> `expandedColor` as the player opens. |
 | 473, 655 | `releasePolicy` field on the sheet state, used instead of the stock rule when non-null. |
 | 766 | `metroLoopReleaseSettle`: the MetroLoop decision, but null (stock rule) when no policy is set or the sheet is in the dismiss zone. |
 | 793–794, 816, 818 | `rememberBottomSheetState` takes `spatialSpec` and `releasePolicy`; both default to null (stock Material behaviour) and are state keys. |

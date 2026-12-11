@@ -72,6 +72,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import com.metrolist.shared.ui.metroloop.home.bar.HOME_BAR_SHEET_FILL_END // MetroLoop: T40
 import com.metrolist.shared.ui.metroloop.morph.SheetReleasePolicy // MetroLoop: player morph
 import com.metrolist.shared.ui.metroloop.morph.SheetSettle // MetroLoop: player morph
 import com.metrolist.shared.ui.navigation.NavigationBackHandler
@@ -364,7 +365,7 @@ fun BottomSheet(
                         // MetroLoop: T40 keep collapsed mini player transparent over HomeBar, then fill smoothly as it lifts
                         val fillAlpha =
                             if (style?.transparentWhenCollapsed == true) {
-                                (progress / 0.08f).coerceIn(0f, 1f)
+                                (progress / HOME_BAR_SHEET_FILL_END).coerceIn(0f, 1f)
                             } else {
                                 1f
                             }

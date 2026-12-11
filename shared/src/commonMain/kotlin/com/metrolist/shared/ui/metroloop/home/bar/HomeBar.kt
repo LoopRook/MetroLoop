@@ -158,7 +158,7 @@ fun <T> HomeBar(
                 .fillMaxWidth()
                 .padding(start = horizontalMargin, end = horizontalMargin, bottom = outerBottomPadding)
                 .graphicsLayer {
-                    alpha = motion.collapsedAlpha(sheetProgress().coerceIn(0f, 1f))
+                    alpha = homeBarAlphaForProgress(sheetProgress(), motion::collapsedAlpha)
                 }.layout { measurable, constraints ->
                     val currentHeightDp =
                         homeBarHeightForSheet(

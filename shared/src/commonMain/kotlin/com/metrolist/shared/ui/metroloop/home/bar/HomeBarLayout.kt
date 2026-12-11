@@ -26,6 +26,12 @@ val HomeBarEdgeTopCornerRadius: Dp = 26.dp
 /** Standard height of the tabs strip, matching `.bar0 .nav` (74 dp). */
 val HomeBarTabsHeight: Dp = 74.dp
 
+/** Progress at which the player sheet's fill is complete; the bar hides its material and may stop growing after it. */
+const val HOME_BAR_SHEET_FILL_END = 0.08f
+
+/** Extra material the bar grows into above the mini player while the sheet's fill ramps in. */
+val HomeBarSheetCoverHeadroom: Dp = 96.dp
+
 /**
  * Height of the tabs strip for the current font scale: stays at [HomeBarTabsHeight] up to large text sizes and grows
  * only when scaled typography needs extra vertical room.
@@ -123,5 +129,19 @@ fun homeBarHeightForSheet(
     if (!hasMusic) return layout.barHeight
     val bottomGap = homeBarBottomGap(shape, systemBottom)
     val tabsRoom = (layout.miniPlayerBottom - bottomGap).coerceAtLeast(0.dp)
-    return maxOf(tabsRoom, sheetValue - bottomGap)
+    return maxOf(tabsRoom, sheetValue - bottomGap).coerceAtMost(layout.barHeight + HomeBarSheetCoverHeadroom)
+}
+
+/**
+ * Alpha of the bar's material for a sheet [progress]. Fully opaque while the sheet's fill ramps in, then
+ * [collapsedAlpha] of the progress after [HOME_BAR_SHEET_FILL_END], rescaled to 0..1.
+ */
+fun homeBarAlphaForProgress(
+    progress: Float,
+    collapsedAlpha: (Float) -> Float,
+): Float {
+    val clamped = progress.coerceIn(0f, 1f)
+    if (clamped <= HOME_BAR_SHEET_FILL_END) return 1f
+    val fade = (clamped - HOME_BAR_SHEET_FILL_END) / (1f - HOME_BAR_SHEET_FILL_END)
+    return collapsedAlpha(fade).coerceIn(0f, 1f)
 }

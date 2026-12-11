@@ -9,6 +9,7 @@ import androidx.compose.ui.unit.dp
 import com.metrolist.shared.settings.HomeBarShape
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class HomeBarLayoutTest {
     @Test
@@ -75,8 +76,7 @@ class HomeBarLayoutTest {
     }
 
     @Test
-    fun contentInsetAlwaysCoversTheBar() {
-        for (shape in HomeBarShape.entries) {
+    fun contentInsetAlwaysCoversTheBar() {        for (shape in HomeBarShape.entries) {
             for (hasMusic in listOf(false, true)) {
                 for (tabsShown in listOf(0f, 0.5f, 1f)) {
                     for (systemBottom in listOf(0.dp, 24.dp, 48.dp)) {
@@ -106,6 +106,49 @@ class HomeBarLayoutTest {
                                 assertEquals(systemBottom, layout.contentInset, "$label empty bar")
                             }
                         }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun materialStaysBehindTheLiftingSheet() {
+        val miniPlayer = 64.dp
+        val tabs = 74.dp
+        val system = 24.dp
+        for (shape in HomeBarShape.entries) {
+            val base =
+                homeBarLayout(
+                    shape = shape,
+                    hasMusic = true,
+                    miniPlayerHeight = miniPlayer,
+                    tabsHeight = tabs,
+                    tabsShown = 1f,
+                    systemBottom = system,
+                )
+            val collapsed = base.miniPlayerBottom + miniPlayer
+            for (sheetHeight in listOf(700.dp, 832.dp, 1000.dp)) {
+                for (step in 0..100) {
+                    val progress = step / 100f
+                    val sheetValue = collapsed + (sheetHeight - collapsed) * progress
+                    val fill = (progress / HOME_BAR_SHEET_FILL_END).coerceIn(0f, 1f)
+                    val height =
+                        homeBarHeightForSheet(
+                            shape = shape,
+                            sheetValue = sheetValue,
+                            hasMusic = true,
+                            miniPlayerHeight = miniPlayer,
+                            tabsHeight = tabs,
+                            tabsShown = 1f,
+                            systemBottom = system,
+                        )
+                    val barTop = homeBarBottomGap(shape, system) + height
+                    val alpha = homeBarAlphaForProgress(progress) { 0f }
+                    val label = "$shape sheet=$sheetHeight progress=$progress"
+                    if (fill < 1f) {
+                        assertTrue(barTop >= sheetValue - 0.01.dp, "$label barTop=$barTop sheetTop=$sheetValue")
+                        assertEquals(1f, alpha, "$label alpha")
                     }
                 }
             }
