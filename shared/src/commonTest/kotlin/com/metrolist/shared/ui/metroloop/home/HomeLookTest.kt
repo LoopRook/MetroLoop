@@ -8,6 +8,7 @@ package com.metrolist.shared.ui.metroloop.home
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
+import com.metrolist.shared.settings.FontOption
 import com.metrolist.shared.settings.HomeLettering
 import com.metrolist.shared.settings.HomeStyle
 import com.metrolist.shared.settings.HomeThemeChoice
@@ -258,5 +259,15 @@ class HomeLookTest {
                 assertTrue(contrastRatio(pair.first, pair.second) >= 4.5, "$tag $name")
             }
         }
+    }
+
+    @Test
+    fun appFontSettingWinsOverHomeFontWhenNotSystem() {
+        assertFalse(appUsesCustomFont(FontOption.SYSTEM, androidActiveFontId = "", androidCustomFontFile = ""))
+        assertFalse(appUsesCustomFont(FontOption.GOOGLE_SANS, androidActiveFontId = "SYSTEM", androidCustomFontFile = "custom.ttf"))
+        assertTrue(appUsesCustomFont(FontOption.SYSTEM, androidActiveFontId = "google_sans", androidCustomFontFile = ""))
+        assertTrue(appUsesCustomFont(FontOption.SYSTEM, androidActiveFontId = "CUSTOM", androidCustomFontFile = "custom.ttf"))
+        assertTrue(appUsesCustomFont(FontOption.GOOGLE_SANS, androidActiveFontId = "", androidCustomFontFile = ""))
+        assertTrue(appUsesCustomFont(FontOption.SYSTEM, androidActiveFontId = "", androidCustomFontFile = "custom.ttf"))
     }
 }

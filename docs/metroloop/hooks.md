@@ -109,13 +109,14 @@ Merge note: upstream's native repeat-one (`setRepeatOne`, `repeatLoopCount`) nee
 | 460 | Clears the mirrored window when the connection is torn down. |
 | 767 | Collects the service flow into the mirrored value. |
 
-### `androidApp/src/main/kotlin/com/metrolist/android/ui/MetrolistApp.kt` (MetroLoop morph)
+### `androidApp/src/main/kotlin/com/metrolist/android/ui/MetrolistApp.kt` (MetroLoop morph, T39)
 
 | Lines | Purpose |
 |---|---|
 | 369–371 | Imports for the sheet motion, the prism overlay and the style resolver. |
 | 1127 | Reads the resolved MetroLoop style for the player sheet. |
 | 1935 | Adds `.metroLoopPrismOverlay(...)` to the player sheet, starting at the mini player's centre and only while `0 < progress < 1`. |
+| T39 (`// MetroLoop: T39`) | Imports `SystemBarAppearance`, `HomeLookTheme`, `rememberHomeLook`; resolves `homeLook` once from `homeCoverColor` and upright-phone checks, publishes `homeLook` and `isPlayerExpandedOrExpanding` into `SystemBarAppearance`, wraps `MetrolistNavigationScaffold` via `HomeLookTheme(homeLook, ...)` with `containerColor = homeLook?.background ?: ...`, and wraps `BottomSheetMenu` in `HomeLookTheme(if (isPlayerExpandedOrExpanding) null else homeLook)`. |
 
 ### `androidApp/src/main/kotlin/com/metrolist/android/ui/player/AndroidPlayerPlatform.kt` (T12, T14b)
 
@@ -126,12 +127,13 @@ Merge note: upstream's native repeat-one (`setRepeatOne`, `repeatLoopCount`) nee
 | 153 | Reads the song id when called, so the artwork flip signal stays fresh when the URL does not change. |
 | 227 | Immersive hides the status bar only; the navigation bar stays. |
 
-### `androidApp/src/main/kotlin/com/metrolist/android/ui/theme/Theme.kt` (T31)
+### `androidApp/src/main/kotlin/com/metrolist/android/ui/theme/Theme.kt` (T31, T39)
 
 | Lines | Purpose |
 |---|---|
 | 69 | `val mlBackdropLight = ...metroLoopLyricsBackdropLightSystemBars()`: true while a lyrics style's dark backdrop is at least half drawn (`LyricsBackdrop.lightContent`). |
-| 74 | `isAppearanceLightNavigationBars = !darkTheme && !mlBackdropLight`: light navigation bar icons over the backdrop. When it has faded the theme's own value returns, as the line is recomputed from `darkTheme` every time. |
+| 74 | `isAppearanceLightNavigationBars = pageDarkIcons && !mlBackdropLight`: light navigation bar icons over the lyrics backdrop, or following `pageIconsAreDark` otherwise. |
+| T39 (`// MetroLoop: T39`) | Imports `HomeLook` and `pageIconsAreDark`, adds `homeLook` and `homePlayerOpen` to `SystemBarAppearance`, and routes both status and navigation bar icon darkness through `pageIconsAreDark(SystemBarAppearance.homeLook, darkTheme, SystemBarAppearance.homePlayerOpen)` while keeping `playerLightStatusBars`, `imageOwners` and T31 rules ahead of it. |
 
 ### `androidApp/src/main/kotlin/com/metrolist/android/viewmodels/PlaybackViewModel.kt` (T39)
 

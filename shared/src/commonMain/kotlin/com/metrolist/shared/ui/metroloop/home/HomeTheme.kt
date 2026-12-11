@@ -4,13 +4,28 @@
  * Only screens that read the wrapped theme see this; the player keeps the app's theme.
  */
 
+@file:Suppress("FunctionName")
+
 package com.metrolist.shared.ui.metroloop.home
 
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.ProvidableCompositionLocal
+import androidx.compose.runtime.ProvidedValue
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
+import com.metrolist.shared.BuildConfig
 import com.metrolist.shared.settings.HomeStyle
+import com.metrolist.shared.settings.Settings
+import com.metrolist.shared.ui.theme.parseThemeSeedColor
 
 // The two inks the scheme's on-colours pick from. They match Style A's; on a coloured control the difference from
 // Style B's near-white is invisible, and readableInk falls back to pure black or white where neither reaches 4.5.
@@ -103,3 +118,103 @@ private const val CONTAINER_HIGH_SHARE = 0.10f
 private const val CONTAINER_HIGHEST_SHARE = 0.13f
 private const val SURFACE_DIM_SHARE = 0.08f
 private const val SURFACE_BRIGHT_SHARE = 0.08f
+
+/** The active home style's resolved look, or null when Metrolist is active (or inside the player). */
+val LocalHomeLook: ProvidableCompositionLocal<HomeLook?> = compositionLocalOf { null }
+
+/**
+ * Resolves the active [HomeLook] from [Settings.shared], or returns null when Metrolist is active, on non-phone
+ * layouts, or in release builds.
+ */
+@Composable
+fun rememberHomeLook(
+    uprightPhone: Boolean,
+    cover: Color?,
+    systemDark: Boolean = isSystemInDarkTheme(),
+): HomeLook? {
+    val settings = Settings.shared
+    val style = activeHomeStyle(settings.metroLoopHomeStyle, BuildConfig.DEBUG, uprightPhone)
+    if (style == HomeStyle.METROLIST) return null
+    val input =
+        HomeLookInput(
+            style = style,
+            themeA = settings.metroLoopHomeThemeA,
+            themeB = settings.metroLoopHomeThemeB,
+            backgroundA = parseThemeSeedColor(settings.metroLoopHomeBackgroundA),
+            letteringA = settings.metroLoopHomeLetteringA,
+            letteringColorA = parseThemeSeedColor(settings.metroLoopHomeLetteringColorA),
+            wallB = parseThemeSeedColor(settings.metroLoopHomeWallB),
+            accentB = parseThemeSeedColor(settings.metroLoopHomeAccentB),
+            systemDark = systemDark,
+            cover = cover,
+        )
+    return remember(input) { resolveHomeLook(input) }
+}
+
+/**
+ * Provides [LocalHomeLook] and wraps [content] in a [MaterialTheme] carrying [look]'s mapped colour scheme, the app's
+ * type sizes in the style's font (unless the user chose another font), and the current shapes. When [look] is null it
+ * passes the existing theme values through at the same place in the tree so switching styles never resets screens.
+ */
+@Composable
+fun HomeLookTheme(
+    look: HomeLook?,
+    content: @Composable () -> Unit,
+) {
+    val baseScheme = MaterialTheme.colorScheme
+    val baseTypography = MaterialTheme.typography
+    val baseShapes = MaterialTheme.shapes
+    val settings = Settings.shared
+    val keepAppFont =
+        appUsesCustomFont(
+            appFont = settings.appFont,
+            androidActiveFontId = settings.androidActiveFontId,
+            androidCustomFontFile = settings.androidCustomFontFile,
+        )
+    val styleFont = if (look != null && !keepAppFont) homeFontFamily() else null
+    val colorScheme = remember(look, baseScheme) { look?.toColorScheme(baseScheme) ?: baseScheme }
+    val typography = remember(baseTypography, styleFont) { styleFont?.let { baseTypography.withFontFamily(it) } ?: baseTypography }
+    CompositionLocalProvider(LocalHomeLook provides look) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = typography,
+            shapes = baseShapes,
+            content = content,
+        )
+    }
+}
+
+/**
+ * Convenience overload that combines an outer [CompositionLocalProvider] with [HomeLookTheme] so callers can wrap a
+ * large scaffold without re-indenting upstream code.
+ */
+@Composable
+fun HomeLookTheme(
+    look: HomeLook?,
+    vararg values: ProvidedValue<*>,
+    content: @Composable () -> Unit,
+) {
+    CompositionLocalProvider(*values) {
+        HomeLookTheme(look = look, content = content)
+    }
+}
+
+private fun Typography.withFontFamily(font: FontFamily): Typography =
+    Typography(
+        fontFamily = font,
+        displayLarge = displayLarge.copy(fontFamily = font),
+        displayMedium = displayMedium.copy(fontFamily = font),
+        displaySmall = displaySmall.copy(fontFamily = font),
+        headlineLarge = headlineLarge.copy(fontFamily = font),
+        headlineMedium = headlineMedium.copy(fontFamily = font),
+        headlineSmall = headlineSmall.copy(fontFamily = font),
+        titleLarge = titleLarge.copy(fontFamily = font),
+        titleMedium = titleMedium.copy(fontFamily = font),
+        titleSmall = titleSmall.copy(fontFamily = font),
+        bodyLarge = bodyLarge.copy(fontFamily = font),
+        bodyMedium = bodyMedium.copy(fontFamily = font),
+        bodySmall = bodySmall.copy(fontFamily = font),
+        labelLarge = labelLarge.copy(fontFamily = font),
+        labelMedium = labelMedium.copy(fontFamily = font),
+        labelSmall = labelSmall.copy(fontFamily = font),
+    )

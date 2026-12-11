@@ -40,6 +40,8 @@ import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.ui.LocalIsTv
 import com.metrolist.shared.ui.components.FocusOutlineProvider
 import com.metrolist.shared.ui.haptics.MetrolistHapticsProvider
+import com.metrolist.shared.ui.metroloop.home.HomeLook // MetroLoop: T39
+import com.metrolist.shared.ui.metroloop.home.pageIconsAreDark // MetroLoop: T39
 import com.metrolist.shared.ui.theme.DefaultThemeColor
 import com.metrolist.shared.ui.theme.LocalPlayerDarkThemeColorScheme
 import com.metrolist.shared.ui.theme.MetrolistShapes
@@ -65,7 +67,10 @@ fun MetrolistTheme(
 ) {
     val context = LocalContext.current
     val view = LocalView.current
-    val lightStatusBars = SystemBarAppearance.playerLightStatusBars ?: (!darkTheme && SystemBarAppearance.imageOwners == 0)
+    val pageDarkIcons =
+        pageIconsAreDark(SystemBarAppearance.homeLook, darkTheme, SystemBarAppearance.homePlayerOpen) // MetroLoop: T39
+    val lightStatusBars =
+        SystemBarAppearance.playerLightStatusBars ?: (pageDarkIcons && SystemBarAppearance.imageOwners == 0) // MetroLoop: T39
     val mlBackdropLight =
         com.metrolist.shared.ui.metroloop.lyrics
             .metroLoopLyricsBackdropLightSystemBars() // MetroLoop: T31
@@ -73,7 +78,7 @@ fun MetrolistTheme(
         context.findActivity()?.window?.let { window ->
             WindowCompat.getInsetsController(window, view).apply {
                 isAppearanceLightStatusBars = lightStatusBars
-                isAppearanceLightNavigationBars = !darkTheme && !mlBackdropLight // MetroLoop: T31 light icons on the lyrics backdrop
+                isAppearanceLightNavigationBars = pageDarkIcons && !mlBackdropLight // MetroLoop: T31, T39
             }
         }
     }
@@ -205,4 +210,6 @@ fun Bitmap.extractThemeColor(): Color = ThemeColorExtractor().extractSeedColor(t
 internal object SystemBarAppearance {
     var imageOwners by mutableIntStateOf(0)
     var playerLightStatusBars by mutableStateOf<Boolean?>(null)
+    var homeLook by mutableStateOf<HomeLook?>(null) // MetroLoop: T39
+    var homePlayerOpen by mutableStateOf(false) // MetroLoop: T39
 }
