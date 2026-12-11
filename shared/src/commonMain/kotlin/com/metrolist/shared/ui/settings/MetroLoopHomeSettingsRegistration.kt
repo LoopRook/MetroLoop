@@ -120,7 +120,9 @@ internal fun SettingsPageRegistryBuilder.metroLoopHomeGroup(
         ) { settings.metroLoopHomeStyle = HomeStyle.valueOf(it) }
 
         when (style) {
-            HomeStyle.METROLIST -> Unit
+            HomeStyle.METROLIST -> {
+                Unit
+            }
 
             HomeStyle.HOME_A -> {
                 val themeA = settings.metroLoopHomeThemeA
