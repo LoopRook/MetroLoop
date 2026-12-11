@@ -1182,11 +1182,13 @@ fun MetrolistApp(
                                     LocalConfiguration.current.smallestScreenWidthDp < 600,
                             cover = homeCoverColor,
                         )
-                    SideEffect { // MetroLoop: T39
+                    // MetroLoop: T39
+                    SideEffect {
                         SystemBarAppearance.homeLook = homeLook
                         SystemBarAppearance.homePlayerOpen = isPlayerExpandedOrExpanding
                     }
-                    DisposableEffect(Unit) { // MetroLoop: T39
+                    // MetroLoop: T39
+                    DisposableEffect(Unit) {
                         onDispose {
                             SystemBarAppearance.homeLook = null
                             SystemBarAppearance.homePlayerOpen = false
@@ -2125,7 +2127,8 @@ fun MetrolistApp(
                         )
                     }
 
-                    HomeLookTheme(if (isPlayerExpandedOrExpanding) null else homeLook) { // MetroLoop: T39
+                    // MetroLoop: T39
+                    HomeLookTheme(if (isPlayerExpandedOrExpanding) null else homeLook) {
                         BottomSheetMenu(state = menuState)
                     }
 
