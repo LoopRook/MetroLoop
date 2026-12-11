@@ -366,7 +366,9 @@ fun BottomSheet(
                     if (morphCollapsedContainer) {
                         // MetroLoop: T40 keep collapsed mini player transparent over HomeBar, then fill smoothly as it lifts
                         val fillAlpha =
-                            if (style?.transparentWhenCollapsed == true) {
+                            if (style == null && progress <= 0f) {
+                                0f // MetroLoop: T41 no blank card at app start, before the mini player exists
+                            } else if (style?.transparentWhenCollapsed == true) {
                                 (progress / HOME_BAR_SHEET_FILL_END).coerceIn(0f, 1f)
                             } else {
                                 1f
