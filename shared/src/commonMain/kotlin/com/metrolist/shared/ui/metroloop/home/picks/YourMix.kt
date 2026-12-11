@@ -15,6 +15,9 @@ private const val LEADER_DAYS = 5
 private const val MIX_SIZE = 30
 private const val GROUP_SIZE = 10
 
+/** The most known songs the leader may have, top-ups included. */
+private const val LEADER_SONG_LIMIT = 15
+
 /** Up to nine artists, the most played first, then the most liked, then anyone played at all. */
 fun mixLeaders(facts: ListeningFacts): List<KnownArtist> {
     // An artist without a real ID has no page to open, so they can lead nothing.
@@ -74,8 +77,8 @@ data class YourMix(
 
 /**
  * About thirty songs: ten the leader is known by, ten by the other leaders, ten never played. A short group is
- * topped up from new songs first, then from the leader. Offline, only downloaded songs are used and [fresh] is
- * ignored.
+ * topped up from new songs first, then from the leader, who never has more than fifteen, then from the others.
+ * Offline, only downloaded songs are used and [fresh] is ignored.
  */
 fun buildMix(
     leader: KnownArtist,
@@ -110,13 +113,15 @@ fun buildMix(
     }
 
     val leaderPool = known.filter { isLeaderSong(it.song, leader) }
-    val leaderDraw = weightedPick(leaderPool, GROUP_SIZE, picksRandom(date, "mix-leader"))
+    val leaderSongs = weightedPick(leaderPool, LEADER_SONG_LIMIT, picksRandom(date, "mix-leader"))
+    val leaderDraw = leaderSongs.take(GROUP_SIZE)
     leaderDraw.forEach { choose(it.song, it.ids) }
 
     val otherIds = leaders.mapNotNullTo(HashSet()) { it.id.takeIf { id -> id.isNotBlank() && id != leader.id } }
     val otherPool =
         known.filter { !isChosen(it.song, it.ids) && it.song.artists.any { artist -> artist.id != null && artist.id in otherIds } }
-    val otherDraw = weightedPick(otherPool, GROUP_SIZE, picksRandom(date, "mix-others"))
+    val otherSongs = weightedPick(otherPool, MIX_SIZE, picksRandom(date, "mix-others"))
+    val otherDraw = otherSongs.take(GROUP_SIZE)
     otherDraw.forEach { choose(it.song, it.ids) }
 
     // Fresh arrives in order of fit. A song the owner already knows is not new, whatever ID it comes under.
@@ -134,24 +139,13 @@ fun buildMix(
     val newDraw = newPool.take(GROUP_SIZE)
     newDraw.forEach { choose(it, setOf(it.id)) }
 
-    val sizes = intArrayOf(leaderDraw.size, otherDraw.size, newDraw.size)
-    val pendingNew = ArrayDeque(newPool.drop(GROUP_SIZE))
-    val pendingLeader = leaderPool.filterNot { isChosen(it.song, it.ids) }
-    var pendingLeaderIndex = 0
-    for (group in sizes.indices) {
-        while (sizes[group] < GROUP_SIZE && chosen.size < MIX_SIZE) {
-            val nextNew = pendingNew.removeFirstOrNull()
-            if (nextNew != null) {
-                choose(nextNew, setOf(nextNew.id))
-                sizes[group]++
-                continue
-            }
-            val nextLeader = pendingLeader.getOrNull(pendingLeaderIndex) ?: break
-            pendingLeaderIndex++
-            if (isChosen(nextLeader.song, nextLeader.ids)) continue
-            choose(nextLeader.song, nextLeader.ids)
-            sizes[group]++
-        }
+    for (song in newPool.drop(GROUP_SIZE)) {
+        if (chosen.size >= MIX_SIZE) break
+        choose(song, setOf(song.id))
+    }
+    for (known in leaderSongs.drop(GROUP_SIZE) + otherSongs.drop(GROUP_SIZE)) {
+        if (chosen.size >= MIX_SIZE) break
+        if (!isChosen(known.song, known.ids)) choose(known.song, known.ids)
     }
 
     val ordered = spaceArtists(chosen.shuffled(picksRandom(date, "mix-order")), leader)

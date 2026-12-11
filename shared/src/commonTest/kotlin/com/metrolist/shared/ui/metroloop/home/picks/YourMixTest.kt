@@ -178,6 +178,21 @@ class YourMixTest {
         assertEquals(0, mix.newToYou)
     }
 
+    @Test
+    fun theLeaderNeverFillsMoreThanHalfAndTopUpsChangeDaily() {
+        val leader = KnownArtist("UCLeader", "Leader", null, 40, 40, 0)
+        val facts =
+            facts(
+                songs = (1..40).map { known(song("leader$it", "Leader $it", "Leader"), downloaded = true) },
+                artists = listOf(leader),
+            )
+        val days = (0 until 10).map { day.plus(it, DateTimeUnit.DAY) }
+        val mixes = days.map { buildMix(leader, listOf(leader), facts, emptyList(), it, offline = true) }
+        mixes.forEach { mix -> assertEquals(15, mix.songs.size) }
+        // Over ten days the songs come from the whole pool, not from the same few at its top.
+        assertTrue(mixes.flatMap { it.songs }.distinctBy { it.id }.size > 30)
+    }
+
     private fun facts(
         songs: List<KnownSong> = emptyList(),
         artists: List<KnownArtist> = emptyList(),
