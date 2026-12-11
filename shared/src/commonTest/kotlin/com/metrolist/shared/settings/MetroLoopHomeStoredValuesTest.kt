@@ -29,7 +29,7 @@ class MetroLoopHomeStoredValuesTest {
         assertEquals(HomeBarMaterial.FROSTED, settings.metroLoopHomeBarMaterialA)
         assertEquals(HomeBarMaterial.ACRYLIC, settings.metroLoopHomeBarMaterialB)
         assertEquals(OpenedPageTabs.SHRINK_NOW, settings.metroLoopHomeOpenedTabs)
-        assertEquals(true, settings.metroLoopHomeBarNames)
+        assertEquals(false, settings.metroLoopHomeBarNames)
         for (key in HOME_KEYS) {
             assertNull(map.getIntOrNull(key), key)
             assertNull(map.getLongOrNull(key), key)
@@ -83,7 +83,7 @@ class MetroLoopHomeStoredValuesTest {
         settings.metroLoopHomeBarMaterialA = HomeBarMaterial.MICA
         settings.metroLoopHomeBarMaterialB = HomeBarMaterial.SOLID
         settings.metroLoopHomeOpenedTabs = OpenedPageTabs.HIDE
-        settings.metroLoopHomeBarNames = false
+        settings.metroLoopHomeBarNames = true
         assertEquals(before, MetroLoopPresets.detect(settings.metroLoopStyleOptions()))
         for (key in HOME_KEYS) {
             assertFalse(key in METROLOOP_STYLE_KEYS, key)
