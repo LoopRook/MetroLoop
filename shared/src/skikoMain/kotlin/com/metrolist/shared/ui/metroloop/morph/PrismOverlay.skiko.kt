@@ -16,4 +16,5 @@ actual fun Modifier.metroLoopPrismOverlay(
     primary: Color,
     accent: Color,
     enabled: Boolean,
+    fadeInEnd: Float,
 ): Modifier = this

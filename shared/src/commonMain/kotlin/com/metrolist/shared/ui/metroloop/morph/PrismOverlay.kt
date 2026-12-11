@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.Color
  * @param progress read in the draw phase only; the sheet's expansion (0..1).
  * @param origin where the wave starts, as a fraction of this node's size (0..1 on each axis).
  * @param enabled false (or no shader support) returns the modifier unchanged.
+ * @param fadeInEnd progress at which the wave reaches full strength; 0 starts it at full strength.
  *
  * Android needs API 33+ and a shader that compiles; skiko targets are no-ops for now.
  */
@@ -24,4 +25,5 @@ expect fun Modifier.metroLoopPrismOverlay(
     primary: Color,
     accent: Color,
     enabled: Boolean,
+    fadeInEnd: Float = 0f,
 ): Modifier

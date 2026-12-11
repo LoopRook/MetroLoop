@@ -212,7 +212,7 @@ fun <T> HomeBar(
                             Modifier
                         },
                     ).clip(barShape)
-                    .drawBackdrop(backdrop, paint)
+                    .drawBackdrop(backdrop, paint, pageColor = look.background)
                     .background(paint.base),
         ) {
             if (material == HomeBarMaterial.ACRYLIC && paint.liveBlur > 0.dp) {
@@ -372,7 +372,10 @@ private fun AcrylicGrain(modifier: Modifier = Modifier) {
     )
 }
 
-/** One small tile of white noise, made once and repeated over the Acrylic bar at [ACRYLIC_GRAIN_ALPHA]. */
+/**
+ * One small tile, made once and repeated over the Acrylic bar at [ACRYLIC_GRAIN_ALPHA]. As in the picture's noise, every
+ * speck is white and only its strength varies, gathered around the middle, so the grain is felt more than seen.
+ */
 private fun grainTile(): ImageBitmap {
     val side = GRAIN_TILE_PX
     val bitmap = ImageBitmap(side, side)
@@ -381,8 +384,8 @@ private fun grainTile(): ImageBitmap {
     val random = Random(GRAIN_SEED)
     for (y in 0 until side) {
         for (x in 0 until side) {
-            val level = random.nextFloat()
-            paint.color = Color(level, level, level, 1f)
+            val strength = (random.nextFloat() + random.nextFloat() + random.nextFloat()) / 3f
+            paint.color = Color.White.copy(alpha = strength)
             canvas.drawRect(x.toFloat(), y.toFloat(), x + 1f, y + 1f, paint)
         }
     }
@@ -399,7 +402,7 @@ private const val MICA_IMAGE_SCALE_Y = 2.2f
 private const val MICA_BLUR_DECODE_PX = 160
 private const val MICA_FALLBACK_DECODE_PX = 24
 
-/** Acrylic's fine grain, from the `.bar0.acr:before` rule: one repeated noise image at 9%. */
+/** Acrylic's fine grain, from the `.bar0.acr:before` rule: one repeated image of white specks at 9%. */
 private const val ACRYLIC_GRAIN_ALPHA = 0.09f
-private const val GRAIN_TILE_PX = 32
+private const val GRAIN_TILE_PX = 64
 private const val GRAIN_SEED = 0x1415
