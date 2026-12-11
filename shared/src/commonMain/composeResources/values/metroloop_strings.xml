@@ -118,4 +118,23 @@
     <string name="metroloop_home_opened_tabs_stay">Stay</string>
     <string name="metroloop_home_opened_tabs_shrink_on_scroll">Shrink on scroll</string>
     <string name="metroloop_home_opened_tabs_hide">Hide</string>
+    <!-- T48: icons only in the bottom bar (debug builds only). -->
+    <string name="metroloop_home_bar_names">Tab names</string>
+    <string name="metroloop_home_bar_names_desc">Off shows only the icons and makes the bar lower.</string>
+    <!-- T44: reasons for the three picks under "Three for today". -->
+    <plurals name="metroloop_pick_few_songs">
+        <item quantity="one">You only know %1$d song by %2$s</item>
+        <item quantity="other">You only know %1$d songs by %2$s</item>
+    </plurals>
+    <string name="metroloop_pick_fans_also_like">%1$s fans like %2$s</string>
+    <string name="metroloop_pick_played_a_lot">You played this a lot, but not lately</string>
+    <string name="metroloop_pick_from_recap">From your %1$d Recap</string>
+    <string name="metroloop_pick_youtube_forgotten">You haven't played this in a while</string>
+    <string name="metroloop_pick_liked_not_recent">You liked this, but haven't played it lately</string>
+    <!-- T45: reasons for New this week. -->
+    <string name="metroloop_release_reason_played_a_lot">New from %1$s, who you play a lot</string>
+    <string name="metroloop_release_reason_played">New from %1$s, who you've played</string>
+    <string name="metroloop_release_reason_liked_songs">By %1$s. You've liked their songs</string>
+    <string name="metroloop_release_reason_similar">%1$s fans like %2$s</string>
+    <string name="metroloop_release_reason_on_youtube">New on YouTube Music</string>
 </resources>

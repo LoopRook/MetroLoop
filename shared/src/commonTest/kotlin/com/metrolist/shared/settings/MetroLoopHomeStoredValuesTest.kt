@@ -29,6 +29,7 @@ class MetroLoopHomeStoredValuesTest {
         assertEquals(HomeBarMaterial.FROSTED, settings.metroLoopHomeBarMaterialA)
         assertEquals(HomeBarMaterial.ACRYLIC, settings.metroLoopHomeBarMaterialB)
         assertEquals(OpenedPageTabs.SHRINK_NOW, settings.metroLoopHomeOpenedTabs)
+        assertEquals(true, settings.metroLoopHomeBarNames)
         for (key in HOME_KEYS) {
             assertNull(map.getIntOrNull(key), key)
             assertNull(map.getLongOrNull(key), key)
@@ -82,6 +83,7 @@ class MetroLoopHomeStoredValuesTest {
         settings.metroLoopHomeBarMaterialA = HomeBarMaterial.MICA
         settings.metroLoopHomeBarMaterialB = HomeBarMaterial.SOLID
         settings.metroLoopHomeOpenedTabs = OpenedPageTabs.HIDE
+        settings.metroLoopHomeBarNames = false
         assertEquals(before, MetroLoopPresets.detect(settings.metroLoopStyleOptions()))
         for (key in HOME_KEYS) {
             assertFalse(key in METROLOOP_STYLE_KEYS, key)
@@ -102,6 +104,7 @@ class MetroLoopHomeStoredValuesTest {
         assertEquals("metroloop_home_bar_material_a", com.metrolist.shared.constants.MetroLoopHomeBarMaterialAKey)
         assertEquals("metroloop_home_bar_material_b", com.metrolist.shared.constants.MetroLoopHomeBarMaterialBKey)
         assertEquals("metroloop_home_opened_tabs", com.metrolist.shared.constants.MetroLoopHomeOpenedTabsKey)
+        assertEquals("metroloop_home_bar_names", com.metrolist.shared.constants.MetroLoopHomeBarNamesKey)
     }
 
     private companion object {
@@ -119,6 +122,7 @@ class MetroLoopHomeStoredValuesTest {
                 "metroloop_home_bar_material_a",
                 "metroloop_home_bar_material_b",
                 "metroloop_home_opened_tabs",
+                "metroloop_home_bar_names",
             )
     }
 }

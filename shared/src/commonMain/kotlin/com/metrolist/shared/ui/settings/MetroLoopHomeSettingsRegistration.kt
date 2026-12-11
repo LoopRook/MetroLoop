@@ -296,6 +296,12 @@ private fun SettingsGroupRegistryBuilder.homeBarRows(
         choices = shapeChoices,
         selectedChoiceId = barShape.name,
     ) { settings.metroLoopHomeBarShape = HomeBarShape.valueOf(it) }
+    switch(
+        id = "metroloopHomeBarNames", // MetroLoop: T48
+        title = stringResource(Res.string.metroloop_home_bar_names),
+        description = stringResource(Res.string.metroloop_home_bar_names_desc),
+        checked = settings.metroLoopHomeBarNames,
+    ) { settings.metroLoopHomeBarNames = it }
     choice(
         id = materialId,
         title = stringResource(Res.string.metroloop_home_bar_material),

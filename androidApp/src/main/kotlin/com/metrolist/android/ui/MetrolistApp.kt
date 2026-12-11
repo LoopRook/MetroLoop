@@ -943,8 +943,8 @@ fun MetrolistApp(
                         available: Offset,
                         source: NestedScrollSource,
                     ): Offset {
-                        // Compose counts a finger moving up as positive; the fold counts pulling the page down as positive.
-                        tabsFolding.onScroll(consumedY = -consumed.y, leftoverY = -available.y)
+                        // Both count a finger moving down, towards the start of the page, as positive.
+                        tabsFolding.onScroll(consumedY = consumed.y, leftoverY = available.y)
                         return Offset.Zero
                     }
                 }
@@ -1037,7 +1037,8 @@ fun MetrolistApp(
             } else {
                 MiniPlayerHeight
             }
-        val homeBarTabsHeight = homeBarTabsHeight(LocalDensity.current) // MetroLoop: T40
+        val homeBarNames = Settings.shared.metroLoopHomeBarNames // MetroLoop: T48
+        val homeBarTabsHeight = homeBarTabsHeight(LocalDensity.current, homeBarNames) // MetroLoop: T40, T48
         val homeBarTabsTarget = if (shouldShowNavigationBar) 1f else 0f // MetroLoop: T40
         // MetroLoop: T40 read the animated value only where layout is measured, never in composition
         val homeBarLayoutAt = { tabsShown: Float ->
@@ -1685,6 +1686,7 @@ fun MetrolistApp(
                                                     } else {
                                                         null
                                                     },
+                                                showNames = homeBarNames, // MetroLoop: T48
                                             )
                                         }
                                     } else {

@@ -26,6 +26,9 @@ val HomeBarEdgeTopCornerRadius: Dp = 26.dp
 /** Standard height of the tabs strip, matching `.bar0 .nav` (74 dp). */
 val HomeBarTabsHeight: Dp = 74.dp
 
+/** Height of the tabs strip with icons only: a 48 dp touch target and 6 dp under it. */
+val HomeBarIconTabsHeight: Dp = 54.dp
+
 /** Side of the Home button the folded bar keeps at its start, also the smallest a touch target may be. */
 val HomeBarHomeButtonSize: Dp = 48.dp
 
@@ -43,10 +46,14 @@ val HomeBarSheetCoverHeadroom: Dp = 96.dp
 
 /**
  * Height of the tabs strip for the current font scale: stays at [HomeBarTabsHeight] up to large text sizes and grows
- * only when scaled typography needs extra vertical room.
+ * only when scaled typography needs extra vertical room. Without [names] there is no text to make room for.
  */
-fun homeBarTabsHeight(density: Density): Dp =
+fun homeBarTabsHeight(
+    density: Density,
+    names: Boolean = true,
+): Dp =
     with(density) {
+        if (!names) return HomeBarIconTabsHeight
         maxOf(HomeBarTabsHeight, 4.dp + 25.dp + 2.dp + 15.sp.toDp() + 11.dp + 4.dp)
     }
 

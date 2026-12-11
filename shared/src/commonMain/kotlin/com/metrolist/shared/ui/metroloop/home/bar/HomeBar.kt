@@ -112,6 +112,8 @@ val LocalHomeBarMiniPlayerStyle: ProvidableCompositionLocal<HomeBarMiniPlayerSty
  *
  * [homeItem] is the Home tab when this page folds its tabs: the bar keeps a 48 dp button at its start that fades in as
  * they fold, so Home stays reachable with the player beside it or with nothing playing at all.
+ *
+ * Without [showNames] the tabs are icons only, and screen readers still get each name. [tabsHeight] must match.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -134,6 +136,7 @@ fun <T> HomeBar(
     itemModifier: @Composable (T) -> Modifier,
     backdrop: LiveBackdrop? = null,
     homeItem: AdaptiveNavigationItem<T>? = null,
+    showNames: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val latestTabsShown = rememberUpdatedState(tabsShown)
@@ -267,8 +270,10 @@ fun <T> HomeBar(
                     Modifier
                         .align(Alignment.BottomStart)
                         .padding(bottom = if (shape == HomeBarShape.EDGE) safeSystemBottom else 0.dp)
-                        .size(HomeBarHomeButtonSize)
-                        .graphicsLayer { alpha = ((1f - tabsShown()) * 2f).coerceIn(0f, 1f) }
+                        .size(
+                            width = HomeBarHomeButtonSize,
+                            height = if (hasMusic) maxOf(miniPlayerHeight, HomeBarHomeButtonSize) else HomeBarHomeButtonSize,
+                        ).graphicsLayer { alpha = ((1f - tabsShown()) * 2f).coerceIn(0f, 1f) }
                         .focusProperties { canFocus = homeEnabled }
                         .then(if (homeEnabled) Modifier else Modifier.clearAndSetSemantics {})
                         .clickable(
@@ -322,7 +327,7 @@ fun <T> HomeBar(
                         .align(Alignment.TopCenter)
                         .fillMaxWidth()
                         .height(tabsHeight)
-                        .padding(top = 4.dp, bottom = 11.dp),
+                        .padding(top = if (showNames) 4.dp else 0.dp, bottom = if (showNames) 11.dp else 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 items.forEach { item ->
@@ -350,10 +355,11 @@ fun <T> HomeBar(
                     ) {
                         Icon(
                             imageVector = if (selected) item.selectedIcon else item.icon,
-                            contentDescription = null,
+                            contentDescription = if (showNames) null else item.label,
                             tint = tint,
                             modifier = Modifier.size(25.dp),
                         )
+                        if (!showNames) return@Column
                         Spacer(Modifier.height(2.dp))
                         Text(
                             text = item.label,
