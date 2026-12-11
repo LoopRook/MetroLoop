@@ -38,6 +38,7 @@ import com.metrolist.shared.state.SongLikeState
 import com.metrolist.shared.state.SongMetadataState
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.icons.SongStatusIcons
+import com.metrolist.shared.ui.metroloop.home.songBadgeTint // MetroLoop: T39
 import org.jetbrains.compose.resources.stringResource
 
 val LocalDownloadedSongIds = compositionLocalOf<Set<String>> { emptySet() }
@@ -47,7 +48,7 @@ fun ExplicitBadge(modifier: Modifier = Modifier) {
     Icon(
         imageVector = SongStatusIcons.Explicit,
         contentDescription = stringResource(Res.string.explicit),
-        tint = Color.Unspecified,
+        tint = songBadgeTint(), // MetroLoop: T39
         modifier = modifier.offset(y = 1.dp).size(13.dp),
     )
 }
@@ -170,7 +171,7 @@ fun SongStatusBadges(
             Icon(
                 imageVector = SongStatusIcons.Liked,
                 contentDescription = stringResource(Res.string.liked),
-                tint = Color.Unspecified,
+                tint = songBadgeTint(liked = true), // MetroLoop: T39
                 modifier = Modifier.offset(y = 1.dp).size(13.dp),
             )
         }
@@ -178,7 +179,7 @@ fun SongStatusBadges(
             Icon(
                 imageVector = SongStatusIcons.Saved,
                 contentDescription = stringResource(Res.string.saved_to_library),
-                tint = Color.Unspecified,
+                tint = songBadgeTint(), // MetroLoop: T39
                 modifier = Modifier.offset(y = 1.dp).size(10.dp),
             )
         }
@@ -186,7 +187,7 @@ fun SongStatusBadges(
             Icon(
                 imageVector = SongStatusIcons.Downloaded,
                 contentDescription = stringResource(Res.string.downloaded),
-                tint = Color.Unspecified,
+                tint = songBadgeTint(), // MetroLoop: T39
                 modifier = Modifier.offset(y = 1.dp).size(11.dp),
             )
         }

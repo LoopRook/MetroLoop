@@ -270,4 +270,42 @@ class HomeLookTest {
         assertTrue(appUsesCustomFont(FontOption.GOOGLE_SANS, androidActiveFontId = "", androidCustomFontFile = ""))
         assertTrue(appUsesCustomFont(FontOption.SYSTEM, androidActiveFontId = "", androidCustomFontFile = "custom.ttf"))
     }
+
+    private fun everyLook(): List<HomeLook> =
+        buildList {
+            val walls = listOf("#f6efe2", "#b9c8da", "#1c6b45", "#808080", "#e4354a", "#ffffff", "#000000", "#2f3a52").map(::hex)
+            for (theme in listOf(HomeThemeChoice.LIGHT, HomeThemeChoice.DARK)) {
+                add(resolveHomeLook(input(HomeStyle.HOME_A, themeA = theme)))
+                add(resolveHomeLook(input(HomeStyle.HOME_B, themeB = theme)))
+            }
+            for (wall in walls) {
+                add(resolveHomeLook(input(HomeStyle.HOME_A, themeA = HomeThemeChoice.CUSTOM, backgroundA = wall)))
+                add(resolveHomeLook(input(HomeStyle.HOME_B, themeB = HomeThemeChoice.CUSTOM, wallB = wall)))
+                add(resolveHomeLook(input(HomeStyle.HOME_B, themeB = HomeThemeChoice.FROM_COVER, cover = wall)))
+            }
+        }
+
+    @Test
+    fun songMarksReadOnThePageAndEveryCard() {
+        for (look in everyLook()) {
+            val scheme = look.toColorScheme(base)
+            val surfaces =
+                listOf(scheme.surface, scheme.surfaceContainerLow, scheme.surfaceContainer, scheme.surfaceContainerHigh, scheme.surfaceContainerHighest)
+            for (surface in surfaces) {
+                for (liked in listOf(true, false)) {
+                    val ratio = contrastRatio(look.badgeTint(liked), surface)
+                    assertTrue(ratio >= 2.95, "${look.style} ${look.background} on $surface liked=$liked: $ratio")
+                }
+            }
+        }
+    }
+
+    @Test
+    fun aSliderTrackShowsOnTheCardItSitsOn() {
+        for (look in everyLook()) {
+            val scheme = look.toColorScheme(base)
+            val ratio = contrastRatio(scheme.secondaryContainer, scheme.surfaceContainerHighest)
+            assertTrue(ratio >= 1.15, "${look.style} ${look.background}: $ratio")
+        }
+    }
 }

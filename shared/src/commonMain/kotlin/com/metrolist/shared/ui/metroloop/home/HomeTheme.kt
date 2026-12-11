@@ -106,8 +106,8 @@ fun HomeLook.toColorScheme(base: ColorScheme): ColorScheme {
     )
 }
 
-private const val PRIMARY_CONTAINER_SHARE = 0.20f
-private const val SECONDARY_CONTAINER_SHARE = 0.14f
+private const val PRIMARY_CONTAINER_SHARE = 0.24f
+private const val SECONDARY_CONTAINER_SHARE = 0.22f
 private const val OUTLINE_SHARE = 0.45f
 private const val OUTLINE_VARIANT_SHARE = 0.18f
 private const val SURFACE_VARIANT_SHARE = 0.10f
@@ -115,7 +115,7 @@ private const val CONTAINER_LOWEST_SHARE = 0.03f
 private const val CONTAINER_LOW_SHARE = 0.05f
 private const val CONTAINER_SHARE = 0.07f
 private const val CONTAINER_HIGH_SHARE = 0.10f
-private const val CONTAINER_HIGHEST_SHARE = 0.13f
+internal const val CONTAINER_HIGHEST_SHARE = 0.13f
 private const val SURFACE_DIM_SHARE = 0.08f
 private const val SURFACE_BRIGHT_SHARE = 0.08f
 

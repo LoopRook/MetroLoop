@@ -346,6 +346,13 @@ Merge notes: the function and the choice are in `MetroLoopSettingsRegistration.k
 | 72 | Imports `ManualSkipSignal`. |
 | 1121, 1126 | Marks next and previous as manual skips, so the transition does not treat them as a track end. |
 
+### Song marks (T39)
+
+| File | Purpose (`// MetroLoop: T39`) |
+|---|---|
+| `shared/.../ui/components/Badges.kt`, `ui/menu/SheetMediaMenu.kt`, `ui/screens/ArtistScreen.kt`, `androidApp/.../ui/components/HomeScreenItems.kt` | The heart, library, download and explicit icons take `songBadgeTint(...)` instead of `Color.Unspecified`. It is unspecified while no home style is active, so Metrolist is unchanged. |
+| `shared/.../ui/components/SpeedDialGrid.kt` | The marks on a speed dial tile sit on artwork, so they are drawn with `LocalHomeLook` set to null and keep their light colours. |
+
 ### `androidApp/src/main/kotlin/com/metrolist/android/playback/`: `AndroidPlaybackPlayer.kt`, `AudioPositionDiagnostics.kt`, `SilenceSkippingSupport.kt`, `TimestampAudioOutput.kt` (Automix B4)
 
 All tagged `// MetroLoop: Automix B4`; all read-only additions, nothing upstream computes changed.
