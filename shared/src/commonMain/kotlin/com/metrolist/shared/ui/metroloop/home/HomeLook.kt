@@ -95,14 +95,14 @@ fun activeHomeStyle(
     uprightPhone: Boolean,
 ): HomeStyle = if (debugBuild && uprightPhone) stored else HomeStyle.METROLIST
 
-/** Resolves one style's colours. Pure: the same input always gives the same look. */
+/**
+ * Resolves one style's colours. Pure: the same input always gives the same look. Metrolist never reads the result; it
+ * resolves Style A's light page so callers stay total.
+ */
 fun resolveHomeLook(input: HomeLookInput): HomeLook =
     when (input.style) {
         HomeStyle.HOME_B -> resolveStyleB(input)
-        // Metrolist draws its own theme and never reads this; resolving Style A's light page keeps the callers total.
-        HomeStyle.METROLIST,
-        HomeStyle.HOME_A,
-        -> resolveStyleA(input)
+        HomeStyle.METROLIST, HomeStyle.HOME_A -> resolveStyleA(input)
     }
 
 /** The theme after SYSTEM and an absent cover are settled. */
@@ -132,22 +132,18 @@ private fun resolveStyleA(input: HomeLookInput): HomeLook {
             else -> InkALight
         }
     val isDark = ink.luminance() > background.luminance()
+    // A bright cover would swallow white text; the pictures show the tint darkened until it does not.
+    val darkenedTop = darkenUntilReadable(input.cover ?: TintDarkA, InkALight, TEXT_CONTRAST)
     val backgroundTop =
         when (theme) {
             HomeThemeChoice.LIGHT -> input.cover?.let { mixSrgb(it, TintLightA, COVER_SHARE_TOP_A) } ?: TintLightA
-            // A bright cover would swallow white text; the pictures show the tint darkened until it does not.
-            HomeThemeChoice.FROM_COVER -> darkenUntilReadable(input.cover ?: TintDarkA, InkALight, TEXT_CONTRAST)
+            HomeThemeChoice.FROM_COVER -> darkenedTop
             HomeThemeChoice.CUSTOM -> background
             else -> TintDarkA
         }
     val accent =
         when (theme) {
-            HomeThemeChoice.CUSTOM ->
-                when (input.letteringA) {
-                    HomeLettering.PLAIN -> AdjustedColor(ink, false)
-                    HomeLettering.FROM_COVER -> input.cover?.let { moveUntilReadable(it, background, TEXT_CONTRAST) } ?: AdjustedColor(ink, false)
-                    HomeLettering.OWN -> moveUntilReadable(input.letteringColorA, background, TEXT_CONTRAST)
-                }
+            HomeThemeChoice.CUSTOM -> letteringAccentA(input, background, ink)
             else -> AdjustedColor(ink, false)
         }
     val panel = if (isDark) PanelDarkA else PanelLightA
@@ -169,6 +165,18 @@ private fun resolveStyleA(input: HomeLookInput): HomeLook {
         adjusted = theme == HomeThemeChoice.CUSTOM && accent.changed,
     )
 }
+
+/** Style A's Custom accent: the ink, the cover through the readability walk, or the colour the owner picked. */
+private fun letteringAccentA(
+    input: HomeLookInput,
+    background: Color,
+    ink: Color,
+): AdjustedColor =
+    when (input.letteringA) {
+        HomeLettering.PLAIN -> AdjustedColor(ink, false)
+        HomeLettering.FROM_COVER -> input.cover?.let { moveUntilReadable(it, background, TEXT_CONTRAST) } ?: AdjustedColor(ink, false)
+        HomeLettering.OWN -> moveUntilReadable(input.letteringColorA, background, TEXT_CONTRAST)
+    }
 
 private fun resolveStyleB(input: HomeLookInput): HomeLook {
     val theme = effectiveTheme(input.themeB, input.systemDark, input.cover)

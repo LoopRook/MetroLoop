@@ -61,11 +61,12 @@ class HomeLookTest {
         for (style in listOf(HomeStyle.HOME_A, HomeStyle.HOME_B)) {
             for (systemDark in listOf(true, false)) {
                 val chosen = if (systemDark) HomeThemeChoice.DARK else HomeThemeChoice.LIGHT
-                assertEquals(
-                    resolveHomeLook(input(style, themeA = chosen, themeB = chosen)),
-                    resolveHomeLook(input(style, themeA = HomeThemeChoice.SYSTEM, themeB = HomeThemeChoice.SYSTEM, systemDark = systemDark)),
-                    "$style, systemDark $systemDark",
-                )
+                val explicit = resolveHomeLook(input(style, themeA = chosen, themeB = chosen))
+                val system =
+                    resolveHomeLook(
+                        input(style, themeA = HomeThemeChoice.SYSTEM, themeB = HomeThemeChoice.SYSTEM, systemDark = systemDark),
+                    )
+                assertEquals(explicit, system, "$style, systemDark $systemDark")
             }
         }
     }
@@ -113,9 +114,15 @@ class HomeLookTest {
 
     @Test
     fun heartStaysRedUnlessTheWallHidesIt() {
-        val blue = resolveHomeLook(input(HomeStyle.HOME_B, themeB = HomeThemeChoice.CUSTOM, wallB = hex("#b9c8da"), accentB = hex("#2462d6")))
+        val blue =
+            resolveHomeLook(
+                input(HomeStyle.HOME_B, themeB = HomeThemeChoice.CUSTOM, wallB = hex("#b9c8da"), accentB = hex("#2462d6")),
+            )
         assertEquals(hex("#e4354a"), blue.heart)
-        val red = resolveHomeLook(input(HomeStyle.HOME_B, themeB = HomeThemeChoice.CUSTOM, wallB = hex("#e4354a"), accentB = hex("#2462d6")))
+        val red =
+            resolveHomeLook(
+                input(HomeStyle.HOME_B, themeB = HomeThemeChoice.CUSTOM, wallB = hex("#e4354a"), accentB = hex("#2462d6")),
+            )
         assertEquals(red.ink, red.heart)
     }
 

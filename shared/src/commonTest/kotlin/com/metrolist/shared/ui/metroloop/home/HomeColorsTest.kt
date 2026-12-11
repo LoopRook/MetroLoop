@@ -12,14 +12,10 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class HomeColorsTest {
-    private fun hex(value: String): Color {
-        val digits = value.removePrefix("#")
-        return Color(("ff$digits").toLong(16))
-    }
+    private fun hex(value: String): Color = Color(("ff${value.removePrefix("#")}").toLong(16))
 
     @Test
-    fun mixesInSrgbLikeThePictures() =
-        assertEquals(hex("#e7e7e8"), mixSrgb(hex("#c9cacb"), Color.White, 0.45f))
+    fun mixesInSrgbLikeThePictures() = assertEquals(hex("#e7e7e8"), mixSrgb(hex("#c9cacb"), Color.White, 0.45f))
 
     @Test
     fun readableLetteringIsLeftAlone() =

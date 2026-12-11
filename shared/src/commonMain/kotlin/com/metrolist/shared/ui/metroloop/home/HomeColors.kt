@@ -103,7 +103,10 @@ fun darkenUntilReadable(
     return Color.Black
 }
 
-/** Style A's backgrounds, in the order the settings row lists them: light grey, white, cream, sage, pale blue, pale pink, navy, forest, near black. */
+/**
+ * Style A's backgrounds, in the order the settings row lists them: light grey, white, cream, sage, pale blue, pale pink,
+ * navy, forest, near black.
+ */
 val BACKGROUNDS_A: List<Color> =
     listOf(
         Color(0xFFF3F3F5),
