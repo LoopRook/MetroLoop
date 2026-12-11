@@ -1130,6 +1130,7 @@ fun MetrolistApp(
 
         var tvAppHasFocus by remember { mutableStateOf(false) }
         val homeBSlots = remember { HomeBSlots() } // MetroLoop: T49
+        val homeBOn = homeLook?.style == HomeStyle.HOME_B // MetroLoop: T49
         NavigationContentProvider(
             miniPlayerContentInset,
             LocalTvAppHasFocus provides { tvAppHasFocus },
@@ -1186,8 +1187,8 @@ fun MetrolistApp(
                     }
                     if (showAccountMenu) {
                         AccountMenu(
-                            onNavigateToHistory = if (homeLook?.style == HomeStyle.HOME_B) ({ navigator.navigate(Screen.History) }) else null, // MetroLoop: T49
-                            afterMenuContent = if (homeLook?.style == HomeStyle.HOME_B) rememberHomeBAccountExtras(navigator) else null, // MetroLoop: T49
+                            onNavigateToHistory = if (homeBOn) ({ navigator.navigate(Screen.History) }) else null, // MetroLoop: T49
+                            afterMenuContent = if (homeBOn) rememberHomeBAccountExtras(navigator) else null, // MetroLoop: T49
                             onClose = { showAccountMenu = false },
                             onNavigateToLogin = { navigator.navigate(Screen.Login) },
                             onNavigateToTokenLogin = { navigator.navigate(Screen.TokenLogin) },

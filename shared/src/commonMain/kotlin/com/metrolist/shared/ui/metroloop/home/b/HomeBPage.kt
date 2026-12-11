@@ -104,6 +104,7 @@ fun HomeBPage(
     accountButton: @Composable (Modifier) -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
+        val viewportHeight = maxHeight
         val metrics = remember(maxWidth) { homeBMetrics(maxWidth.value) }
         val density = LocalDensity.current
         val sections = remember(state.mix, state.today, state.releases, state.web, top) { homeBSections(state, top) }
@@ -122,7 +123,7 @@ fun HomeBPage(
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .heightIn(min = maxHeight)
+                    .heightIn(min = viewportHeight)
                     .height(statusInset + metrics.dp(contentEnd) + bottomInset)
                     .homeBBackground(look, pxPerUnit),
             ) {
