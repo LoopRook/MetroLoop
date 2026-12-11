@@ -109,7 +109,7 @@ Merge note: upstream's native repeat-one (`setRepeatOne`, `repeatLoopCount`) nee
 | 460 | Clears the mirrored window when the connection is torn down. |
 | 767 | Collects the service flow into the mirrored value. |
 
-### `androidApp/src/main/kotlin/com/metrolist/android/ui/MetrolistApp.kt` (MetroLoop morph, T39)
+### `androidApp/src/main/kotlin/com/metrolist/android/ui/MetrolistApp.kt` (MetroLoop morph, T39, T40)
 
 | Lines | Purpose |
 |---|---|
@@ -117,6 +117,20 @@ Merge note: upstream's native repeat-one (`setRepeatOne`, `repeatLoopCount`) nee
 | 1127 | Reads the resolved MetroLoop style for the player sheet. |
 | 1935 | Adds `.metroLoopPrismOverlay(...)` to the player sheet, starting at the mini player's centre and only while `0 < progress < 1`. |
 | T39 (`// MetroLoop: T39`) | Imports `SystemBarAppearance`, `HomeLookTheme`, `rememberHomeLook`; resolves `homeLook` once from `homeCoverColor` and upright-phone checks, publishes `homeLook` and `isPlayerExpandedOrExpanding` into `SystemBarAppearance`, wraps `MetrolistNavigationScaffold` via `HomeLookTheme(homeLook, ...)` with `containerColor = homeLook?.background ?: ...`, and wraps `BottomSheetMenu` in `HomeLookTheme(if (isPlayerExpandedOrExpanding) null else homeLook)`. The two pure black top bar colours apply only while `homeLook == null`. |
+| T40 (`// MetroLoop: T40`) | Imports `previewThumbnailUrl`, `HomeStyle`, and the `home.bar` API; computes `homeBarLayout`, `homeBarPaint` (`liveBlur = false`), and `homeBarMiniPlayerStyle` when `homeLook != null`; derives `miniPlayerHeight` (MODERN), `miniPlayerCollapsedBound`, `miniPlayerContentInset`, `floatingActionsMinInset`, and snackbar bottom padding from `homeBarLayout`; passes `HomeBar` through `MetrolistNavigationScaffold`'s `customBottomBar` slot (reading sheet value and progress in layout/draw); clips `BottomSheet` at `homeBarLayout.miniPlayerBottom` while `progress <= 0f`; and provides `LocalInHomeBar` and `LocalHomeBarMiniPlayerStyle` around `MiniPlayer` inside `collapsedContent` without wrapping the player sheet in `HomeLookTheme`. |
+
+### `androidApp/src/main/kotlin/com/metrolist/android/ui/Navigation.kt` (T40)
+
+| Hook | Purpose |
+|---|---|
+| `customBottomBar` parameter, `useFloatingNavigation`, and `AdaptiveNavigationScaffold(..., customBottomBar = customBottomBar)` (`// MetroLoop: T40`) | Passes an optional bottom bar slot through to `AdaptiveNavigationScaffold`, reusing `items`, `selectedKey`, `onSelect`, and `itemModifier` (keeping Search's long press and TalkBack action). While non-null, disables `floatingNavigationItems()` reordering so the tabs follow `visibleNavigationItems()` (Home, Search, Library) and honour show/hide settings. |
+
+### `androidApp/src/main/kotlin/com/metrolist/android/ui/components/MiniPlayer.kt` (T40)
+
+| Hook | Purpose |
+|---|---|
+| Imports of `HomeBarShape`, bar geometry constants, `LocalInHomeBar`, `LocalHomeBarMiniPlayerStyle` (`// MetroLoop: T40`) | Read home bar state and ink via composition locals without wrapping the player sheet in `HomeLookTheme`. |
+| `MiniPlayer`, `MiniPlayerCard`, `ModernMiniPlayerContent` (`// MetroLoop: T40`) | While `LocalInHomeBar.current` is true, forces Metrolist's MODERN layout at the bar's width (12 dp horizontal padding for Floating, 0 dp for Edge), suppresses blurred/gradient/solid-black mini player backgrounds, drops card elevation and border, passes `paint.base` and `transparentWhenCollapsed = true` to `PlayerSheetSurface`, and uses `paint.ink` / `paint.inkSoft` for text, progress ring, and actions. Leaves every gesture and TalkBack action untouched. |
 
 ### `androidApp/src/main/kotlin/com/metrolist/android/ui/player/AndroidPlayerPlatform.kt` (T12, T14b)
 
@@ -153,16 +167,30 @@ Merge note: upstream's native repeat-one (`setRepeatOne`, `repeatLoopCount`) nee
 | T33 | Timeline colour source: the `MetroLoopTimelineColorsKey` import (`// MetroLoop: T33 Timeline colour source key`) and one property after the blur one, `metroLoopTimelineColors` (`TimelineColorSource`, default `ALBUM_ART`, `// MetroLoop: T33`). A new key with no migration, outside the presets. |
 | T38 | Timeline picked colour: the `MetroLoopTimelineOneColorKey` import and one property after it, `metroLoopTimelineOneColor` (`Long`, default `0L`, same format as `selectedThemeColor`). The fork settings reuse `ThemeSeedColorSetting` and the backdrop reuses `parseThemeSeedColor`. |
 | T39 | Home styles: eight imports (`// MetroLoop: T39 home style keys`) and one block of eight properties after `metroLoopTimelineOneColor`: `metroLoopHomeStyle` (`HomeStyle`, default `METROLIST`), `metroLoopHomeThemeA` and `metroLoopHomeThemeB` (`HomeThemeChoice`, `LIGHT`), `metroLoopHomeBackgroundA`, `metroLoopHomeLetteringA` (`HomeLettering`, `PLAIN`), `metroLoopHomeLetteringColorA`, `metroLoopHomeWallB` and `metroLoopHomeAccentB` (colours as `Long`, defaults `0xF6EFE2`, `0x1C6B45`, `0xB9C8DA`, `0xE4354A`). New keys, no migration, outside the presets. |
+| T40 | Home bottom bar: three imports (`// MetroLoop: T40 home bar keys`) and three properties after `metroLoopHomeAccentB`: `metroLoopHomeBarShape` (`HomeBarShape`, default `FLOATING`), `metroLoopHomeBarMaterialA` (`HomeBarMaterial`, default `FROSTED`), and `metroLoopHomeBarMaterialB` (`HomeBarMaterial`, default `ACRYLIC`). New keys, no migration, outside the presets. |
 
-### `shared/src/commonMain/kotlin/com/metrolist/shared/ui/components/BottomSheet.kt` (MetroLoop morph, sheetOverlay)
+### `shared/src/commonMain/kotlin/com/metrolist/shared/ui/components/BottomSheet.kt` (MetroLoop morph, sheetOverlay, T40)
 
 | Lines | Purpose |
 |---|---|
 | 76–77 | Imports for `SheetReleasePolicy` and `SheetSettle`. |
 | 212, 372 | `sheetOverlay: Modifier` parameter, drawn over the sheet surface only; no-op unless the morph passes one. |
+| T40 (`// MetroLoop: T40`) | In `morphCollapsedContainer`, when `style.transparentWhenCollapsed` is true, keeps the sheet surface fill at alpha 0 while `progress <= 0f` (so `HomeBar` shows cleanly behind the collapsed mini player) and ramps it smoothly to full opacity over `progress` in `0f..0.08f` using `style.color` (`paint.base`) -> `expandedColor` as the player opens. |
 | 473, 655 | `releasePolicy` field on the sheet state, used instead of the stock rule when non-null. |
 | 766 | `metroLoopReleaseSettle`: the MetroLoop decision, but null (stock rule) when no policy is set or the sheet is in the dismiss zone. |
 | 793–794, 816, 818 | `rememberBottomSheetState` takes `spatialSpec` and `releasePolicy`; both default to null (stock Material behaviour) and are state keys. |
+
+### `shared/src/commonMain/kotlin/com/metrolist/shared/ui/components/PlayerSheetContainer.kt` (T40)
+
+| Hook | Purpose |
+|---|---|
+| `transparentWhenCollapsed: Boolean = false` on `PlayerSheetContainerStyle` and `PlayerSheetSurface` (`// MetroLoop: T40`) | Allows `MiniPlayer` inside `HomeBar` to keep recording its collapsed bounds and morph colour (`paint.base`) while drawing no card background, border, or shadow while collapsed. Defaults to `false`, leaving all other callers unchanged. |
+
+### `shared/src/commonMain/kotlin/com/metrolist/shared/ui/navigation/AdaptiveNavigationScaffold.kt` (T40)
+
+| Hook | Purpose |
+|---|---|
+| `customBottomBar` slot, `hasCustomBottomBar`, `floatingBar`, `slimBar`, `customNavigation`, overlay `Box` (`// MetroLoop: T40`) | Optional bottom bar slot rendered at `Alignment.BottomCenter` beside `FloatingNavigation`. When non-null on a navigation-bar layout, disables both `floatingBar` and `slimBar` and passes `visibleItems`, `selectedKey`, `onSelect`, and `itemModifier` to the custom bar; when null, every code path is unchanged. |
 
 ### `shared/src/commonMain/kotlin/com/metrolist/shared/ui/components/sliders/PlaybackProgressSlider.kt` (H9)
 

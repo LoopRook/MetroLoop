@@ -412,7 +412,9 @@ fun <T> AdaptiveNavigationScaffold(
                         .fillMaxWidth()
                         .then(if (desktopRail) Modifier.background(MaterialTheme.colorScheme.surfaceContainer) else Modifier),
                 ) {
-                    Box(Modifier.fillMaxSize().then(if (hasCustomBottomBar || floatingBar || slimBar) Modifier.clipToBounds() else Modifier)) { // MetroLoop: T40
+                    // MetroLoop: T40
+                    val clipContent = hasCustomBottomBar || floatingBar || slimBar
+                    Box(Modifier.fillMaxSize().then(if (clipContent) Modifier.clipToBounds() else Modifier)) {
                         // Custom navigation layouts use the same content color as a Material surface.
                         CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface, content = content)
                     }

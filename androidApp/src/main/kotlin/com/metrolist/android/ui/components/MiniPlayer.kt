@@ -218,7 +218,8 @@ fun MiniPlayer(
     val miniPlayerActive = bottomSheetState?.isCollapsed != false && lifecycleState == Lifecycle.State.RESUMED
     val inHomeBar = LocalInHomeBar.current // MetroLoop: T40
     val homeBarStyle = LocalHomeBarMiniPlayerStyle.current // MetroLoop: T40
-    val isExpressiveMiniPlayer = !inHomeBar && Settings.shared.miniPlayerType == MiniPlayerType.EXPRESSIVE && !useDesktopLayout // MetroLoop: T40
+    val isExpressiveMiniPlayer = // MetroLoop: T40
+        !inHomeBar && Settings.shared.miniPlayerType == MiniPlayerType.EXPRESSIVE && !useDesktopLayout
     val isModern = inHomeBar || (Settings.shared.miniPlayerType == MiniPlayerType.MODERN && !useDesktopLayout) // MetroLoop: T40
     val expressiveProgressEnabled = isExpressiveMiniPlayer && Settings.shared.showExpressiveMiniPlayerProgress
     val progressActive = miniPlayerActive && (!isExpressiveMiniPlayer || expressiveProgressEnabled) && !useDesktopLayout && !isLive

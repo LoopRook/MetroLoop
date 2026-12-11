@@ -1561,7 +1561,8 @@ fun MetrolistApp(
                                     },
                                 contentFocusRequester = contentFocusRequester,
                                 onScrollToTop = ::requestScrollToTop,
-                                customBottomBar = // MetroLoop: T40
+                                // MetroLoop: T40
+                                customBottomBar =
                                     if (homeLook != null && homeBarPaint != null) {
                                         { items, selectedKey, onSelect, itemModifier ->
                                             HomeBar(
@@ -2167,8 +2168,10 @@ fun MetrolistApp(
                                     if (isPlayerExpandedOrExpanding) {
                                         PaddingValues(top = 12.dp, start = 16.dp, end = 16.dp)
                                     } else {
+                                        // MetroLoop: T40
+                                        val barInset = homeBarLayout?.contentInset ?: 0.dp
                                         PaddingValues(
-                                            bottom = maxOf(miniPlayerCollapsedBound, homeBarLayout?.contentInset ?: 0.dp) + 16.dp, // MetroLoop: T40
+                                            bottom = maxOf(miniPlayerCollapsedBound, barInset) + 16.dp,
                                         )
                                     },
                                 ).zIndex(100f),

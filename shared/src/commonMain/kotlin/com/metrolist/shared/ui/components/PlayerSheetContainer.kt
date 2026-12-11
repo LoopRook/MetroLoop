@@ -78,7 +78,8 @@ fun PlayerSheetSurface(
 ) {
     val container = LocalPlayerSheetContainer.current
     val style =
-        remember(color, cornerRadius, expressive, elevation, border, transparentWhenCollapsed) { // MetroLoop: T40
+        // MetroLoop: T40
+        remember(color, cornerRadius, expressive, elevation, border, transparentWhenCollapsed) {
             PlayerSheetContainerStyle(color, cornerRadius, expressive, elevation, border, transparentWhenCollapsed)
         }
     SideEffect { container?.style = style }
