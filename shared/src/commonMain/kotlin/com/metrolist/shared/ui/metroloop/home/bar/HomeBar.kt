@@ -33,7 +33,10 @@ import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -87,7 +90,8 @@ val LocalHomeBarMiniPlayerStyle: ProvidableCompositionLocal<HomeBarMiniPlayerSty
  * icon above label, and empty room at the top for the mini player.
  *
  * [sheetValue] and [sheetProgress] are read only in layout and draw so dragging the player sheet never triggers
- * recomposition of the bar or scaffold.
+ * recomposition of the bar or scaffold. [tabsShown] is read in layout and draw too; composition only sees the threshold
+ * that decides whether the tabs can be tapped or focused.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -100,7 +104,7 @@ fun <T> HomeBar(
     hasMusic: Boolean,
     miniPlayerHeight: Dp,
     tabsHeight: Dp,
-    tabsShown: Float,
+    tabsShown: () -> Float,
     systemBottom: Dp,
     sheetValue: () -> Dp,
     sheetProgress: () -> Float,
@@ -110,19 +114,22 @@ fun <T> HomeBar(
     itemModifier: @Composable (T) -> Modifier,
     modifier: Modifier = Modifier,
 ) {
+    val latestTabsShown = rememberUpdatedState(tabsShown)
+    val tabsInteractive by remember { derivedStateOf { latestTabsShown.value() >= TABS_INTERACTIVE_THRESHOLD } }
     val barLayout =
-        homeBarLayout(
-            shape = shape,
-            hasMusic = hasMusic,
-            miniPlayerHeight = miniPlayerHeight,
-            tabsHeight = tabsHeight,
-            tabsShown = tabsShown,
-            systemBottom = systemBottom,
-        )
+        remember(shape, hasMusic, miniPlayerHeight, tabsHeight, systemBottom) {
+            homeBarLayout(
+                shape = shape,
+                hasMusic = hasMusic,
+                miniPlayerHeight = miniPlayerHeight,
+                tabsHeight = tabsHeight,
+                tabsShown = 1f,
+                systemBottom = systemBottom,
+            )
+        }
     if (barLayout.barHeight <= 0.dp) return
 
     val safeSystemBottom = systemBottom.coerceAtLeast(0.dp)
-    val clampedTabsShown = tabsShown.coerceIn(0f, 1f)
     val barShape =
         remember(shape) {
             when (shape) {
@@ -153,26 +160,17 @@ fun <T> HomeBar(
                 .graphicsLayer {
                     alpha = motion.collapsedAlpha(sheetProgress().coerceIn(0f, 1f))
                 }.layout { measurable, constraints ->
-                    val visibleMiniDp =
-                        if (hasMusic) {
-                            (sheetValue() - barLayout.miniPlayerBottom).coerceIn(0.dp, miniPlayerHeight)
-                        } else {
-                            0.dp
-                        }
-                    val visibleTabsDp = tabsHeight * clampedTabsShown
-                    val edgeBottomDp =
-                        if (shape == HomeBarShape.EDGE) {
-                            if (clampedTabsShown > 0f) {
-                                safeSystemBottom
-                            } else if (miniPlayerHeight > 0.dp) {
-                                safeSystemBottom * (visibleMiniDp / miniPlayerHeight).coerceIn(0f, 1f)
-                            } else {
-                                0.dp
-                            }
-                        } else {
-                            0.dp
-                        }
-                    val currentHeightPx = (visibleMiniDp + visibleTabsDp + edgeBottomDp).roundToPx().coerceAtLeast(0)
+                    val currentHeightDp =
+                        homeBarHeightForSheet(
+                            shape = shape,
+                            sheetValue = sheetValue(),
+                            hasMusic = hasMusic,
+                            miniPlayerHeight = miniPlayerHeight,
+                            tabsHeight = tabsHeight,
+                            tabsShown = tabsShown(),
+                            systemBottom = systemBottom,
+                        )
+                    val currentHeightPx = currentHeightDp.roundToPx().coerceAtLeast(0)
                     if (currentHeightPx <= 0) {
                         layout(constraints.maxWidth, 0) {}
                     } else {
@@ -215,18 +213,34 @@ fun <T> HomeBar(
                 )
             }
 
-            if (clampedTabsShown > 0f) {
-                val tabsInteractive = clampedTabsShown >= 0.5f
-                Box(
-                    modifier =
-                        Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .padding(bottom = if (shape == HomeBarShape.EDGE) safeSystemBottom else 0.dp)
-                            .height(tabsHeight * clampedTabsShown)
-                            .clipToBounds()
-                            .graphicsLayer { alpha = clampedTabsShown },
-                ) {
+            Box(
+                modifier =
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(bottom = if (shape == HomeBarShape.EDGE) safeSystemBottom else 0.dp)
+                        .layout { measurable, constraints ->
+                            val shown = tabsShown().coerceIn(0f, 1f)
+                            val fullPx = tabsHeight.roundToPx().coerceAtLeast(0)
+                            val visiblePx = (tabsHeight * shown).roundToPx().coerceIn(0, fullPx)
+                            if (visiblePx <= 0) {
+                                layout(constraints.maxWidth, 0) {}
+                            } else {
+                                val placeable =
+                                    measurable.measure(
+                                        constraints.copy(
+                                            minHeight = fullPx,
+                                            maxHeight = fullPx,
+                                        ),
+                                    )
+                                layout(placeable.width, visiblePx) {
+                                    placeable.placeRelative(0, 0)
+                                }
+                            }
+                        }
+                        .clipToBounds()
+                        .graphicsLayer { alpha = tabsShown().coerceIn(0f, 1f) },
+            ) {
                     Row(
                         modifier =
                             Modifier
@@ -280,7 +294,6 @@ fun <T> HomeBar(
                         }
                     }
                 }
-            }
         }
     }
 }
@@ -337,6 +350,7 @@ private fun HomeBarMicaBackdrop(
 
 private val ShadowDarkColor = Color(0x70000000)
 private val ShadowLightColor = Color(0x382A2C33)
+private const val TABS_INTERACTIVE_THRESHOLD = 0.5f
 private val MICA_BLUR_RADIUS = 38.dp
 private const val MICA_SATURATION = 1.7f
 private const val MICA_IMAGE_SCALE_X = 1.4f

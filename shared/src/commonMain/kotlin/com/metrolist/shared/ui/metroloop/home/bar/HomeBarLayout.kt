@@ -86,3 +86,42 @@ fun homeBarLayout(
         }
     }
 }
+
+/** Gap between the bottom of the bar and the bottom of the screen for [shape]. */
+internal fun homeBarBottomGap(
+    shape: HomeBarShape,
+    systemBottom: Dp,
+): Dp =
+    when (shape) {
+        HomeBarShape.FLOATING -> systemBottom.coerceAtLeast(0.dp) + HomeBarFloatingBottomMargin
+        HomeBarShape.EDGE -> 0.dp
+    }
+
+/**
+ * Height of the bar's material for an animated sheet [sheetValue]: the bar's top edge follows the sheet's top at every
+ * frame while music is loaded, and never falls below the visible tabs strip. Without music the bar keeps its
+ * [homeBarLayout] height.
+ */
+fun homeBarHeightForSheet(
+    shape: HomeBarShape,
+    sheetValue: Dp,
+    hasMusic: Boolean,
+    miniPlayerHeight: Dp,
+    tabsHeight: Dp,
+    tabsShown: Float,
+    systemBottom: Dp,
+): Dp {
+    val layout =
+        homeBarLayout(
+            shape = shape,
+            hasMusic = hasMusic,
+            miniPlayerHeight = miniPlayerHeight,
+            tabsHeight = tabsHeight,
+            tabsShown = tabsShown,
+            systemBottom = systemBottom,
+        )
+    if (!hasMusic) return layout.barHeight
+    val bottomGap = homeBarBottomGap(shape, systemBottom)
+    val tabsRoom = (layout.miniPlayerBottom - bottomGap).coerceAtLeast(0.dp)
+    return maxOf(tabsRoom, sheetValue - bottomGap)
+}

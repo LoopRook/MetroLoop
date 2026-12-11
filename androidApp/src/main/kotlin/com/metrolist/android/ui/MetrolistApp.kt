@@ -977,16 +977,21 @@ fun MetrolistApp(
                 MiniPlayerHeight
             }
         val homeBarTabsHeight = homeBarTabsHeight(LocalDensity.current) // MetroLoop: T40
+        val homeBarTabsTarget = if (shouldShowNavigationBar) 1f else 0f // MetroLoop: T40
+        // MetroLoop: T40 read the animated value only where layout is measured, never in composition
+        val homeBarLayoutAt = { tabsShown: Float ->
+            homeBarLayout(
+                shape = homeBarShape,
+                hasMusic = shouldRenderMiniPlayer,
+                miniPlayerHeight = miniPlayerHeight,
+                tabsHeight = homeBarTabsHeight,
+                tabsShown = tabsShown,
+                systemBottom = homeBarSystemBottom,
+            )
+        }
         val homeBarLayout = // MetroLoop: T40
             if (homeBarActive) {
-                homeBarLayout(
-                    shape = homeBarShape,
-                    hasMusic = shouldRenderMiniPlayer,
-                    miniPlayerHeight = miniPlayerHeight,
-                    tabsHeight = homeBarTabsHeight,
-                    tabsShown = navigationVisibilityProgress.value,
-                    systemBottom = homeBarSystemBottom,
-                )
+                homeBarLayoutAt(homeBarTabsTarget)
             } else {
                 null
             }
@@ -1017,8 +1022,8 @@ fun MetrolistApp(
         val visibleMiniPlayerContentInset =
             (if (shouldRenderMiniPlayer) miniPlayerHeight + miniPlayerBottomSpacing else 0.dp) + floatingContentInset
         val miniPlayerContentInset = {
-            if (homeBarLayout != null) { // MetroLoop: T40
-                maxOf(homeBarLayout.contentInset, safeBottomPadding)
+            if (homeBarActive) { // MetroLoop: T40
+                maxOf(homeBarLayoutAt(navigationVisibilityProgress.value).contentInset, safeBottomPadding)
             } else {
                 val animatedInset =
                     if (hasBottomNavigation) {
@@ -1574,7 +1579,7 @@ fun MetrolistApp(
                                                 hasMusic = shouldRenderMiniPlayer,
                                                 miniPlayerHeight = miniPlayerHeight,
                                                 tabsHeight = homeBarTabsHeight,
-                                                tabsShown = navigationVisibilityProgress.value,
+                                                tabsShown = { navigationVisibilityProgress.value },
                                                 systemBottom = homeBarSystemBottom,
                                                 sheetValue = { playerBottomSheetState.value },
                                                 sheetProgress = { playerBottomSheetState.progress },
@@ -1996,8 +2001,10 @@ fun MetrolistApp(
                                     .fillMaxSize()
                                     .drawWithContent {
                                         val bottomInset =
-                                            if (homeBarLayout != null && playerBottomSheetState.progress <= 0f) { // MetroLoop: T40
-                                                homeBarLayout.miniPlayerBottom.toPx()
+                                            if (homeBarActive && playerBottomSheetState.progress <= 0f) { // MetroLoop: T40
+                                                homeBarLayoutAt(navigationVisibilityProgress.value)
+                                                    .miniPlayerBottom
+                                                    .toPx()
                                             } else if (navigationConsumesSpace && playerBottomSheetState.progress <= 0f) {
                                                 navigationBottomInset.toPx()
                                             } else {
