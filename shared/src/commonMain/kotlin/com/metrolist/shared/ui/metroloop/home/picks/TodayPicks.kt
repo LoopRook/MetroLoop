@@ -351,18 +351,18 @@ fun usedToPlay(
             .filterNot { facts.playedSince(it, cutoff) }
     groups["played"] = (played + forgotten).distinctBy { dedupeKey(it) }
 
+    val keys = groups.keys.toList()
+    val ordered = keys.inDayOrder(date, "used-to-play-groups") { it }
     val visible =
-        groups.keys.toList()
-            .inDayOrder(date, "used-to-play-groups") { it }
-            .mapNotNull { key ->
-                val songs =
-                    groups
-                        .getValue(key)
-                        .filter(::keep)
-                        .distinctBy { dedupeKey(it) }
-                        .inDayOrder(date, "used-to-play-$key") { it.id }
-                songs.ifEmpty { null }
-            }
+        ordered.mapNotNull { key ->
+            val songs =
+                groups
+                    .getValue(key)
+                    .filter(::keep)
+                    .distinctBy { dedupeKey(it) }
+                    .inDayOrder(date, "used-to-play-$key") { it.id }
+            songs.ifEmpty { null }
+        }
     val picked = ArrayList<SongItem>(USED_TO_PLAY_COUNT)
     val seen = HashSet<Any>()
     val rounds = visible.maxOfOrNull { it.size } ?: 0
