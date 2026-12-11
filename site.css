@@ -85,10 +85,10 @@ h1{
   box-shadow:0 3px 8px -2px color-mix(in srgb,var(--sh) 50%,transparent),inset 0 1px 0 #ffffff55;
   transition:background .2s,color .2s,box-shadow .2s,transform .12s;
 }
-[data-theme=light] .seg button:hover{background:color-mix(in srgb,var(--panel) 70%,transparent);color:#141517}
+[data-theme=light] .seg button:not([aria-pressed=true]):hover{background:color-mix(in srgb,var(--panel) 70%,transparent);color:#141517}
 .seg button[aria-pressed=true]{background:var(--alt);color:#f3f3f1;box-shadow:0 14px 24px -8px var(--sh)}
 [data-theme=dark] .seg button,[data-theme=cover] .seg button{background:#00000038;color:var(--ink);box-shadow:0 3px 8px -2px #0007,inset 0 1px 0 #ffffff24}
-[data-theme=dark] .seg button:hover,[data-theme=cover] .seg button:hover{background:#00000060;color:var(--ink)}
+[data-theme=dark] .seg button:not([aria-pressed=true]):hover,[data-theme=cover] .seg button:not([aria-pressed=true]):hover{background:#00000060;color:var(--ink)}
 [data-theme=dark] .seg button[aria-pressed=true],[data-theme=cover] .seg button[aria-pressed=true]{background:var(--panel);color:#141517;box-shadow:0 14px 24px -8px #000a}
 .seg button:active,.mins button:active{transform:scale(.97)}
 .help{margin:2px 0 0;font-size:15px;color:var(--ink2)}
@@ -131,7 +131,7 @@ h1{
 .pick.back .kind,.pick.back .why{color:#f1f1efc4}
 
 /* New this week: picture and card move apart a little */
-.strip{display:flex;gap:26px;overflow-x:auto;scroll-snap-type:x mandatory;padding:10px 4px 60px;scrollbar-width:thin;margin:0 -4px}
+.strip{display:flex;gap:26px;overflow-x:auto;scroll-snap-type:x mandatory;scroll-padding:20px;padding:10px 20px 76px;scrollbar-width:thin;margin:0 -20px -16px}
 .slab{flex:none;width:300px;height:360px;position:relative;scroll-snap-align:start}
 .slab img{position:absolute;right:0;top:0;width:258px;height:258px;border-radius:2px;box-shadow:0 24px 40px -6px var(--sh)}
 .slab .cap{position:absolute;left:0;bottom:12px;width:200px;min-height:112px;padding:14px 15px 34px}
