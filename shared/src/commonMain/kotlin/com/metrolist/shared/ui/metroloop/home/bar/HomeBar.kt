@@ -1,0 +1,345 @@
+/*
+ * MetroLoop (Metrolist fork), GPL-3.0.
+ * T40: unified bottom bar drawing the material surface and navigation tabs while leaving room at its top for
+ * Metrolist's mini player sheet. Sheet progress and height are read in layout/draw so dragging never recomposes.
+ */
+
+@file:Suppress("FunctionName")
+
+package com.metrolist.shared.ui.metroloop.home.bar
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ProvidableCompositionLocal
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil3.compose.LocalPlatformContext
+import coil3.compose.rememberAsyncImagePainter
+import coil3.request.ImageRequest
+import com.metrolist.shared.settings.HomeBarMaterial
+import com.metrolist.shared.settings.HomeBarShape
+import com.metrolist.shared.settings.HomeStyle
+import com.metrolist.shared.ui.components.PlayerSheetMotion
+import com.metrolist.shared.ui.metroloop.home.HomeLook
+import com.metrolist.shared.ui.navigation.AdaptiveNavigationItem
+import com.metrolist.shared.ui.utils.nativeBlurCompat
+import com.metrolist.shared.ui.utils.supportsNativeBlur
+
+/** True when [MiniPlayer] is sitting inside [HomeBar] and should drop its own card background, border and shadow. */
+val LocalInHomeBar: ProvidableCompositionLocal<Boolean> = compositionLocalOf { false }
+
+/**
+ * Paint and shape passed from the active home bar to [MiniPlayer] via composition local so the player sheet stays
+ * outside [HomeLookTheme].
+ */
+data class HomeBarMiniPlayerStyle(
+    val paint: HomeBarPaint,
+    val shape: HomeBarShape,
+)
+
+/** Active home bar styling for [MiniPlayer], or null when the home bar is not active. */
+val LocalHomeBarMiniPlayerStyle: ProvidableCompositionLocal<HomeBarMiniPlayerStyle?> = compositionLocalOf { null }
+
+/**
+ * Draws the unified home bottom bar: material background (including Mica's blurred cover + veil), bottom tabs with
+ * icon above label, and empty room at the top for the mini player.
+ *
+ * [sheetValue] and [sheetProgress] are read only in layout and draw so dragging the player sheet never triggers
+ * recomposition of the bar or scaffold.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun <T> HomeBar(
+    look: HomeLook,
+    shape: HomeBarShape,
+    material: HomeBarMaterial,
+    paint: HomeBarPaint,
+    coverUrl: String?,
+    hasMusic: Boolean,
+    miniPlayerHeight: Dp,
+    tabsHeight: Dp,
+    tabsShown: Float,
+    systemBottom: Dp,
+    sheetValue: () -> Dp,
+    sheetProgress: () -> Float,
+    items: List<AdaptiveNavigationItem<T>>,
+    selectedKey: T?,
+    onSelect: (T) -> Unit,
+    itemModifier: @Composable (T) -> Modifier,
+    modifier: Modifier = Modifier,
+) {
+    val barLayout =
+        homeBarLayout(
+            shape = shape,
+            hasMusic = hasMusic,
+            miniPlayerHeight = miniPlayerHeight,
+            tabsHeight = tabsHeight,
+            tabsShown = tabsShown,
+            systemBottom = systemBottom,
+        )
+    if (barLayout.barHeight <= 0.dp) return
+
+    val safeSystemBottom = systemBottom.coerceAtLeast(0.dp)
+    val clampedTabsShown = tabsShown.coerceIn(0f, 1f)
+    val barShape =
+        remember(shape) {
+            when (shape) {
+                HomeBarShape.FLOATING -> {
+                    RoundedCornerShape(HomeBarFloatingCornerRadius)
+                }
+
+                HomeBarShape.EDGE -> {
+                    RoundedCornerShape(
+                        topStart = HomeBarEdgeTopCornerRadius,
+                        topEnd = HomeBarEdgeTopCornerRadius,
+                    )
+                }
+            }
+        }
+    val horizontalMargin = if (shape == HomeBarShape.FLOATING) HomeBarFloatingHorizontalMargin else 0.dp
+    val outerBottomPadding = if (shape == HomeBarShape.FLOATING) safeSystemBottom + HomeBarFloatingBottomMargin else 0.dp
+    val shadowColor = if (look.isDark) ShadowDarkColor else ShadowLightColor
+    val activeTabColor = remember(look, paint) { homeBarActiveTabColor(look, paint) }
+    val motionScheme = MaterialTheme.motionScheme
+    val motion = remember(motionScheme) { PlayerSheetMotion(motionScheme) }
+
+    Box(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .padding(start = horizontalMargin, end = horizontalMargin, bottom = outerBottomPadding)
+                .graphicsLayer {
+                    alpha = motion.collapsedAlpha(sheetProgress().coerceIn(0f, 1f))
+                }.layout { measurable, constraints ->
+                    val visibleMiniDp =
+                        if (hasMusic) {
+                            (sheetValue() - barLayout.miniPlayerBottom).coerceIn(0.dp, miniPlayerHeight)
+                        } else {
+                            0.dp
+                        }
+                    val visibleTabsDp = tabsHeight * clampedTabsShown
+                    val edgeBottomDp =
+                        if (shape == HomeBarShape.EDGE) {
+                            if (clampedTabsShown > 0f) {
+                                safeSystemBottom
+                            } else if (miniPlayerHeight > 0.dp) {
+                                safeSystemBottom * (visibleMiniDp / miniPlayerHeight).coerceIn(0f, 1f)
+                            } else {
+                                0.dp
+                            }
+                        } else {
+                            0.dp
+                        }
+                    val currentHeightPx = (visibleMiniDp + visibleTabsDp + edgeBottomDp).roundToPx().coerceAtLeast(0)
+                    if (currentHeightPx <= 0) {
+                        layout(constraints.maxWidth, 0) {}
+                    } else {
+                        val placeable =
+                            measurable.measure(
+                                constraints.copy(
+                                    minHeight = currentHeightPx,
+                                    maxHeight = currentHeightPx,
+                                ),
+                            )
+                        layout(placeable.width, currentHeightPx) {
+                            placeable.placeRelative(0, 0)
+                        }
+                    }
+                },
+    ) {
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .then(
+                        if (shape == HomeBarShape.FLOATING) {
+                            Modifier.shadow(
+                                elevation = if (look.isDark) 12.dp else 10.dp,
+                                shape = barShape,
+                                ambientColor = shadowColor,
+                                spotColor = shadowColor,
+                            )
+                        } else {
+                            Modifier
+                        },
+                    ).clip(barShape)
+                    .background(paint.base),
+        ) {
+            if (material == HomeBarMaterial.MICA && !coverUrl.isNullOrBlank()) {
+                HomeBarMicaBackdrop(
+                    coverUrl = coverUrl,
+                    veilColor = homeBarMicaVeil(look),
+                    modifier = Modifier.matchParentSize(),
+                )
+            }
+
+            if (clampedTabsShown > 0f) {
+                val tabsInteractive = clampedTabsShown >= 0.5f
+                Box(
+                    modifier =
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .padding(bottom = if (shape == HomeBarShape.EDGE) safeSystemBottom else 0.dp)
+                            .height(tabsHeight * clampedTabsShown)
+                            .clipToBounds()
+                            .graphicsLayer { alpha = clampedTabsShown },
+                ) {
+                    Row(
+                        modifier =
+                            Modifier
+                                .align(Alignment.TopCenter)
+                                .fillMaxWidth()
+                                .height(tabsHeight)
+                                .padding(top = 4.dp, bottom = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        items.forEach { item ->
+                            val selected = item.key == selectedKey
+                            val tint = if (selected) activeTabColor else paint.inkSoft
+                            Column(
+                                modifier =
+                                    Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                        .heightIn(min = 48.dp)
+                                        .then(itemModifier(item.key))
+                                        .focusProperties { canFocus = tabsInteractive }
+                                        .then(if (!tabsInteractive) Modifier.clearAndSetSemantics {} else Modifier)
+                                        .selectable(
+                                            selected = selected,
+                                            enabled = tabsInteractive,
+                                            onClick = { onSelect(item.key) },
+                                            role = Role.Tab,
+                                            interactionSource = remember(item.key) { MutableInteractionSource() },
+                                            indication = ripple(bounded = false, color = paint.ink),
+                                        ),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center,
+                            ) {
+                                Icon(
+                                    imageVector = if (selected) item.selectedIcon else item.icon,
+                                    contentDescription = null,
+                                    tint = tint,
+                                    modifier = Modifier.size(25.dp),
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = item.label,
+                                    color = tint,
+                                    fontSize = if (look.style == HomeStyle.HOME_B) 11.sp else 11.5.sp,
+                                    lineHeight = 14.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.Center,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeBarMicaBackdrop(
+    coverUrl: String,
+    veilColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalPlatformContext.current
+    val density = LocalDensity.current
+    val nativeBlur = supportsNativeBlur()
+    val request =
+        remember(coverUrl, context, nativeBlur) {
+            val decodePx = if (nativeBlur) MICA_BLUR_DECODE_PX else MICA_FALLBACK_DECODE_PX
+            val cacheTag = if (nativeBlur) "mica_blur_$decodePx" else "mica_fallback_$decodePx"
+            ImageRequest
+                .Builder(context)
+                .data(coverUrl)
+                .size(decodePx, decodePx)
+                .memoryCacheKeyExtra("home_bar_mica", cacheTag)
+                .build()
+        }
+    val painter = rememberAsyncImagePainter(model = request, contentScale = ContentScale.Crop)
+    val saturationFilter =
+        remember {
+            ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(MICA_SATURATION) })
+        }
+    val blurRadiusPx = with(density) { MICA_BLUR_RADIUS.toPx() }
+    Box(modifier = modifier.clipToBounds()) {
+        Image(
+            painter = painter,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            colorFilter = saturationFilter,
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        scaleX = MICA_IMAGE_SCALE_X
+                        scaleY = MICA_IMAGE_SCALE_Y
+                    }.then(
+                        if (nativeBlur) {
+                            Modifier.nativeBlurCompat(blurRadiusPx)
+                        } else {
+                            Modifier
+                        },
+                    ),
+        )
+        Box(Modifier.fillMaxSize().background(veilColor))
+    }
+}
+
+private val ShadowDarkColor = Color(0x70000000)
+private val ShadowLightColor = Color(0x382A2C33)
+private val MICA_BLUR_RADIUS = 38.dp
+private const val MICA_SATURATION = 1.7f
+private const val MICA_IMAGE_SCALE_X = 1.4f
+private const val MICA_IMAGE_SCALE_Y = 2.2f
+private const val MICA_BLUR_DECODE_PX = 160
+private const val MICA_FALLBACK_DECODE_PX = 24
