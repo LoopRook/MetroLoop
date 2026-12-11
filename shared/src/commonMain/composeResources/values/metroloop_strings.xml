@@ -121,4 +121,10 @@
     <string name="metroloop_pick_from_recap">From your %1$d Recap</string>
     <string name="metroloop_pick_youtube_forgotten">You haven't played this in a while</string>
     <string name="metroloop_pick_liked_not_recent">You liked this, but haven't played it lately</string>
+    <!-- T45: reasons for New this week. -->
+    <string name="metroloop_release_reason_played_a_lot">New from %1$s, who you play a lot</string>
+    <string name="metroloop_release_reason_played">New from %1$s, who you've played</string>
+    <string name="metroloop_release_reason_liked_songs">By %1$s. You've liked their songs</string>
+    <string name="metroloop_release_reason_similar">%1$s fans like %2$s</string>
+    <string name="metroloop_release_reason_on_youtube">New on YouTube Music</string>
 </resources>
