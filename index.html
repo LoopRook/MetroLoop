@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-theme="light">
+<html lang="en" data-style="a" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -25,7 +25,15 @@
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
 <clipPath id="flower" clipPathUnits="objectBoundingBox"><path id="fl"/></clipPath>
 <clipPath id="cookie" clipPathUnits="objectBoundingBox"><path id="ck"/></clipPath>
-</defs></svg>
+</defs>
+<symbol id="i-home" viewBox="0 0 24 24"><path d="M12 3 2.5 11.5h2.7V20h5.1v-5.6h3.4V20h5.1v-8.5h2.7z"/></symbol>
+<symbol id="i-srch" viewBox="0 0 24 24"><path d="M10.2 3a7.2 7.2 0 0 1 5.7 11.6l4.6 4.6-1.6 1.6-4.6-4.6A7.2 7.2 0 1 1 10.2 3zm0 2.3a4.9 4.9 0 1 0 0 9.8 4.9 4.9 0 0 0 0-9.8z"/></symbol>
+<symbol id="i-lib" viewBox="0 0 24 24"><path d="M4 4h2.6v16H4zm4.6 0h2.6v16H8.6zm5 1.4 2.5-.7 4 14.9-2.5.7z"/></symbol>
+<symbol id="i-podc" viewBox="0 0 24 24"><path d="M12 2.5a4 4 0 0 1 4 4v5a4 4 0 0 1-8 0v-5a4 4 0 0 1 4-4zM5.5 10.5H7.4v1a4.6 4.6 0 0 0 9.2 0v-1h1.9v1a6.5 6.5 0 0 1-5.5 6.4V21h-2v-3.1a6.5 6.5 0 0 1-5.5-6.4z"/></symbol>
+<symbol id="i-pause" viewBox="0 0 24 24"><path d="M6 4h4.2v16H6zm7.8 0H18v16h-4.2z"/></symbol>
+<symbol id="i-ff" viewBox="0 0 24 24"><path d="M3 5.5v13l9-6.5zm9 0v13l9-6.5z"/></symbol>
+<symbol id="i-play" viewBox="0 0 24 24"><path d="M7 3.8v16.4L20.5 12z"/></symbol>
+</svg>
 
 <a class="skip" href="#more">Skip past the phone</a>
 
@@ -113,10 +121,17 @@
     <p>One mix fills the first screen. It starts with the artist you play most, and you can hand the lead to anyone else on it. About a third is them, a third is the others, and at least a third is songs you have never played.</p>
   </div>
   <div class="piece" id="mixpiece">
-    <div class="cluster" id="cluster"></div>
+    <div class="mixA only-a"><div class="cluster" id="cluster"></div></div>
+    <div class="mixB only-b" hidden>
+      <div class="mixbox" id="mixbox">
+        <button type="button" class="plb" id="plB" aria-label="Play the mix"><svg aria-hidden="true"><use href="#i-play"/></svg></button>
+        <div class="pn count"><b id="cnt">7</b><span>artists in this mix</span></div>
+      </div>
+      <div class="names" id="names"><ul id="nlist"></ul><i class="mark" aria-hidden="true"></i></div>
+    </div>
     <div class="mixtext">
-      <p class="led" id="led"></p>
-      <p class="sub" id="ledsub"></p>
+      <div><p class="led" id="led"></p><p class="sub" id="ledsub"></p></div>
+      <button type="button" class="plb only-a" id="plA" aria-label="Play the mix"><svg aria-hidden="true"><use href="#i-play"/></svg></button>
     </div>
   </div>
 </section>
@@ -200,12 +215,8 @@
     <p><strong>Being built:</strong> the home screens you can try above.</p>
     <p>There is no download and no date. MetroLoop is a personal project.</p>
   </div>
-  <div class="piece mats" aria-label="The four bottom bar materials over the same cover">
+  <div class="piece mats" id="mats" data-shape="float" aria-label="The four bottom bar materials over the same cover">
     <img class="backdrop" src="covers/g5.svg" alt="" width="600" height="600" loading="lazy">
-    <div class="mbar frost"><span class="mname">Frosted</span><img src="covers/a1.svg" alt="" width="40" height="40" loading="lazy"><span class="mt"><b>Paper Lighthouse</b><small>Pale Cartographer</small></span></div>
-    <div class="mbar acr"><span class="mname">Acrylic</span><img src="covers/a1.svg" alt="" width="40" height="40" loading="lazy"><span class="mt"><b>Paper Lighthouse</b><small>Pale Cartographer</small></span></div>
-    <div class="mbar wsh"><span class="wash"><img src="covers/a1.svg" alt="" width="40" height="40" loading="lazy"></span><span class="mname">Mica</span><img src="covers/a1.svg" alt="" width="40" height="40" loading="lazy"><span class="mt"><b>Paper Lighthouse</b><small>Pale Cartographer</small></span></div>
-    <div class="mbar solid"><span class="mname">Solid</span><img src="covers/a1.svg" alt="" width="40" height="40" loading="lazy"><span class="mt"><b>Paper Lighthouse</b><small>Pale Cartographer</small></span></div>
   </div>
 </section>
 
@@ -218,6 +229,8 @@
   <p>MetroLoop is not connected with YouTube, Google or the Metrolist team.</p>
   <p>Every cover, artist, song and show on this page is made up. Type is <a href="fonts/OFL.txt">Inter, under the SIL Open Font License</a>.</p>
 </footer>
+
+<div class="dock" id="dock" inert aria-hidden="true"><span class="cap2" aria-hidden="true">Style</span><div class="seg" role="group" aria-label="Style" data-k="style"><button type="button" data-v="a" aria-label="Style A" aria-pressed="true">A</button><button type="button" data-v="b" aria-label="Style B" aria-pressed="false">B</button></div></div>
 
 <script src="site.js"></script>
 </body>

@@ -57,6 +57,11 @@
       if (b) b.click();
     } else if (m.t === 'stop') {
       if (web.on()) web.stop();
+    } else if (m.t === 'play') {
+      /* The page's play button opens the player on that song */
+      if (web.on()) web.stop();
+      now(m.a, m.title, m.sub);
+      open(true);
     }
   });
 
