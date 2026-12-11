@@ -335,6 +335,122 @@ class TodayPicksTest {
     }
 
     @Test
+    fun everyRecapSongGetsItsDay() {
+        val facts = facts(artists = desiredArtists("R"))
+        val recaps = mapOf(2023 to (1..100).map { song("recap$it", "Recap $it", "R") })
+        for (start in 0 until 4) {
+            val seen = HashSet<String>()
+            for (offset in 0 until 365) {
+                val date = LocalDate(2026, 1, 1).plus(start * 37 + offset, DateTimeUnit.DAY)
+                seen += comeBack(facts, recaps, emptyList(), emptyList(), now, date)!!.item.id
+            }
+            assertTrue(seen.size >= 90, "start $start: ${seen.size} different songs")
+        }
+    }
+
+    @Test
+    fun usedToPlayChangesFromDayToDay() {
+        val facts = facts(artists = desiredArtists("R"))
+        val recaps =
+            mapOf(
+                2023 to (1..100).map { song("a$it", "A $it", "R") },
+                2024 to (1..100).map { song("b$it", "B $it", "R") },
+            )
+        for (start in 0 until 4) {
+            val seen = HashSet<String>()
+            var previous = emptySet<String>()
+            var shared = 0
+            for (offset in 0 until 60) {
+                val date = LocalDate(2026, 1, 1).plus(start * 23 + offset, DateTimeUnit.DAY)
+                val today = usedToPlay(facts, recaps, emptyList(), now, date, null).map { it.id }
+                assertEquals(4, today.size)
+                seen += today
+                shared += today.count { it in previous }
+                previous = today.toSet()
+            }
+            assertTrue(seen.size >= 100, "start $start: ${seen.size} different songs")
+            assertTrue(shared / 59.0 < 1.0, "start $start: ${shared / 59.0} shared on average")
+        }
+    }
+
+    @Test
+    fun favouritesAndStrangersAreNotPaired() {
+        val leaders = (1..5).map { KnownArtist("UCL$it", "L$it", null, 10, 5, 0) }
+        val facts = facts(artists = leaders)
+        val strangers =
+            (1..10).map { number ->
+                val stranger = artist("UCS$number", "S$number")
+                shelf(stranger, albums = listOf(albumOf("s$number", "S$number album", stranger)))
+            }
+        val pairs = HashSet<String>()
+        for (start in 0 until 4) {
+            for (offset in 0 until 365) {
+                val date = LocalDate(2026, 1, 1).plus(start * 41 + offset, DateTimeUnit.DAY)
+                val favourite = nearFavourite(leaders, leaderOfTheDay(leaders, date), date) ?: continue
+                val near = somewhereNear(favourite, strangers, facts, emptyList(), date) ?: continue
+                pairs += "${favourite.id}/${(near.reason as PickReason.FansAlsoLike).artist}"
+            }
+        }
+        assertTrue(pairs.size >= 30, "${pairs.size} different pairs")
+    }
+
+    @Test
+    fun hidingOneKeepsTheOrderOfTheRest() {
+        val items = (1..30).map { "item$it" }
+        for (start in 0 until 3) {
+            val date = LocalDate(2026, 1, 1).plus(start * 13, DateTimeUnit.DAY)
+            val order = items.inDayOrder(date, "a-place") { it }
+            val hidden = order[7]
+            val without = items.filterNot { it == hidden }.inDayOrder(date, "a-place") { it }
+            assertEquals(order.filterNot { it == hidden }, without)
+            assertNotEquals(order, items.inDayOrder(date, "another-place") { it })
+        }
+    }
+
+    @Test
+    fun oneArtistDoesNotUseUpEveryAlbumFetch() {
+        val c = artist("UCC", "C")
+        val albums = (1..6).map { albumOf("c$it", "C $it", c) }
+        val others =
+            (1..4).map { number ->
+                val other = artist("UCO$number", "O$number")
+                shelf(other, albums = listOf(albumOf("o$number", "O$number album", other)))
+            }
+        val shelves = listOf(shelf(c, albums = albums)) + others
+        val chosen = HashSet<String>()
+        for (offset in 0 until 10) {
+            val date = LocalDate(2026, 1, 1).plus(offset, DateTimeUnit.DAY)
+            val fetched = albumsToFetch(shelves, emptyList(), date)
+            assertEquals(6, fetched.size)
+            assertEquals(2, fetched.count { it.id.startsWith("c") })
+            assertTrue(others.all { other -> fetched.any { it.id == other.albums.single().id } })
+            chosen += fetched.filter { it.id.startsWith("c") }.map { it.id }
+        }
+        assertTrue(chosen.size >= 5, "${chosen.size} of the artist's albums")
+    }
+
+    @Test
+    fun deeperArtistsTodayUsesTheWholePool() {
+        val facts =
+            facts(
+                songs = (1..30).map { known(song("s$it", "S $it", "S$it")) },
+                artists = (1..30).map { KnownArtist("UCS$it", "S$it", null, 30 - it, 1, 0) },
+            )
+        val all = deeperArtists(facts)
+        assertEquals(30, all.size)
+        val pool = all.take(20).mapTo(HashSet()) { it.id }
+        val picked = HashSet<String>()
+        for (offset in 0 until 60) {
+            val date = LocalDate(2026, 1, 1).plus(offset, DateTimeUnit.DAY)
+            val today = deeperArtistsToday(facts, date)
+            assertEquals(5, today.size)
+            assertTrue(today.all { it.id in pool })
+            picked += today.map { it.id }
+        }
+        assertTrue(picked.size >= 18, "${picked.size} of the pool")
+    }
+
+    @Test
     fun todayPicksSurviveSavingAndLoading() {
         val json = homePicksJson
         val pick = TodayPick(PickKind.GO_DEEPER, albumOf("a1", "Album", artist("UCC", "C")), PickReason.FewSongs("C", 2))

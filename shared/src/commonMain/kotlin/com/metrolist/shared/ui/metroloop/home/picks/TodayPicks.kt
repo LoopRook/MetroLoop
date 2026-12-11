@@ -105,7 +105,9 @@ data class ArtistShelf(
 )
 
 private const val ALBUM_FETCH_LIMIT = 6
-private const val DAY_WINDOW = 5
+private const val ALBUMS_PER_ARTIST = 2
+private const val DEEPER_ARTIST_POOL = 20
+private const val LEADER_WINDOW = 5
 private const val SIXTY_DAYS_MS = 60L * DAY_MS
 private const val LIKED_COVER_MS = 7L * DAY_MS
 private const val USED_TO_PLAY_COUNT = 4
@@ -167,7 +169,21 @@ fun deeperArtists(facts: ListeningFacts): List<KnownArtist> {
 }
 
 /**
- * The favourite behind "Somewhere near": one of the top five leaders, moved by the day, and never the mix leader
+ * The artists whose pages are worth fetching today: the first [DEEPER_ARTIST_POOL] of [deeperArtists], in the day's
+ * order, then [count] of them. Every one of the pool can come up on some day, not only the five most played.
+ */
+fun deeperArtistsToday(
+    facts: ListeningFacts,
+    date: LocalDate,
+    count: Int = 5,
+): List<KnownArtist> =
+    deeperArtists(facts)
+        .take(DEEPER_ARTIST_POOL)
+        .inDayOrder(date, "deeper-artists") { it.id }
+        .take(count)
+
+/**
+ * The favourite behind "Somewhere near": one of the top five leaders, in the day's order, and never the mix leader
  * while there is another one.
  */
 fun nearFavourite(
@@ -175,21 +191,21 @@ fun nearFavourite(
     mixLeader: KnownArtist?,
     date: LocalDate,
 ): KnownArtist? {
-    val top = leaders.take(DAY_WINDOW)
+    val top = leaders.take(LEADER_WINDOW)
     if (top.isEmpty()) return null
     val others = top.filterNot { it.id == mixLeader?.id }
-    return others.ifEmpty { top }.rotatedByDay(date).firstOrNull()
+    return others.ifEmpty { top }.inDayOrder(date, "near-favourite") { it.id }.firstOrNull()
 }
 
 /**
- * Albums worth fetching for the shelves: the ones the owner has not put away, at most six, in order. The artists keep
- * their order, and the day moves through the first few of them so the pick changes at midnight.
+ * Albums worth fetching for the shelves: the ones the owner has not put away, at most six, in order. Each artist gets
+ * at most [ALBUMS_PER_ARTIST] before the rest is filled, so one artist with many albums can not use up every request.
  */
 fun albumsToFetch(
     shelves: List<ArtistShelf>,
     hidden: List<NotToday>,
     date: LocalDate,
-): List<AlbumItem> = albumCandidates(shelves, hidden, date).take(ALBUM_FETCH_LIMIT).map { it.album }
+): List<AlbumItem> = fetchOrder(albumCandidates(shelves, hidden, date)).take(ALBUM_FETCH_LIMIT).map { it.album }
 
 /**
  * An album of an artist the owner knows by a few songs, with no song of it known to them under any ID. The album's own
@@ -203,7 +219,7 @@ fun goDeeper(
     date: LocalDate,
 ): TodayPick? {
     val counts = KnownSongCounts(facts.songs)
-    for (candidate in albumCandidates(shelves, hidden, date)) {
+    for (candidate in fetchOrder(albumCandidates(shelves, hidden, date))) {
         val songs = albumSongs[candidate.album.id]?.filterNot { it.isUnavailable } ?: continue
         if (songs.isEmpty() || songs.any(facts::knows)) continue
         val artist = candidate.shelf.artist
@@ -237,7 +253,7 @@ fun somewhereNear(
                 ?: continue
         candidates += shelf to item
     }
-    val (shelf, item) = candidates.rotatedByDay(date).firstOrNull() ?: return null
+    val (shelf, item) = candidates.inDayOrder(date, "somewhere-near") { it.first.artist.id }.firstOrNull() ?: return null
     val reason = PickReason.FansAlsoLike(favourite.id, favourite.name, shelf.artist.title)
     return TodayPick(PickKind.SOMEWHERE_NEAR, item, reason)
 }
@@ -272,21 +288,14 @@ fun comeBack(
         facts.songs
             .filter { it.plays >= 5 && it.latestPossiblePlay != null && it.latestPossiblePlay <= cutoff }
             .filterNot { it.song.isUnavailable || hidden.hides(it.song.id, date) }
-            .sortedWith(
-                compareByDescending<KnownSong> { it.plays }
-                    .thenBy { it.latestPossiblePlay }
-                    .thenBy { it.song.id },
-            )
-    played.rotatedByDay(date).firstOrNull()?.let {
-        return TodayPick(PickKind.COME_BACK, it.song, PickReason.PlayedALot(it.plays))
-    }
+    val playedPick = played.inDayOrder(date, "come-back-played") { it.song.id }.firstOrNull()
+    if (playedPick != null) return TodayPick(PickKind.COME_BACK, playedPick.song, PickReason.PlayedALot(playedPick.plays))
 
-    val years = recaps.keys.filter { it < date.year }.sortedDescending()
-    for (year in years.rotatedByDay(date)) {
+    val years = recaps.keys.filter { it < date.year }
+    for (year in years.inDayOrder(date, "come-back-year") { it.toString() }) {
         val songs = recapSongs(recaps[year].orEmpty(), facts, hidden, date, cutoff)
-        songs.rotatedByDay(date).firstOrNull()?.let {
-            return TodayPick(PickKind.COME_BACK, it, PickReason.FromRecap(year))
-        }
+        val pick = songs.inDayOrder(date, "come-back-recap-$year") { it.id }.firstOrNull()
+        if (pick != null) return TodayPick(PickKind.COME_BACK, pick, PickReason.FromRecap(year))
     }
 
     val forgotten =
@@ -294,9 +303,8 @@ fun comeBack(
             .filter { it.id.isNotBlank() && !it.isUnavailable && !hidden.hides(it.id, date) }
             .filterNot { facts.playedSince(it, cutoff) }
             .distinctBy { dedupeKey(it) }
-    forgotten.rotatedByDay(date).firstOrNull()?.let {
-        return TodayPick(PickKind.COME_BACK, it, PickReason.YouTubeForgotten)
-    }
+    val forgottenPick = forgotten.inDayOrder(date, "come-back-forgotten") { it.id }.firstOrNull()
+    if (forgottenPick != null) return TodayPick(PickKind.COME_BACK, forgottenPick, PickReason.YouTubeForgotten)
 
     val coveredSince = facts.coveredSince
     if (coveredSince != null && now - coveredSince >= LIKED_COVER_MS) {
@@ -304,10 +312,8 @@ fun comeBack(
             facts.songs
                 .filter { it.liked && it.latestPossiblePlay == null && !it.song.isUnavailable }
                 .filterNot { hidden.hides(it.song.id, date) }
-                .sortedBy { it.song.id }
-        liked.rotatedByDay(date).firstOrNull()?.let {
-            return TodayPick(PickKind.COME_BACK, it.song, PickReason.LikedNotRecent)
-        }
+        val likedPick = liked.inDayOrder(date, "come-back-liked") { it.song.id }.firstOrNull()
+        if (likedPick != null) return TodayPick(PickKind.COME_BACK, likedPick.song, PickReason.LikedNotRecent)
     }
     return null
 }
@@ -330,28 +336,31 @@ fun usedToPlay(
     fun keep(song: SongItem): Boolean = song.id != except && (exceptKey == null || songKey(song) != exceptKey)
 
     // One group per year, so the four span more than one year when more than one has something to give.
-    val groups = ArrayList<List<SongItem>>()
-    for (year in recaps.keys.filter { it < date.year }.sortedDescending()) {
-        groups += recapSongs(recaps[year].orEmpty(), facts, emptyList(), date, cutoff)
+    val groups = LinkedHashMap<String, List<SongItem>>()
+    for (year in recaps.keys.filter { it < date.year }) {
+        groups["recap-$year"] = recapSongs(recaps[year].orEmpty(), facts, emptyList(), date, cutoff)
     }
     val played =
         facts.songs
             .filter { it.plays >= 5 && (it.latestPossiblePlay == null || it.latestPossiblePlay <= cutoff) }
-            .sortedWith(
-                compareByDescending<KnownSong> { it.plays }
-                    .thenBy { it.latestPossiblePlay }
-                    .thenBy { it.song.id },
-            ).map { it.song }
+            .map { it.song }
     val forgotten =
         youTubeForgotten
             .filter { it.id.isNotBlank() && !it.isUnavailable }
             .filterNot { facts.playedSince(it, cutoff) }
-    groups += (played + forgotten).distinctBy { dedupeKey(it) }
+    groups["played"] = (played + forgotten).distinctBy { dedupeKey(it) }
 
     val visible =
-        groups
-            .map { group -> group.filter(::keep).distinctBy(::dedupeKey).rotatedByDay(date) }
-            .filter { it.isNotEmpty() }
+        groups.keys
+            .inDayOrder(date, "used-to-play-groups") { it }
+            .mapNotNull { key ->
+                val songs =
+                    groups.getValue(key)
+                        .filter(::keep)
+                        .distinctBy { dedupeKey(it) }
+                        .inDayOrder(date, "used-to-play-$key") { it.id }
+                songs.ifEmpty { null }
+            }
     val picked = ArrayList<SongItem>(USED_TO_PLAY_COUNT)
     val seen = HashSet<Any>()
     val rounds = visible.maxOfOrNull { it.size } ?: 0
@@ -394,8 +403,8 @@ private class AlbumCandidate(
 )
 
 /**
- * Every album on the shelves in offer order: the artists in their order, the day's artist first, full albums before
- * singles and EPs, and the same album only once.
+ * Every album on the shelves in offer order: the artists in the order their pages were given, full albums before
+ * singles and EPs, the day's own order inside each artist, and the same album only once.
  */
 private fun albumCandidates(
     shelves: List<ArtistShelf>,
@@ -403,16 +412,35 @@ private fun albumCandidates(
     date: LocalDate,
 ): List<AlbumCandidate> {
     val seen = HashSet<String>()
-    val perShelf = ArrayList<List<AlbumCandidate>>()
-    for (shelf in shelves) {
-        val albums =
-            shelf.albums
-                .filter { it.id.isNotBlank() && !hidden.hides(it.id, date) }
-                .sortedWith(compareBy<AlbumItem> { if (it.isFullLength()) 0 else 1 })
-        val candidates = albums.filter { seen.add(it.id) }.map { AlbumCandidate(it, shelf) }
-        if (candidates.isNotEmpty()) perShelf += candidates
+    return shelves.flatMap { shelf ->
+        shelf.albums
+            .filter { it.id.isNotBlank() && !hidden.hides(it.id, date) }
+            .inDayOrder(date, "albums-${shelf.artist.id}") { it.id }
+            .sortedWith(compareBy<AlbumItem> { if (it.isFullLength()) 0 else 1 })
+            .filter { seen.add(it.id) }
+            .map { AlbumCandidate(it, shelf) }
     }
-    return perShelf.rotatedByDay(date).flatten()
+}
+
+/**
+ * The offer order with a first pass of at most [ALBUMS_PER_ARTIST] albums each, then the rest. Both the fetch and the
+ * pick walk this order, so a pick is always one of the albums [albumsToFetch] returned.
+ */
+private fun fetchOrder(candidates: List<AlbumCandidate>): List<AlbumCandidate> {
+    val perArtist = HashMap<String, Int>()
+    val first = ArrayList<AlbumCandidate>(candidates.size)
+    val rest = ArrayList<AlbumCandidate>(candidates.size)
+    for (candidate in candidates) {
+        val key = candidate.shelf.artist.id.takeIf { it.isNotBlank() } ?: candidate.album.id
+        val taken = perArtist[key] ?: 0
+        if (taken < ALBUMS_PER_ARTIST) {
+            perArtist[key] = taken + 1
+            first += candidate
+        } else {
+            rest += candidate
+        }
+    }
+    return first + rest
 }
 
 /** YouTube names album types in English only; without a type, five songs or more is a full album. */
@@ -422,13 +450,36 @@ private fun AlbumItem.isFullLength(): Boolean =
         else -> cleaned == "album"
     }
 
-/** The day's place in a list of at most [DAY_WINDOW] entries, so a short list still changes with the day. */
-private fun <T> List<T>.rotatedByDay(date: LocalDate): List<T> {
-    if (size <= 1) return this
-    val count = minOf(DAY_WINDOW, size)
-    val days = date.toEpochDays()
-    val start = (((days % count) + count) % count).toInt()
-    return drop(start) + take(start)
+/**
+ * The day's order of a place: every entry gets its own hashed place, so a long list keeps moving all year and hiding
+ * one entry leaves the others where they were. [label] names the place, so two places order independently.
+ */
+internal fun <T> List<T>.inDayOrder(
+    date: LocalDate,
+    label: String,
+    id: (T) -> String,
+): List<T> {
+    val days = date.toEpochDays().toString()
+    return sortedWith(compareBy<T> { dayHash(label, id(it), days) }.thenBy(id))
+}
+
+private const val FNV_OFFSET = -3750763034362895579L
+private const val FNV_PRIME = 1099511628211L
+
+/** FNV-1a over the parts, with a final mix so the neighbouring days and IDs land far apart. Same on every platform. */
+private fun dayHash(vararg parts: String): Long {
+    var hash = FNV_OFFSET
+    for (part in parts) {
+        for (character in part) {
+            hash = (hash xor character.code.toLong()) * FNV_PRIME
+        }
+        hash = (hash xor 0x1FL) * FNV_PRIME
+    }
+    hash = hash xor (hash ushr 33)
+    hash *= -49064778989728563L
+    hash = hash xor (hash ushr 33)
+    hash *= -4265267296055464877L
+    return hash xor (hash ushr 33)
 }
 
 /** How many songs the owner knows by each artist, played or liked, counted once per song. */
