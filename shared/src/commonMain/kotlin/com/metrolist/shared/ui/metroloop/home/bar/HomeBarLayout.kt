@@ -29,6 +29,12 @@ val HomeBarTabsHeight: Dp = 74.dp
 /** Progress at which the player sheet's fill is complete; the bar hides its material and may stop growing after it. */
 const val HOME_BAR_SHEET_FILL_END = 0.08f
 
+/**
+ * Progress at which the player's opening wave reaches full strength over the home bar. The card sits against the tabs
+ * until it lifts off, so a wave at full strength there would show as a band cut off flat at the tabs.
+ */
+const val HOME_BAR_WAVE_FADE_IN_END = 0.24f
+
 /** Extra material the bar grows into above the mini player while the sheet's fill ramps in. */
 val HomeBarSheetCoverHeadroom: Dp = 96.dp
 

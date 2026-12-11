@@ -346,6 +346,7 @@ import com.metrolist.shared.ui.menu.contextMenuAnchor
 import com.metrolist.shared.ui.menu.rememberCursorContextMenuState
 import com.metrolist.shared.ui.menu.settingsPage
 import com.metrolist.shared.ui.metroloop.home.HomeLookTheme // MetroLoop: T39
+import com.metrolist.shared.ui.metroloop.home.bar.HOME_BAR_WAVE_FADE_IN_END // MetroLoop: T41
 import com.metrolist.shared.ui.metroloop.home.bar.HomeBar // MetroLoop: T40
 import com.metrolist.shared.ui.metroloop.home.bar.HomeBarMiniPlayerStyle // MetroLoop: T40
 import com.metrolist.shared.ui.metroloop.home.bar.LocalHomeBarMiniPlayerStyle // MetroLoop: T40
@@ -2097,6 +2098,7 @@ fun MetrolistApp(
                                     primary = MaterialTheme.colorScheme.primary,
                                     accent = MaterialTheme.colorScheme.tertiary,
                                     enabled = resolvedStyle.morph,
+                                    fadeInEnd = if (homeBarMiniPlayerStyle != null) HOME_BAR_WAVE_FADE_IN_END else 0f, // MetroLoop: T41
                                 ),
                             collapsedContent = {
                                 if (shouldRenderMiniPlayer) {

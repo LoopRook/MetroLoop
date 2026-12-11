@@ -29,6 +29,7 @@ actual fun Modifier.metroLoopPrismOverlay(
     primary: Color,
     accent: Color,
     enabled: Boolean,
+    fadeInEnd: Float,
 ): Modifier {
     if (!enabled || Build.VERSION.SDK_INT < PRISM_MIN_SDK) return this
     val shader = remember { createPrismShader() } ?: return this
@@ -39,7 +40,8 @@ actual fun Modifier.metroLoopPrismOverlay(
             val o = origin()
             val p1 = primary.convert(ColorSpaces.Srgb)
             val a1 = accent.convert(ColorSpaces.Srgb)
-            val fade = ((1f - p) / (1f - FADE_START)).coerceIn(0f, 1f)
+            val rise = if (fadeInEnd > 0f) (p / fadeInEnd).coerceIn(0f, 1f) else 1f
+            val fade = ((1f - p) / (1f - FADE_START)).coerceIn(0f, 1f) * rise * rise
             shader.setFloatUniform("uSize", size.width, size.height)
             shader.setFloatUniform("uOrigin", o.x, o.y)
             shader.setFloatUniform("uProgress", p)

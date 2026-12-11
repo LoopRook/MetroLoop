@@ -19,6 +19,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.TileMode
@@ -140,11 +141,12 @@ fun Modifier.recordBackdrop(backdrop: LiveBackdrop?): Modifier =
  * Draws the recorded page behind the bar, moved to the bar's place and through the material's blur and saturation.
  * The page must have been recorded first; without live blur this adds nothing. The last recorded page stays in the bar
  * while the sheet lifts (recording stops as soon as the player opens), so the bar's raised material keeps its blur and
- * its colour until the sheet's fill takes over.
+ * its colour until the sheet's fill takes over. [pageColor] is the colour the page is drawn on.
  */
 fun Modifier.drawBackdrop(
     backdrop: LiveBackdrop?,
     paint: HomeBarPaint,
+    pageColor: Color,
 ): Modifier {
     if (backdrop == null || paint.liveBlur <= 0.dp) return this
     val filter = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(paint.saturation) })
@@ -159,6 +161,8 @@ fun Modifier.drawBackdrop(
             val target = backdropCopy(size, backdrop.barOrigin, backdrop.pageOrigin, margin, scale)
             val copy = backdrop.copy
             copy.record(size = target.size) {
+                // The page has no background of its own; without this the sharp page shows through the gaps in the copy.
+                drawRect(pageColor)
                 withTransform({
                     scale(scale, scale, pivot = Offset.Zero)
                     translate(target.pageOffset.x, target.pageOffset.y)
