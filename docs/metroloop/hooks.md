@@ -109,13 +109,14 @@ Merge note: upstream's native repeat-one (`setRepeatOne`, `repeatLoopCount`) nee
 | 460 | Clears the mirrored window when the connection is torn down. |
 | 767 | Collects the service flow into the mirrored value. |
 
-### `androidApp/src/main/kotlin/com/metrolist/android/ui/MetrolistApp.kt` (MetroLoop morph)
+### `androidApp/src/main/kotlin/com/metrolist/android/ui/MetrolistApp.kt` (MetroLoop morph, T39)
 
 | Lines | Purpose |
 |---|---|
 | 369–371 | Imports for the sheet motion, the prism overlay and the style resolver. |
 | 1127 | Reads the resolved MetroLoop style for the player sheet. |
 | 1935 | Adds `.metroLoopPrismOverlay(...)` to the player sheet, starting at the mini player's centre and only while `0 < progress < 1`. |
+| T39 (`// MetroLoop: T39`) | Imports `SystemBarAppearance`, `HomeLookTheme`, `rememberHomeLook`; resolves `homeLook` once from `homeCoverColor` and upright-phone checks, publishes `homeLook` and `isPlayerExpandedOrExpanding` into `SystemBarAppearance`, wraps `MetrolistNavigationScaffold` via `HomeLookTheme(homeLook, ...)` with `containerColor = homeLook?.background ?: ...`, and wraps `BottomSheetMenu` in `HomeLookTheme(if (isPlayerExpandedOrExpanding) null else homeLook)`. The two pure black top bar colours apply only while `homeLook == null`. |
 
 ### `androidApp/src/main/kotlin/com/metrolist/android/ui/player/AndroidPlayerPlatform.kt` (T12, T14b)
 
@@ -126,12 +127,20 @@ Merge note: upstream's native repeat-one (`setRepeatOne`, `repeatLoopCount`) nee
 | 153 | Reads the song id when called, so the artwork flip signal stays fresh when the URL does not change. |
 | 227 | Immersive hides the status bar only; the navigation bar stays. |
 
-### `androidApp/src/main/kotlin/com/metrolist/android/ui/theme/Theme.kt` (T31)
+### `androidApp/src/main/kotlin/com/metrolist/android/ui/theme/Theme.kt` (T31, T39)
 
 | Lines | Purpose |
 |---|---|
 | 69 | `val mlBackdropLight = ...metroLoopLyricsBackdropLightSystemBars()`: true while a lyrics style's dark backdrop is at least half drawn (`LyricsBackdrop.lightContent`). |
-| 74 | `isAppearanceLightNavigationBars = !darkTheme && !mlBackdropLight`: light navigation bar icons over the backdrop. When it has faded the theme's own value returns, as the line is recomputed from `darkTheme` every time. |
+| 74 | `isAppearanceLightNavigationBars = pageDarkIcons && !mlBackdropLight`: light navigation bar icons over the lyrics backdrop, or following `pageIconsAreDark` otherwise. |
+| T39 (`// MetroLoop: T39`) | Imports `HomeLook` and `pageIconsAreDark`, adds `homeLook` and `homePlayerOpen` to `SystemBarAppearance`, and routes both status and navigation bar icon darkness through `pageIconsAreDark(SystemBarAppearance.homeLook, darkTheme, SystemBarAppearance.homePlayerOpen)` while keeping `playerLightStatusBars`, `imageOwners` and T31 rules ahead of it. |
+
+### `androidApp/src/main/kotlin/com/metrolist/android/viewmodels/PlaybackViewModel.kt` (T39)
+
+| Hook | Purpose |
+|---|---|
+| Imports of `BuildConfig` and `HomeStyle` (`// MetroLoop: T39`) | Gate cover colour extraction to debug builds while a home style is active. |
+| `_homeCoverColor`, `homeCoverColor`, `homeCoverUrl`, `init` collector, `extractHomeCoverColor` (`// MetroLoop: T39`) | Second cover colour flow extracted like `seedColor`, only while `BuildConfig.DEBUG` and `metroLoopHomeStyle != METROLIST`; leaves `seedColor` untouched. |
 
 ### `shared/src/commonMain/kotlin/com/metrolist/shared/settings/Settings.kt` (MetroLoop style)
 
@@ -143,6 +152,7 @@ Merge note: upstream's native repeat-one (`setRepeatOne`, `repeatLoopCount`) nee
 | T22 | Lyrics style, `// MetroLoop: lyrics style key` on the two imports (`MetroLoopLyricsStyleKey`, `MetroLoopLyricsBlurKey`) and one block of two properties after the Immersive one: `metroLoopLyricsStyle` (default `METROLIST`) and `metroLoopLyricsBlur` (default `ON`). New keys, so no migration: a missing key reads the default, and `METROLOOP_STYLE_KEYS` and the presets do not include them. |
 | T33 | Timeline colour source: the `MetroLoopTimelineColorsKey` import (`// MetroLoop: T33 Timeline colour source key`) and one property after the blur one, `metroLoopTimelineColors` (`TimelineColorSource`, default `ALBUM_ART`, `// MetroLoop: T33`). A new key with no migration, outside the presets. |
 | T38 | Timeline picked colour: the `MetroLoopTimelineOneColorKey` import and one property after it, `metroLoopTimelineOneColor` (`Long`, default `0L`, same format as `selectedThemeColor`). The fork settings reuse `ThemeSeedColorSetting` and the backdrop reuses `parseThemeSeedColor`. |
+| T39 | Home styles: eight imports (`// MetroLoop: T39 home style keys`) and one block of eight properties after `metroLoopTimelineOneColor`: `metroLoopHomeStyle` (`HomeStyle`, default `METROLIST`), `metroLoopHomeThemeA` and `metroLoopHomeThemeB` (`HomeThemeChoice`, `LIGHT`), `metroLoopHomeBackgroundA`, `metroLoopHomeLetteringA` (`HomeLettering`, `PLAIN`), `metroLoopHomeLetteringColorA`, `metroLoopHomeWallB` and `metroLoopHomeAccentB` (colours as `Long`, defaults `0xF6EFE2`, `0x1C6B45`, `0xB9C8DA`, `0xE4354A`). New keys, no migration, outside the presets. |
 
 ### `shared/src/commonMain/kotlin/com/metrolist/shared/ui/components/BottomSheet.kt` (MetroLoop morph, sheetOverlay)
 
@@ -266,11 +276,12 @@ Merge notes:
 - `MetroLoopScene.swipe(...)` mirrors the condition of Metrolist's compact artwork card (`!usesFullscreenThumbnail && !usesCanvasThumbnail && !artworkBesideTitle && …`) through `artworkTransitionSlotAvailable`. The card's `else if` is upstream's own text, so a change to it upstream merges silently. When that condition changes, change `artworkTransitionSlotAvailable` to match.
 - If upstream changes the arguments of a call that a hook wraps (`CrossfadeArtwork` on the card, the `MetroLoopMeshBackground` inputs, `MetroLoopPlayerControls`), the fix is in the hook file, not in PlayerScreen.
 
-### `shared/src/commonMain/kotlin/com/metrolist/shared/ui/settings/AppearanceSettingsRegistration.kt` (MetroLoop style)
+### `shared/src/commonMain/kotlin/com/metrolist/shared/ui/settings/AppearanceSettingsRegistration.kt` (MetroLoop style, T39)
 
 | Lines | Purpose |
 |---|---|
 | 363 | Calls `metroLoopStyleGroup(settings, host)` in the Appearance page, non-desktop block. Since T32 the lyrics style and its blur are not in it: they are on the Lyrics page (see `LyricsSettingsRegistration.kt`). |
+| 364 | T39 (`// MetroLoop: T39`): calls `metroLoopHomeGroup(settings, host)` beside `metroLoopStyleGroup`; registers the hidden "Home page" group only on Android debug builds. |
 | `disableAnimatedArtworkOnMobileData` switch (T36) | The description points at `metroloop_animated_artwork_mobile_data_desc` in `metroloop_strings.xml` instead of upstream's `disable_animated_artwork_on_mobile_data_desc`, which does not mention Canvas videos. One tagged line (`// MetroLoop: Canvas wording`); the title is upstream's. If a merge conflicts here, take upstream's block and re-apply the one line. The upstream string stays in `strings.xml`, unused by this switch. |
 
 ### `shared/src/commonMain/kotlin/com/metrolist/shared/ui/settings/LyricsSettingsPreview.kt` (T32, lyrics style)
@@ -321,12 +332,12 @@ Phase B: `metroLoopBetweenSongsRow` (in `MetroLoopSettingsRegistration.kt`) adds
 
 Merge notes: the function and the choice are in `MetroLoopSettingsRegistration.kt`; the row keeps the id `crossfadeEnabled`. If upstream changes the switch's text or behaviour, copy the change into the non-Android branch of `metroLoopBetweenSongsRow`. The Between songs choice used to sit in Appearance > MetroLoop style; that group, its order entry and its string are gone.
 
-### `shared/src/commonMain/kotlin/com/metrolist/shared/ui/settings/SettingsOrdering.kt` (MetroLoop style, T32)
+### `shared/src/commonMain/kotlin/com/metrolist/shared/ui/settings/SettingsOrdering.kt` (MetroLoop style, T32, T39)
 
 | Lines | Purpose |
 |---|---|
-| 11–16 | Appearance: the MetroLoop style groups (`metroloopStyle`, `metroloopLayout`, `metroloopBackground`, `metroloopMotion`, `metroloopProgressBar`) right after `theme`. One tagged comment line; the five ids are untagged. |
-| 30 | Lyrics: `"metroloopLyrics"` first in the page's order, so the lyrics style sits right under the preview (T32, tagged). |
+| 11–17 | Appearance: the MetroLoop style groups (`metroloopStyle`, `metroloopLayout`, `metroloopBackground`, `metroloopMotion`, `metroloopProgressBar`) and `"metroloopHome"` (`// MetroLoop: T39`, debug Android only) right after `theme`. |
+| 31 | Lyrics: `"metroloopLyrics"` first in the page's order, so the lyrics style sits right under the preview (T32, tagged). |
 
 ### `shared/src/commonMain/kotlin/com/metrolist/shared/viewmodels/PlayerViewModel.kt` (song-change transition)
 

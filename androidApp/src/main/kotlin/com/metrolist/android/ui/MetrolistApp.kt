@@ -238,6 +238,7 @@ import com.metrolist.android.ui.screens.settings.StorageSettingsScreen
 import com.metrolist.android.ui.screens.settings.UpdateDetailsScreen
 import com.metrolist.android.ui.screens.settings.UpdatesScreen
 import com.metrolist.android.ui.theme.MetrolistTheme
+import com.metrolist.android.ui.theme.SystemBarAppearance // MetroLoop: T39
 import com.metrolist.android.ui.utils.appBarScrollBehavior
 import com.metrolist.android.ui.utils.resetHeightOffset
 import com.metrolist.android.update.AppUpdateManager
@@ -342,6 +343,8 @@ import com.metrolist.shared.ui.menu.LocalContextMenuAnchor
 import com.metrolist.shared.ui.menu.contextMenuAnchor
 import com.metrolist.shared.ui.menu.rememberCursorContextMenuState
 import com.metrolist.shared.ui.menu.settingsPage
+import com.metrolist.shared.ui.metroloop.home.HomeLookTheme // MetroLoop: T39
+import com.metrolist.shared.ui.metroloop.home.rememberHomeLook // MetroLoop: T39
 import com.metrolist.shared.ui.metroloop.morph.MetroLoopSheetMotion // MetroLoop: player morph
 import com.metrolist.shared.ui.metroloop.morph.metroLoopPrismOverlay // MetroLoop: player morph
 import com.metrolist.shared.ui.metroloop.rememberResolvedStyle // MetroLoop: player morph
@@ -1167,6 +1170,31 @@ fun MetrolistApp(
                         }
                     }
 
+                    val homeCoverColor by playbackViewModel.homeCoverColor.collectAsState() // MetroLoop: T39
+                    val homeLook = // MetroLoop: T39
+                        rememberHomeLook(
+                            uprightPhone =
+                                navigationSuiteType.isNavigationBar &&
+                                    adaptiveFormFactor == AdaptiveFormFactor.TOUCH &&
+                                    !useDesktopUi &&
+                                    !useDesktopLayout &&
+                                    !isLandscape &&
+                                    LocalConfiguration.current.smallestScreenWidthDp < 600,
+                            cover = homeCoverColor,
+                        )
+                    // MetroLoop: T39
+                    SideEffect {
+                        SystemBarAppearance.homeLook = homeLook
+                        SystemBarAppearance.homePlayerOpen = isPlayerExpandedOrExpanding
+                    }
+                    // MetroLoop: T39
+                    DisposableEffect(Unit) {
+                        onDispose {
+                            SystemBarAppearance.homeLook = null
+                            SystemBarAppearance.homePlayerOpen = false
+                        }
+                    }
+
                     val isInPipMode = LocalIsInPipMode.current
                     val contentObscured by remember(playerBottomSheetState) {
                         derivedStateOf { playerBackgroundOpaque && playerBottomSheetState.isSettledExpanded }
@@ -1446,7 +1474,8 @@ fun MetrolistApp(
                                     }
                                 }
                             }
-                        CompositionLocalProvider(
+                        HomeLookTheme( // MetroLoop: T39
+                            homeLook, // MetroLoop: T39
                             LocalContentObscured provides (isInPipMode || contentObscured),
                             LocalFloatingNavBar provides useFloatingNavBar,
                             LocalPlayerExpanded provides isPlayerExpanded,
@@ -1459,7 +1488,9 @@ fun MetrolistApp(
                                 adaptiveLayout = adaptiveLayout,
                                 navigationSuiteType = navigationSuiteType,
                                 navigationVisible = shouldShowNavigationBar,
-                                containerColor = if (pureBlack) Color.Black else MaterialTheme.colorScheme.surface,
+                                containerColor =
+                                    homeLook?.background
+                                        ?: if (pureBlack) Color.Black else MaterialTheme.colorScheme.surface, // MetroLoop: T39
                                 onSearchLongClick = { navigator.navigate(Screen.Recognition) },
                                 floatingNavigation = useFloatingNavBar,
                                 onFloatingNavigationOccupiedHeightChanged = {
@@ -1679,13 +1710,13 @@ fun MetrolistApp(
                                                         colors =
                                                             TopAppBarDefaults.topAppBarColors(
                                                                 containerColor =
-                                                                    if (pureBlack) {
+                                                                    if (pureBlack && homeLook == null) { // MetroLoop: T39
                                                                         Color.Black
                                                                     } else {
                                                                         MaterialTheme.colorScheme.surfaceContainer
                                                                     },
                                                                 scrolledContainerColor =
-                                                                    if (pureBlack) {
+                                                                    if (pureBlack && homeLook == null) { // MetroLoop: T39
                                                                         Color.Black
                                                                     } else {
                                                                         MaterialTheme.colorScheme.surfaceContainer
@@ -2096,7 +2127,10 @@ fun MetrolistApp(
                         )
                     }
 
-                    BottomSheetMenu(state = menuState)
+                    // MetroLoop: T39
+                    HomeLookTheme(if (isPlayerExpandedOrExpanding) null else homeLook) {
+                        BottomSheetMenu(state = menuState)
+                    }
 
                     if (isInPipMode) {
                         Box(

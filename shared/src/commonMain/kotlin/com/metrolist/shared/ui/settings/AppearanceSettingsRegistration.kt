@@ -361,6 +361,7 @@ internal fun SettingsUiRegistryBuilder.registerAppearanceSettings(host: SharedSe
         }
         if (host.platform != SettingsPlatform.DESKTOP) {
             metroLoopStyleGroup(settings, host) // MetroLoop: style options
+            metroLoopHomeGroup(settings, host) // MetroLoop: T39
             group("playerAppearance", stringResource(Res.string.appearance_player)) {
                 if (SettingsPageId.PLAYER_STYLE in host.availablePages) {
                     navigation(
