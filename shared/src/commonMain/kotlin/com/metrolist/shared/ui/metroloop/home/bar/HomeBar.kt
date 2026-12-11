@@ -41,11 +41,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.ImageShader
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
@@ -69,6 +76,7 @@ import com.metrolist.shared.ui.metroloop.home.HomeLook
 import com.metrolist.shared.ui.navigation.AdaptiveNavigationItem
 import com.metrolist.shared.ui.utils.nativeBlurCompat
 import com.metrolist.shared.ui.utils.supportsNativeBlur
+import kotlin.random.Random
 
 /** True when [MiniPlayer] is sitting inside [HomeBar] and should drop its own card background, border and shadow. */
 val LocalInHomeBar: ProvidableCompositionLocal<Boolean> = compositionLocalOf { false }
@@ -112,6 +120,7 @@ fun <T> HomeBar(
     selectedKey: T?,
     onSelect: (T) -> Unit,
     itemModifier: @Composable (T) -> Modifier,
+    backdrop: LiveBackdrop? = null,
     modifier: Modifier = Modifier,
 ) {
     val latestTabsShown = rememberUpdatedState(tabsShown)
@@ -203,8 +212,12 @@ fun <T> HomeBar(
                             Modifier
                         },
                     ).clip(barShape)
+                    .drawBackdrop(backdrop, paint)
                     .background(paint.base),
         ) {
+            if (material == HomeBarMaterial.ACRYLIC && paint.liveBlur > 0.dp) {
+                AcrylicGrain(Modifier.matchParentSize())
+            }
             if (material == HomeBarMaterial.MICA && !coverUrl.isNullOrBlank()) {
                 HomeBarMicaBackdrop(
                     coverUrl = coverUrl,
@@ -347,6 +360,35 @@ private fun HomeBarMicaBackdrop(
     }
 }
 
+@Composable
+private fun AcrylicGrain(modifier: Modifier = Modifier) {
+    val tile = remember { grainTile() }
+    val brush = remember(tile) { ShaderBrush(ImageShader(tile, TileMode.Repeated, TileMode.Repeated)) }
+    Box(
+        modifier =
+            modifier.fillMaxSize().drawBehind {
+                drawRect(brush, alpha = ACRYLIC_GRAIN_ALPHA)
+            },
+    )
+}
+
+/** One small tile of white noise, made once and repeated over the Acrylic bar at [ACRYLIC_GRAIN_ALPHA]. */
+private fun grainTile(): ImageBitmap {
+    val side = GRAIN_TILE_PX
+    val bitmap = ImageBitmap(side, side)
+    val canvas = Canvas(bitmap)
+    val paint = Paint()
+    val random = Random(GRAIN_SEED)
+    for (y in 0 until side) {
+        for (x in 0 until side) {
+            val level = random.nextFloat()
+            paint.color = Color(level, level, level, 1f)
+            canvas.drawRect(x.toFloat(), y.toFloat(), x + 1f, y + 1f, paint)
+        }
+    }
+    return bitmap
+}
+
 private val ShadowDarkColor = Color(0x70000000)
 private val ShadowLightColor = Color(0x382A2C33)
 private const val TABS_INTERACTIVE_THRESHOLD = 0.5f
@@ -356,3 +398,8 @@ private const val MICA_IMAGE_SCALE_X = 1.4f
 private const val MICA_IMAGE_SCALE_Y = 2.2f
 private const val MICA_BLUR_DECODE_PX = 160
 private const val MICA_FALLBACK_DECODE_PX = 24
+
+/** Acrylic's fine grain, from the `.bar0.acr:before` rule: one repeated noise image at 9%. */
+private const val ACRYLIC_GRAIN_ALPHA = 0.09f
+private const val GRAIN_TILE_PX = 32
+private const val GRAIN_SEED = 0x1415

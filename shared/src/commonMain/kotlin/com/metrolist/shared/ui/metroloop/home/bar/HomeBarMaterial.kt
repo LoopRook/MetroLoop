@@ -18,6 +18,7 @@ import com.metrolist.shared.ui.metroloop.home.TEXT_CONTRAST
 import com.metrolist.shared.ui.metroloop.home.mixSrgb
 import com.metrolist.shared.ui.metroloop.home.walkTowards
 import com.metrolist.shared.ui.theme.contrastRatio
+import kotlin.math.ceil
 
 /** Resolved paint for the bottom bar surface and the text/icons drawn over it. */
 data class HomeBarPaint(
@@ -115,6 +116,36 @@ private fun barMaterialSpec(look: HomeLook): BarMaterialSpec =
         HomeStyle.METROLIST, HomeStyle.HOME_A -> if (look.isDark) StyleADarkSpec else StyleALightSpec
     }
 
+/** Blur radius and saturation of the live backdrop, from the `.bar0.frost` and `.bar0.acr` rules of the pictures. */
+private val FrostedBlur = 26.dp
+private val AcrylicBlur = 44.dp
+private const val FROSTED_SATURATION = 1.5f
+private const val ACRYLIC_SATURATION = 1.7f
+
+/**
+ * Colours for the live backdrop. Where the tint is too thin for the ink the bar was designed with on a pure white or
+ * pure black page, its alpha is raised by 1/255 steps until that ink reads, keeping its colour and mixture.
+ */
+private fun tintAndInkOverTheBlurredPage(
+    look: HomeLook,
+    material: HomeBarMaterial,
+    tint: Color,
+    preferredInk: Color,
+    darkInk: Color,
+    lightInk: Color,
+): Pair<Color, Color> {
+    val candidates = listOf(preferredInk, darkInk, lightInk).distinct()
+    var alphaStep = ceil(tint.alpha * 255f).toInt().coerceIn(0, 255)
+    while (true) {
+        val candidate = tint.copy(alpha = alphaStep / 255f)
+        val surfaces = homeBarTextSurfaces(look, material, candidate, liveBlur = true)
+        val passing = candidates.firstOrNull { ink -> surfaces.all { contrastRatio(ink, it) >= TEXT_CONTRAST } }
+        if (passing != null) return candidate to passing
+        if (alphaStep >= 255) return candidate to readableInkOn(surfaces, preferredInk, darkInk, lightInk)
+        alphaStep++
+    }
+}
+
 /**
  * Resolves the bar's surface colour and readable ink colours for [look], [material] and [cover].
  * Without [liveBlur], Frosted and Acrylic fall back to Solid's opaque paint.
@@ -133,7 +164,7 @@ fun homeBarPaint(
         } else {
             material
         }
-    val base =
+    val rawBase =
         when (effectiveMaterial) {
             HomeBarMaterial.SOLID -> {
                 cover?.let { mixSrgb(it, spec.solidBase, spec.solidCoverShare) } ?: spec.solidBase
@@ -159,10 +190,21 @@ fun homeBarPaint(
                 }
             }
         }
-    val surface = base.compositeOver(look.background)
-    val surfaces = homeBarTextSurfaces(look, effectiveMaterial, surface)
     val preferredInk = if (look.isDark) spec.lightInk else spec.darkInk
-    val ink = readableInkOn(surfaces, preferredInk, spec.darkInk, spec.lightInk)
+    val overTheBlurredPage =
+        liveBlur && (effectiveMaterial == HomeBarMaterial.FROSTED || effectiveMaterial == HomeBarMaterial.ACRYLIC)
+    val base: Color
+    val ink: Color
+    if (overTheBlurredPage) {
+        val (tint, readable) =
+            tintAndInkOverTheBlurredPage(look, effectiveMaterial, rawBase, preferredInk, spec.darkInk, spec.lightInk)
+        base = tint
+        ink = readable
+    } else {
+        base = rawBase
+        ink = readableInkOn(homeBarTextSurfaces(look, effectiveMaterial, base), preferredInk, spec.darkInk, spec.lightInk)
+    }
+    val surfaces = homeBarTextSurfaces(look, effectiveMaterial, base, liveBlur = overTheBlurredPage)
     val worstSurface = surfaces.minBy { contrastRatio(ink, it) }
     val inkSoft =
         walkTowards(mixSrgb(ink, worstSurface, BAR_SOFT_INK_SHARE), ink) { candidate ->
@@ -176,25 +218,40 @@ fun homeBarPaint(
             walkTowards(look.heart, ink) { candidate ->
                 surfaces.all { contrastRatio(candidate, it) >= BADGE_CONTRAST }
             },
-        liveBlur = 0.dp,
-        saturation = 1f,
+        liveBlur =
+            when (effectiveMaterial) {
+                HomeBarMaterial.FROSTED -> FrostedBlur
+                HomeBarMaterial.ACRYLIC -> AcrylicBlur
+                HomeBarMaterial.MICA, HomeBarMaterial.SOLID -> 0.dp
+            },
+        saturation =
+            when (effectiveMaterial) {
+                HomeBarMaterial.FROSTED -> FROSTED_SATURATION
+                HomeBarMaterial.ACRYLIC -> ACRYLIC_SATURATION
+                HomeBarMaterial.MICA, HomeBarMaterial.SOLID -> 1f
+            },
     )
 }
 
 /**
- * Surfaces the bar's text sits on: its own base, plus for Mica the veil over pure white and pure black, the extremes a
- * blurred cover can reach.
+ * Surfaces the bar's text sits on: its own tint over the page, plus for Mica the veil over pure white and pure black
+ * and for the live blur the tint over those same extremes, the lightest and darkest a blurred page can be.
  */
 internal fun homeBarTextSurfaces(
     look: HomeLook,
     material: HomeBarMaterial,
-    baseSurface: Color,
+    base: Color,
+    liveBlur: Boolean = false,
 ): List<Color> {
-    val surfaces = mutableListOf(baseSurface)
+    val surfaces = mutableListOf(base.compositeOver(look.background))
     if (material == HomeBarMaterial.MICA) {
         val veil = homeBarMicaVeil(look)
         surfaces += veil.compositeOver(Color.White)
         surfaces += veil.compositeOver(Color.Black)
+    }
+    if (liveBlur && (material == HomeBarMaterial.FROSTED || material == HomeBarMaterial.ACRYLIC)) {
+        surfaces += base.compositeOver(Color.White)
+        surfaces += base.compositeOver(Color.Black)
     }
     return surfaces
 }
@@ -237,8 +294,7 @@ internal fun homeBarActiveTabColor(
     material: HomeBarMaterial,
 ): Color {
     if (look.style != HomeStyle.HOME_A || !look.isCustom || look.accent == look.ink) return paint.ink
-    val surface = paint.base.compositeOver(look.background)
-    val surfaces = homeBarTextSurfaces(look, material, surface)
+    val surfaces = homeBarTextSurfaces(look, material, paint.base, liveBlur = paint.liveBlur > 0.dp)
     return readableOnAll(surfaces, look.accent, TEXT_CONTRAST)
 }
 
