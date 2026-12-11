@@ -110,4 +110,10 @@
     <string name="metroloop_home_bar_material_acrylic">Acrylic</string>
     <string name="metroloop_home_bar_material_mica">Mica</string>
     <string name="metroloop_home_bar_material_solid">Solid</string>
+    <!-- T45: reasons for New this week. -->
+    <string name="metroloop_release_reason_played_a_lot">New from %1$s, who you play a lot</string>
+    <string name="metroloop_release_reason_played">New from %1$s, who you've played</string>
+    <string name="metroloop_release_reason_liked_songs">By %1$s. You've liked their songs</string>
+    <string name="metroloop_release_reason_similar">%1$s fans like %2$s</string>
+    <string name="metroloop_release_reason_on_youtube">New on YouTube Music</string>
 </resources>
