@@ -44,6 +44,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -240,6 +242,7 @@ private fun WebCover(
         label = "webNodePress",
     )
     val shadow = homeBShadow(look)
+    val noPicture = artist.thumbnail.isNullOrBlank()
     Box(
         Modifier
             .offset {
@@ -267,18 +270,30 @@ private fun WebCover(
                     scaleY = press
                 },
         ) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .shadow(NodeShadow, NodeShape, clip = false, ambientColor = shadow, spotColor = shadow),
-            ) {
-                AsyncImage(
-                    url = artist.thumbnail,
-                    modifier = Modifier.size(nodeSize),
-                    contentDescription = openLabel,
-                    contentScale = ContentScale.Crop,
+            if (noPicture) {
+                HomeBMissingCover(
+                    name = artist.title,
+                    look = look,
                     shape = NodeShape,
+                    boxSize = nodeSize,
+                    modifier = Modifier.size(nodeSize).semantics { contentDescription = openLabel },
                 )
+            } else {
+                val fallback = rememberMissingCoverPainter(artist.title, look, WEB_NODE_SIZE * pxPerDesign)
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .shadow(NodeShadow, NodeShape, clip = false, ambientColor = shadow, spotColor = shadow),
+                ) {
+                    AsyncImage(
+                        url = artist.thumbnail,
+                        modifier = Modifier.size(nodeSize),
+                        contentDescription = openLabel,
+                        contentScale = ContentScale.Crop,
+                        shape = NodeShape,
+                        error = fallback,
+                    )
+                }
             }
         }
     }

@@ -30,6 +30,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -40,7 +41,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import coil3.compose.AsyncImagePainter
 import coil3.compose.LocalPlatformContext
 import coil3.compose.rememberAsyncImagePainter
 import coil3.request.ImageRequest
@@ -105,7 +106,6 @@ private const val CAMERA_UNIT = 72f
 private const val REVERT_AFTER_MS = 15_000L
 private val MoveEasing = CubicBezierEasing(0.22f, 0.8f, 0.26f, 1f)
 private val PanelInk = Color(0xFF141517)
-private val PanelInkSoft = Color(0x99141517)
 
 @Composable
 fun HomeBMix(
@@ -361,8 +361,8 @@ private fun MixPlayButton(
         Modifier
             .offset(metrics.dp(18.1f), metrics.dp(364.4f))
             .size(metrics.dp(102.9f))
+            .graphicsLayer { alpha = if (enabled) 1f else 0.4f }
             .homeBPanel(look, highlight = false)
-            .alpha(if (enabled) 1f else 0.4f)
             .background(look.accent, RoundedCornerShape(2.dp))
             .clickable(
                 enabled = enabled,
@@ -447,9 +447,10 @@ private fun MixCover(
         } else {
             Modifier
         }
+    val leadSize = metrics.dp(MIX_LEAD_SIZE)
     Box(
         Modifier
-            .size(metrics.dp(MIX_LEAD_SIZE))
+            .size(leadSize)
             .zIndex(slot.z)
             .graphicsLayer {
                 val k = motion.extent.value / MIX_LEAD_SIZE
@@ -458,10 +459,10 @@ private fun MixCover(
                 translationX = (motion.x.value - half) * ppu
                 translationY = (motion.y.value - half) * ppu
                 alpha = shown.value
-                if (cubes) {
+                if (cubes || noPicture) {
                     clip = false
                 } else {
-                    shadowElevation = if (noPicture) 0f else 14f * ppu * k * shown.value
+                    shadowElevation = 14f * ppu * k * shown.value
                     ambientShadowColor = shadow
                     spotShadowColor = shadow
                     this.shape = CoverShape
@@ -470,15 +471,17 @@ private fun MixCover(
                 if (slot.blurred) renderEffect = blur
             }.then(tapModifier),
     ) {
-        if (cubes) {
-            MixCubeCover(artist.thumbnail, look, cubeSides, motion, cubeAmount, front, shadow, ppu)
-        } else if (noPicture) {
-            Box(Modifier.fillMaxSize().background(look.panel))
+        if (noPicture) {
+            HomeBMissingCover(artist.name, look, CoverShape, leadSize, Modifier.fillMaxSize())
+        } else if (cubes) {
+            MixCubeCover(artist.name, artist.thumbnail, look, cubeSides, motion, cubeAmount, front, shadow, ppu)
         } else {
+            val fallback = rememberMissingCoverPainter(artist.name, look, MIX_LEAD_SIZE * ppu)
             AsyncImage(
                 url = artist.thumbnail,
                 modifier = Modifier.fillMaxSize(),
                 contentDescription = null,
+                error = fallback,
                 saturation = if (back) BACK_SATURATION else 1f,
             )
         }
@@ -529,6 +532,7 @@ private const val CUBE_LABEL_DROP = 30f
 /** The Canvas a cover draws on in the Cubes look: the flat cover when it leads, a cube when it is a front one. */
 @Composable
 private fun MixCubeCover(
+    artistName: String,
     url: String?,
     look: HomeLook,
     sides: HomeCubeSides,
@@ -548,7 +552,10 @@ private fun MixCubeCover(
                 .size(Size(px, px))
                 .build()
         }
-    val painter = rememberAsyncImagePainter(request)
+    val asyncPainter = rememberAsyncImagePainter(request)
+    val asyncState by asyncPainter.state.collectAsState()
+    val fallback = rememberMissingCoverPainter(artistName, look, MIX_LEAD_SIZE * ppu)
+    val painter = if (asyncState is AsyncImagePainter.State.Error) fallback else asyncPainter
     // The colour is only read for a cover that has been a front one.
     var wantsColour by remember { mutableStateOf(false) }
     if (cubeFront) wantsColour = true

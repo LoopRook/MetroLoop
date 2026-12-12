@@ -249,4 +249,12 @@ class HomeBMetricsTest {
         val pixel = homeBPagePlacement(layout, full, HomeTopButtons.WITH_NAMES, statusInsetDp = 42f, scale = 412f / 392f)
         assertEquals(0f, pixel.statusShift, 0.001f)
     }
+
+    @Test
+    fun artistInitialExtractsFirstVisibleLetter() {
+        assertEquals("A", artistCoverInitial("artist"))
+        assertEquals("B", artistCoverInitial("  Beta"))
+        assertEquals("", artistCoverInitial(""))
+        assertEquals("", artistCoverInitial("   "))
+    }
 }
