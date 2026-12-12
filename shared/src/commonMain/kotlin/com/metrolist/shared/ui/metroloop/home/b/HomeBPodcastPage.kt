@@ -448,21 +448,12 @@ private fun PodcastBareTitle(
     metrics: HomeBMetrics,
 ) {
     val text = stringResource(Res.string.metroloop_home_side_podcasts)
-    val sp = rememberFittedSp(text, 56f, 30f, metrics.px(PODCAST_TITLE_WIDTH), metrics.px(PODCAST_TITLE_HEIGHT * 1.6f), 1, 0.9f, -0.06f)
-    Text(
+    val sp = rememberFittedSp(text, 56f, 30f, metrics.px(PODCAST_TITLE_WIDTH), metrics.px(300f), 1, BIG_TITLE_LINE, -0.06f)
+    BigTitleText(
         text = text,
         color = look.ink,
-        fontFamily = homeFontFamily(),
-        fontWeight = FontWeight.Bold,
-        fontSize = sp.sp,
-        letterSpacing = (-0.06).em,
-        lineHeight = (sp * 0.9f).sp,
-        maxLines = 1,
-        softWrap = false,
-        modifier =
-            Modifier
-                .offset(x = metrics.dp(PODCAST_TITLE_LEFT), y = metrics.dp(PODCAST_TITLE_TOP))
-                .semantics { heading() },
+        sp = sp,
+        modifier = Modifier.offset(x = metrics.dp(PODCAST_TITLE_LEFT), y = metrics.dp(PODCAST_TITLE_TOP)),
     )
 }
 
