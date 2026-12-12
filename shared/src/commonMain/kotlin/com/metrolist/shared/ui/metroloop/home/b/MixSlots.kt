@@ -143,3 +143,22 @@ fun mixCounts(
     selected: String,
     mix: YourMix?,
 ): Pair<Int, Int>? = if (mix != null && mix.leaderId == selected) mix.songs.size to mix.newToYou else null
+
+/**
+ * Which leader the page should show now, from what was asked for ([requestedId], null before anything was asked) and the
+ * leader the mix on hand belongs to ([mixLeaderId]). Null means keep what is shown. Before anything was asked the page
+ * takes the mix's leader; once asked, it waits while picks load, and when loading is over and the mix is still another
+ * leader's (the asking failed), it goes back to that leader.
+ */
+fun mixFollowTarget(
+    requestedId: String?,
+    mixLeaderId: String?,
+    loading: Boolean,
+): String? =
+    when {
+        mixLeaderId == null -> null
+        requestedId == null -> mixLeaderId
+        requestedId == mixLeaderId -> null
+        loading -> null
+        else -> mixLeaderId
+    }

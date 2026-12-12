@@ -65,7 +65,7 @@ class MixSlotsTest {
                     val slots = mixSlots(look, n, leader, (0 until n).toList())
                     assertEquals(n, slots.size)
                     assertTrue(slots[leader].shown, "the leader is always shown")
-                    assertTrue(lead(slots[leader]) || look != HomeMixLook.NAMES)
+                    if (look == HomeMixLook.NAMES) assertTrue(lead(slots[leader]))
                     assertEquals(n, slots.map { it.x to it.y }.toSet().size, "no slot twice for $n leaders in $look")
                 }
             }
@@ -132,5 +132,20 @@ class MixSlotsTest {
         assertNull(mixCounts("b", null))
         assertEquals(30 to 10, mixCounts("a", mix))
         assertNotNull(mixCounts("a", mix))
+    }
+
+    @Test
+    fun theShownLeaderFollowsTheMixThatArrives() {
+        // Nothing asked for yet: take the leader the mix belongs to.
+        assertEquals("a", mixFollowTarget(null, "a", loading = true))
+        assertEquals("a", mixFollowTarget(null, "a", loading = false))
+        // The asked-for leader's mix is here, or none is: nothing to do.
+        assertNull(mixFollowTarget("b", "b", loading = false))
+        assertNull(mixFollowTarget("b", null, loading = false))
+        assertNull(mixFollowTarget(null, null, loading = false))
+        // Still loading: wait.
+        assertNull(mixFollowTarget("b", "a", loading = true))
+        // Loading is over and the mix is still another leader's: go back to it, so the counts and play work again.
+        assertEquals("a", mixFollowTarget("b", "a", loading = false))
     }
 }

@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -81,6 +82,8 @@ import com.metrolist.shared.ui.metroloop.home.HomeLook
 import com.metrolist.shared.ui.metroloop.home.homeFontFamily
 import com.metrolist.shared.ui.metroloop.home.picks.HomePicksState
 import com.metrolist.shared.ui.metroloop.home.picks.KnownArtist
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
@@ -96,9 +99,12 @@ private const val MAX_LEADERS = 9
 private const val BLUR_DP = 2.5f
 private const val BACK_SATURATION = 0.85f
 private const val CUBE_TILT_X = -8f
+private const val CAMERA_UNIT = 72f
+private const val REVERT_AFTER_MS = 15_000L
 private val MoveEasing = CubicBezierEasing(0.22f, 0.8f, 0.26f, 1f)
 private val PanelInk = Color(0xFF141517)
 private val PanelInkSoft = Color(0x99141517)
+
 
 @Composable
 fun HomeBMix(
@@ -111,32 +117,48 @@ fun HomeBMix(
     mixLook: HomeMixLook,
     cubeSides: HomeCubeSides,
 ) {
-    val mix = state.mix ?: return
+    val mix = state.mix
     val leaders = state.leaders.take(MAX_LEADERS)
-    if (leaders.isEmpty()) return
+    // The part is drawn from the leaders alone; only the counts and the play button wait for the mix.
+    if (leaders.isEmpty() && mix == null) return
     val count = leaders.size
     val density = LocalDensity.current
     val ppu = density.density * metrics.scale
+    val camera = (PERSPECTIVE / CAMERA_UNIT) * metrics.scale * density.density
     val animationsOn = LocalHomeBAnimations.current
 
-    var selected by remember(leaders) { mutableIntStateOf(leaders.indexOfFirst { it.id == mix.leaderId }.coerceAtLeast(0)) }
+    var selected by remember(leaders) { mutableIntStateOf(leaders.indexOfFirst { it.id == mix?.leaderId }.coerceAtLeast(0)) }
     var order by remember(leaders, mixLook) { mutableStateOf(nextOrder((0 until count).toList(), selected)) }
-    var lastLed by remember(leaders) { mutableStateOf(mix.leaderId) }
-    val leaderIndex = if (mixLook == HomeMixLook.NAMES) selected else order.first()
-    val leader = leaders[leaderIndex.coerceIn(0, count - 1)]
+    // The leader last asked for (or the mix's own before anything was asked).
+    var requested by remember(leaders) { mutableStateOf(mix?.leaderId) }
+    val leaderIndex = if (mixLook == HomeMixLook.NAMES) selected else order.firstOrNull() ?: 0
+    val leader = leaders.getOrNull(leaderIndex)
     val slots = remember(mixLook, count, leaderIndex, order) { mixSlots(mixLook, count, leaderIndex, order) }
-    val counts = mixCounts(leader.id, mix)
+    val counts = mixCounts(leader?.id ?: mix?.leaderId.orEmpty(), mix)
 
     fun lead(index: Int) {
         val id = leaders[index].id
-        if (id != lastLed) {
-            lastLed = id
+        if (id != requested) {
+            requested = id
             actions.lead(id)
         }
     }
 
     val wheelState = remember(leaders) { LazyListState(firstVisibleItemIndex = selected) }
     val wheelScope = rememberCoroutineScope()
+
+    // Follow the mix: take its leader when nothing was asked yet, and go back to it when asking failed.
+    val target = mixFollowTarget(requested, mix?.leaderId, state.loading)
+    LaunchedEffect(target, requested) {
+        if (target == null) return@LaunchedEffect
+        if (requested != null) delay(REVERT_AFTER_MS)
+        val index = leaders.indexOfFirst { it.id == target }
+        requested = target
+        if (index >= 0) {
+            selected = index
+            if (mixLook == HomeMixLook.NAMES) wheelState.animateScrollToItem(index) else order = nextOrder(order, index)
+        }
+    }
 
     // Both rigs lean together with the scroll, easing 250 ms behind it.
     val tilt = remember { Animatable(0f) }
@@ -150,14 +172,14 @@ fun HomeBMix(
             .size(metrics.dp(MIX_WIDTH), metrics.dp(MIX_HEIGHT))
             .graphicsLayer {
                 rotationX = tilt.value
-                cameraDistance = PERSPECTIVE * ppu
+                cameraDistance = camera
                 transformOrigin = TransformOrigin(0.5f, RIG_ORIGIN_Y / MIX_HEIGHT)
             }
 
     // Cover rig: title, who leads, wheel, covers.
     Box(rigModifier) {
         MixTitle(look, metrics, leader)
-        if (mixLook == HomeMixLook.NAMES) {
+        if (mixLook == HomeMixLook.NAMES && leaders.isNotEmpty()) {
             val names = remember(leaders) { leaders.map { it.name } }
             MixWheel(
                 names = names,
@@ -187,8 +209,8 @@ fun HomeBMix(
                     slot = slot,
                     look = look,
                     metrics = metrics,
-                    cubeFront = front && mixLook == HomeMixLook.CUBES,
-                    cubes = mixLook == HomeMixLook.CUBES,
+                    front = front,
+                    mixLook = mixLook,
                     cubeSides = cubeSides,
                     back = !front && !isLead,
                     onTap =
@@ -206,18 +228,12 @@ fun HomeBMix(
                 )
             }
         }
-        if (mixLook != HomeMixLook.NAMES) {
-            for (position in 1..MIX_FRONT_COUNT) {
-                val index = order.getOrNull(position) ?: continue
-                MixFrontLabel(leaders[index].name, slots[index], look, metrics, labelDrop = if (mixLook == HomeMixLook.CUBES) 30f else 10f)
-            }
-        }
     }
 
     // Button rig: the info panel and the red play button, above everything.
     Box(rigModifier) {
-        MixInfoPanel(look, metrics, counts, onSeeSongs = { actions.seeSongs(mix) })
-        MixPlayButton(look, metrics, enabled = counts != null, onPlay = { actions.playSongs(mix.songs, 0) })
+        MixInfoPanel(look, metrics, counts, onSeeSongs = { mix?.let(actions.seeSongs) })
+        MixPlayButton(look, metrics, enabled = counts != null, onPlay = { mix?.let { actions.playSongs(it.songs, 0) } })
     }
 }
 
@@ -225,7 +241,7 @@ fun HomeBMix(
 private fun MixTitle(
     look: HomeLook,
     metrics: HomeBMetrics,
-    leader: KnownArtist,
+    leader: KnownArtist?,
 ) {
     val font = homeFontFamily()
     Text(
@@ -240,6 +256,7 @@ private fun MixTitle(
         maxLines = 1,
         softWrap = false,
     )
+    if (leader == null) return
     Text(
         stringResource(Res.string.metroloop_homeb_mix_led_by, leader.name),
         modifier = Modifier.offset(metrics.dp(22f), metrics.dp(160f)).width(metrics.dp(MIX_WIDTH - 44f)),
@@ -337,41 +354,48 @@ private fun MixPlayButton(
     }
 }
 
-@Composable
-private fun MixFrontLabel(
-    name: String,
+
+/** One cover's position, size and turn: the numbers it travels with, shared by the cover and its label. */
+private class CoverMotion(
     slot: CoverSlot,
-    look: HomeLook,
-    metrics: HomeBMetrics,
-    labelDrop: Float,
 ) {
-    Text(
-        name,
-        modifier =
-            Modifier
-                .offset(metrics.dp(slot.x - 60f), metrics.dp(slot.y + slot.size / 2f + labelDrop))
-                .width(metrics.dp(120f)),
-        color = look.ink,
-        fontFamily = homeFontFamily(),
-        fontWeight = FontWeight.Medium,
-        fontSize = 13.sp,
-        textAlign = TextAlign.Center,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-    )
+    val x = Animatable(slot.x)
+    val y = Animatable(slot.y)
+    val extent = Animatable(slot.size)
+    val turn = Animatable(slot.rotateY)
+
+    suspend fun moveTo(
+        slot: CoverSlot,
+        animate: Boolean,
+    ) {
+        if (animate) {
+            val spec = tween<Float>(MOVE_MS, easing = MoveEasing)
+            coroutineScope {
+                launch { x.animateTo(slot.x, spec) }
+                launch { y.animateTo(slot.y, spec) }
+                launch { extent.animateTo(slot.size, spec) }
+                launch { turn.animateTo(slot.rotateY, spec) }
+            }
+        } else {
+            x.snapTo(slot.x)
+            y.snapTo(slot.y)
+            extent.snapTo(slot.size)
+            turn.snapTo(slot.rotateY)
+        }
+    }
 }
 
-private val SaturationFilter = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(BACK_SATURATION) })
+private val CoverShape = RoundedCornerShape(2.dp)
 
-/** One artist's cover: a single moving object that is built once at 232 units and moved and scaled to its slot. */
+/** One artist's cover, and in Floating panels and Cubes its name label when it is a front one; both travel together. */
 @Composable
 private fun MixCover(
     artist: KnownArtist,
     slot: CoverSlot,
     look: HomeLook,
     metrics: HomeBMetrics,
-    cubeFront: Boolean,
-    cubes: Boolean,
+    front: Boolean,
+    mixLook: HomeMixLook,
     cubeSides: HomeCubeSides,
     back: Boolean,
     onTap: (() -> Unit)?,
@@ -379,26 +403,11 @@ private fun MixCover(
     val density = LocalDensity.current
     val ppu = density.density * metrics.scale
     val animationsOn = LocalHomeBAnimations.current
-    val x = remember { Animatable(slot.x) }
-    val y = remember { Animatable(slot.y) }
-    val size = remember { Animatable(slot.size) }
-    val turn = remember { Animatable(slot.rotateY) }
-    LaunchedEffect(slot, animationsOn) {
-        if (animationsOn) {
-            val spec = tween<Float>(MOVE_MS, easing = MoveEasing)
-            launch { x.animateTo(slot.x, spec) }
-            launch { y.animateTo(slot.y, spec) }
-            launch { size.animateTo(slot.size, spec) }
-            launch { turn.animateTo(slot.rotateY, spec) }
-        } else {
-            x.snapTo(slot.x)
-            y.snapTo(slot.y)
-            size.snapTo(slot.size)
-            turn.snapTo(slot.rotateY)
-        }
-    }
-    val shown by animateFloatAsState(if (slot.shown) 1f else 0f, tween(FADE_MS), label = "mixCoverShown")
-    val cubeAmount by animateFloatAsState(if (cubeFront) 1f else 0f, tween(FADE_MS), label = "mixCoverCube")
+    val motion = remember { CoverMotion(slot) }
+    LaunchedEffect(slot, animationsOn) { motion.moveTo(slot, animationsOn) }
+    val cubes = mixLook == HomeMixLook.CUBES
+    val shown = animateFloatAsState(if (slot.shown) 1f else 0f, tween(FADE_MS), label = "mixCoverShown")
+    val cubeAmount = animateFloatAsState(if (front && cubes) 1f else 0f, tween(FADE_MS), label = "mixCoverCube")
     val blurPx = BLUR_DP * ppu * MIX_LEAD_SIZE / slot.size
     val blur = remember(blurPx) { BlurEffect(blurPx, blurPx, TileMode.Decal) }
     val shadow = homeBShadow(look)
@@ -419,26 +428,26 @@ private fun MixCover(
             .size(metrics.dp(MIX_LEAD_SIZE))
             .zIndex(slot.z)
             .graphicsLayer {
-                val k = size.value / MIX_LEAD_SIZE
+                val k = motion.extent.value / MIX_LEAD_SIZE
                 scaleX = k
                 scaleY = k
-                translationX = (x.value - half) * ppu
-                translationY = (y.value - half) * ppu
-                this.alpha = shown
+                translationX = (motion.x.value - half) * ppu
+                translationY = (motion.y.value - half) * ppu
+                alpha = shown.value
                 if (cubes) {
                     clip = false
                 } else {
-                    shadowElevation = 14f * ppu * k * shown
+                    shadowElevation = 14f * ppu * k * shown.value
                     ambientShadowColor = shadow
                     spotShadowColor = shadow
-                    shape = CoverShape
+                    this.shape = CoverShape
                     clip = true
                 }
                 if (slot.blurred) renderEffect = blur
             }.then(tapModifier),
     ) {
         if (cubes) {
-            MixCubeCover(artist.thumbnail, look, cubeSides, size, turn, cubeAmount, shadow, ppu, metrics)
+            MixCubeCover(artist.thumbnail, look, cubeSides, motion, cubeAmount, front, shadow, ppu)
         } else {
             AsyncImage(
                 url = artist.thumbnail,
@@ -448,9 +457,48 @@ private fun MixCover(
             )
         }
     }
+    if (mixLook != HomeMixLook.NAMES) {
+        MixFrontLabel(artist.name, motion, slot.z, front, look, metrics, ppu, if (cubes) CUBE_LABEL_DROP else FLOATING_LABEL_DROP)
+    }
 }
 
-private val CoverShape = RoundedCornerShape(2.dp)
+/** The name under a front cover. It rides on the cover's own motion and fades in and out with the front place. */
+@Composable
+private fun MixFrontLabel(
+    name: String,
+    motion: CoverMotion,
+    z: Float,
+    front: Boolean,
+    look: HomeLook,
+    metrics: HomeBMetrics,
+    ppu: Float,
+    drop: Float,
+) {
+    val visible = animateFloatAsState(if (front) 1f else 0f, tween(FADE_MS), label = "mixLabel")
+    Text(
+        name,
+        modifier =
+            Modifier
+                .width(metrics.dp(LABEL_WIDTH))
+                .zIndex(z)
+                .graphicsLayer {
+                    translationX = (motion.x.value - LABEL_WIDTH / 2f) * ppu
+                    translationY = (motion.y.value + motion.extent.value / 2f + drop) * ppu
+                    alpha = visible.value
+                },
+        color = look.ink,
+        fontFamily = homeFontFamily(),
+        fontWeight = FontWeight.Medium,
+        fontSize = 13.sp,
+        textAlign = TextAlign.Center,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+private const val LABEL_WIDTH = 120f
+private const val FLOATING_LABEL_DROP = 10f
+private const val CUBE_LABEL_DROP = 30f
 
 /** The Canvas a cover draws on in the Cubes look: the flat cover when it leads, a cube when it is a front one. */
 @Composable
@@ -458,46 +506,36 @@ private fun MixCubeCover(
     url: String?,
     look: HomeLook,
     sides: HomeCubeSides,
-    size: Animatable<Float, *>,
-    turn: Animatable<Float, *>,
-    amount: Float,
+    motion: CoverMotion,
+    amountState: State<Float>,
+    cubeFront: Boolean,
     shadow: Color,
     ppu: Float,
-    metrics: HomeBMetrics,
 ) {
     val context = LocalPlatformContext.current
     val px = (MIX_LEAD_SIZE * ppu).roundToInt()
-    val request =
-        remember(url, px) {
-            ImageRequest
-                .Builder(context)
-                .data(url)
-                .size(Size(px, px))
-                .build()
-        }
+    val request = remember(url, px) { ImageRequest.Builder(context).data(url).size(Size(px, px)).build() }
     val painter = rememberAsyncImagePainter(request)
-    val colour = if (sides == HomeCubeSides.COVER_ART) look.panelDark else rememberCoverColour(url, look.panelDark)
+    // The colour is only read for a cover that has been a front one.
+    var wantsColour by remember { mutableStateOf(false) }
+    if (cubeFront) wantsColour = true
+    val colour = if (sides == HomeCubeSides.COVER_ART || !wantsColour) look.panelDark else rememberCoverColour(url, look.panelDark)
+    val scratch = remember { CubeScratch() }
+    val tools = remember(ppu, shadow) { CubeTools(ppu, shadow) }
     Canvas(Modifier.fillMaxSize()) {
-        val s = size.value
+        val amount = amountState.value
+        val extent = motion.extent.value
+        val turn = motion.turn.value
         if (amount > 0f) {
             // The floor shadow: an ellipse 100 x 16 on screen, centred 56 below the cube's middle.
-            val k = MIX_LEAD_SIZE / s
-            val centre = Offset(this.size.width / 2f, this.size.height / 2f + 56f * k * ppu)
-            val radius = 50f * k * ppu
-            scale(1f, 0.16f, pivot = centre) {
-                drawCircle(
-                    Brush.radialGradient(listOf(shadow.copy(alpha = shadow.alpha * amount), Color.Transparent), centre, radius),
-                    radius,
-                    centre,
-                )
-            }
+            val k = MIX_LEAD_SIZE / extent
+            drawCubeFloor(tools, amount, size.width / 2f, size.height / 2f + 56f * k * ppu, 50f * k * ppu)
         }
-        if (amount <= 0.001f && turn.value == 0f) {
-            with(painter) { draw(this@Canvas.size) }
-            return@Canvas
+        if (amount <= 0.001f && turn == 0f) {
+            with(painter) { draw(size) }
+        } else {
+            cubeFacesInto(scratch, MIX_LEAD_SIZE * ppu, CUBE_TILT_X * amount, turn, PERSPECTIVE * MIX_LEAD_SIZE / extent * ppu, sides)
+            drawCube(scratch, tools, sides, painter, colour, amount)
         }
-        val persp = PERSPECTIVE * MIX_LEAD_SIZE / s * ppu
-        val faces = cubeFaces(MIX_LEAD_SIZE * ppu, CUBE_TILT_X * amount, turn.value, persp, sides)
-        drawCube(faces, sides, painter, colour, amount, ppu)
     }
 }

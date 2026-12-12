@@ -25,6 +25,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -107,11 +108,13 @@ internal fun MixWheel(
         ) {
             itemsIndexed(names) { index, name ->
                 val size =
-                    remember(name, maxTextPx, density.fontScale) {
+                    remember(name, maxTextPx, rowPx, density.fontScale) {
                         fitTextSize(NAME_MAX_SP, NAME_MIN_SP, 2f) { sp ->
                             val style =
                                 TextStyle(fontFamily = font, fontSize = sp.sp, fontWeight = FontWeight.Medium, letterSpacing = (-0.045).em)
-                            measurer.measure(name, style, maxLines = 1, softWrap = false).size.width <= maxTextPx
+                            val measured = measurer.measure(name, style, maxLines = 1, softWrap = false)
+                            // It must fit across and inside its own row, so a tall text size never reaches the next row.
+                            measured.size.width <= maxTextPx && measured.size.height <= rowPx
                         }
                     }
                 Box(

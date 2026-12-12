@@ -42,4 +42,23 @@ class MixCubeTest {
         val art = cubeFaces(66f, -8f, 24f, 900f, HomeCubeSides.COVER_ART).map { it.kind }
         assertEquals(plain, art)
     }
+
+    @Test
+    fun theScratchGivesTheSameFacesAsTheList() {
+        val scratch = CubeScratch()
+        for (sides in HomeCubeSides.entries) {
+            for ((rx, ry) in listOf(-8f to 24f, -8f to -30f, 0f to 0f, -4f to 10f)) {
+                val list = cubeFaces(66f, rx, ry, 900f, sides)
+                cubeFacesInto(scratch, 66f, rx, ry, 900f, sides)
+                assertEquals(list.size, scratch.count, "$sides $rx $ry")
+                list.forEachIndexed { i, face ->
+                    assertEquals(face.kind, scratch.kind(i))
+                    face.corners.forEachIndexed { c, corner ->
+                        assertEquals(corner.x, scratch.x(i, c), 0.0001f)
+                        assertEquals(corner.y, scratch.y(i, c), 0.0001f)
+                    }
+                }
+            }
+        }
+    }
 }
