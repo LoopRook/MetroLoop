@@ -69,8 +69,8 @@ import coil3.compose.rememberAsyncImagePainter
 import coil3.request.ImageRequest
 import coil3.size.Size
 import com.metrolist.shared.generated.resources.Res
-import com.metrolist.shared.generated.resources.metroloop_homeb_mix_lead_this
 import com.metrolist.shared.generated.resources.metroloop_homeb_mix_getting_ready
+import com.metrolist.shared.generated.resources.metroloop_homeb_mix_lead_this
 import com.metrolist.shared.generated.resources.metroloop_homeb_mix_led_by
 import com.metrolist.shared.generated.resources.metroloop_homeb_mix_new_to_you
 import com.metrolist.shared.generated.resources.metroloop_homeb_mix_play
@@ -234,7 +234,9 @@ fun HomeBMix(
     // Button rig: the info panel and the red play button, above everything.
     Box(rigModifier) {
         MixInfoPanel(look, metrics, counts, leader?.name.orEmpty(), onSeeSongs = { mix?.let(actions.seeSongs) })
-        MixPlayButton(look, metrics, enabled = counts != null, leaderName = leader?.name.orEmpty(), onPlay = { mix?.let { actions.playSongs(it.songs, 0) } })
+        MixPlayButton(look, metrics, enabled = counts != null, leaderName = leader?.name.orEmpty()) {
+            mix?.let { actions.playSongs(it.songs, 0) }
+        }
     }
 }
 
