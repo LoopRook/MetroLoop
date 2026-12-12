@@ -117,6 +117,275 @@ class HomePicksTest {
         }
 
     @Test
+    fun otherLeadersAreReadyAfterRefresh() =
+        runTest {
+            configureRealistic()
+            picks.refresh()
+            val leaders = picks.state.value.leaders
+            assertTrue(leaders.size > 1, "there are other leaders to prepare")
+            assertEquals(
+                leaders.map { it.id }.toSet(),
+                savedPicks().mixSettled,
+                "every leader's mix is settled by the refresh",
+            )
+            val radioCalls = source.calls.count { it.startsWith("radio:") }
+
+            leaders.forEach { leader ->
+                picks.lead(leader.id)
+                assertEquals(
+                    leader.id,
+                    picks.state.value.mix
+                        ?.leaderId,
+                )
+                assertNotNull(
+                    picks.state.value.mix
+                        ?.songs
+                        ?.lastOrNull(),
+                    "the leader's mix shows at once",
+                )
+            }
+
+            assertEquals(radioCalls, source.calls.count { it.startsWith("radio:") }, "a ready leader is not fetched again")
+        }
+
+    @Test
+    fun preparedMixesStayForTheDay() =
+        runTest {
+            configureRealistic()
+            picks.refresh()
+            val leaders = picks.state.value.leaders
+            val radioCalls = source.calls.count { it.startsWith("radio:") }
+            assertEquals(
+                leaders.map { it.id }.toSet(),
+                savedPicks().mixes.keys,
+                "the saved day holds each leader's mix by ID",
+            )
+
+            val restarted = newPicks()
+            restarted.refresh()
+
+            assertEquals(radioCalls, source.calls.count { it.startsWith("radio:") }, "a restart on the same day refetches no mix")
+            leaders.forEach { leader ->
+                restarted.lead(leader.id)
+                assertEquals(
+                    leader.id,
+                    restarted.state.value.mix
+                        ?.leaderId,
+                )
+            }
+            assertEquals(radioCalls, source.calls.count { it.startsWith("radio:") })
+        }
+
+    @Test
+    fun preparingMixesKeepsToThreeRequests() =
+        runTest {
+            configureRealistic()
+            source.delayMs = 5
+            picks.refresh()
+
+            assertTrue(source.maxInFlight <= 3, "at most three requests at once, saw ${source.maxInFlight}")
+            assertTrue(source.maxRadioInFlight <= 1, "one leader at a time, saw ${source.maxRadioInFlight} radios at once")
+            assertTrue(
+                source.calls.count { it.startsWith("radio:") } >= picks.state.value.leaders.size,
+                "preparing asked for every leader's radio",
+            )
+            assertEquals(
+                picks.state.value.leaders
+                    .map { it.id }
+                    .toSet(),
+                savedPicks().mixSettled,
+            )
+        }
+
+    @Test
+    fun loadingEndsBeforePreparingFinishes() =
+        runTest {
+            configureRealistic()
+            val facts = richFacts()
+            val leaders = mixLeaders(facts)
+            val dayLeader = assertNotNull(leaderOfTheDay(leaders, LocalDate(2026, 12, 10)))
+            val preparedFirst = leaders.first { it.id != dayLeader.id }
+            val gate = gate("radio:${preparedFirst.id}")
+            val job = launch { picks.refresh() }
+            runCurrent()
+
+            assertFalse(picks.state.value.loading, "the page stops loading before preparation ends")
+            assertNotNull(picks.state.value.mix, "the day's mix is already shown")
+            assertEquals(1, source.calls.count { it == "radio:${preparedFirst.id}" }, "preparation is still running")
+            assertFalse(preparedFirst.id in savedPicks().mixSettled)
+
+            gate.complete(Unit)
+            job.join()
+            assertTrue(preparedFirst.id in savedPicks().mixSettled)
+        }
+
+    @Test
+    fun preparingRunsAlongsideTheArtistCheck() =
+        runTest {
+            configureRealistic()
+            val facts = richFacts()
+            val today = LocalDate(2026, 12, 10)
+            val leaders = mixLeaders(facts)
+            val dayLeader = assertNotNull(leaderOfTheDay(leaders, today))
+            val preparedFirst = leaders.first { it.id != dayLeader.id }
+            val usedByVisibleParts =
+                deeperArtistsToday(facts, today)
+                    .mapTo(HashSet()) { it.id }
+                    .apply {
+                        add(assertNotNull(nearFavourite(leaders, dayLeader, today)).id)
+                        add(leaders.first().id)
+                    }
+            val checkPage =
+                artistsToCheck(facts, ReleaseStore(), today)
+                    .map { it.id }
+                    .first { it !in usedByVisibleParts }
+            val radioGate = gate("radio:${preparedFirst.id}")
+            val pageGate = gate("artist:$checkPage")
+            val job = launch { picks.refresh() }
+            runCurrent()
+
+            assertEquals(1, source.calls.count { it == "radio:${preparedFirst.id}" }, "preparing is fetching a leader")
+            assertEquals(1, source.calls.count { it == "artist:$checkPage" }, "the daily check is fetching a page")
+            assertTrue(source.inFlight >= 2, "preparing and the check are in flight together, saw ${source.inFlight}")
+
+            radioGate.complete(Unit)
+            pageGate.complete(Unit)
+            job.join()
+            assertTrue(source.maxInFlight <= 3, "still at most three requests at once, saw ${source.maxInFlight}")
+        }
+
+    @Test
+    fun leadWhilePreparingSharesTheRequest() =
+        runTest {
+            configureRealistic()
+            val facts = richFacts()
+            val leaders = mixLeaders(facts)
+            val dayLeader = assertNotNull(leaderOfTheDay(leaders, LocalDate(2026, 12, 10)))
+            val target = leaders.first { it.id != dayLeader.id }
+            val gate = gate("radio:${target.id}")
+            val job = launch { picks.refresh() }
+            runCurrent()
+            assertEquals(1, source.calls.count { it == "radio:${target.id}" }, "preparation is fetching the leader")
+
+            val tap = launch { picks.lead(target.id) }
+            runCurrent()
+            assertEquals(1, source.calls.count { it == "radio:${target.id}" }, "the tap waits for the running request")
+
+            gate.complete(Unit)
+            tap.join()
+            job.join()
+            assertEquals(1, source.calls.count { it == "radio:${target.id}" }, "one shared request for the leader")
+            assertEquals(
+                target.id,
+                picks.state.value.mix
+                    ?.leaderId,
+            )
+        }
+
+    @Test
+    fun metrolistStyleStopsPreparing() =
+        runTest {
+            configureRealistic()
+            val facts = richFacts()
+            val leaders = mixLeaders(facts)
+            val dayLeader = assertNotNull(leaderOfTheDay(leaders, LocalDate(2026, 12, 10)))
+            val target = leaders.first { it.id != dayLeader.id }
+            val later = leaders.filter { it.id != dayLeader.id && it.id != target.id }
+            val gate = gate("radio:${target.id}")
+            val job = launch { picks.refresh() }
+            runCurrent()
+            assertEquals(1, source.calls.count { it == "radio:${target.id}" }, "preparation is fetching the leader")
+
+            settings.metroLoopHomeStyle = HomeStyle.METROLIST
+            gate.complete(Unit)
+            job.join()
+
+            assertTrue(
+                later.none { leader -> source.calls.any { it == "radio:${leader.id}" } },
+                "no leader is prepared after the style changes",
+            )
+        }
+
+    @Test
+    fun aFirstFailureInsideLeadIsRetriedLater() =
+        runTest {
+            configureRealistic()
+            val facts = richFacts()
+            val leaders = mixLeaders(facts)
+            val dayLeader = assertNotNull(leaderOfTheDay(leaders, LocalDate(2026, 12, 10)))
+            val target = leaders.first { it.id != dayLeader.id }
+            val gate = gate("radio:${dayLeader.id}")
+            val job = launch { picks.refresh() }
+            runCurrent()
+            job.cancelAndJoin()
+            gate.complete(Unit)
+            runCurrent()
+
+            source.radios[target.id] = emptyList()
+            picks.lead(target.id)
+            assertEquals(
+                target.id,
+                picks.state.value.mix
+                    ?.leaderId,
+            )
+            assertEquals(1, source.calls.count { it == "radio:${target.id}" }, "the first attempt inside lead failed")
+            assertFalse(target.id in savedPicks().mixSettled)
+
+            now += 31.minutes
+            source.radios[target.id] = (1..5).map { song("retry-$it", "Retry $it", target.id, target.name) }
+            picks.lead(target.id)
+            assertEquals(2, source.calls.count { it == "radio:${target.id}" }, "lead retries a first failure later")
+            assertTrue(target.id in savedPicks().mixSettled)
+        }
+
+    @Test
+    fun aFailedLeaderIsTriedAgainOnLead() =
+        runTest {
+            configureRealistic()
+            val dayLeader = assertNotNull(leaderOfTheDay(mixLeaders(richFacts()), LocalDate(2026, 12, 10)))
+            val target = mixLeaders(richFacts()).first { it.id != dayLeader.id }
+            source.radios[target.id] = emptyList()
+            picks.refresh()
+
+            assertFalse(target.id in savedPicks().mixSettled, "a failed radio leaves the leader unsettled")
+            assertEquals(1, source.calls.count { it == "radio:${target.id}" }, "preparing tried the failed leader once")
+
+            picks.lead(target.id)
+            assertEquals(
+                target.id,
+                picks.state.value.mix
+                    ?.leaderId,
+            )
+            assertEquals(1, source.calls.count { it == "radio:${target.id}" }, "a failed radio is not asked again at once")
+
+            now += 31.minutes
+            picks.lead(target.id)
+            assertEquals(2, source.calls.count { it == "radio:${target.id}" }, "lead retries the failed leader later")
+        }
+
+    @Test
+    fun cancellingRefreshStopsPreparing() =
+        runTest {
+            configureRealistic()
+            val dayLeader = assertNotNull(leaderOfTheDay(mixLeaders(richFacts()), LocalDate(2026, 12, 10)))
+            val leaders = mixLeaders(richFacts())
+            val target = leaders.first { it.id != dayLeader.id }
+            val later = leaders.filter { it.id != dayLeader.id && it.id != target.id }
+            val gate = gate("radio:${target.id}")
+            val job = launch { picks.refresh() }
+            runCurrent()
+
+            assertEquals(1, source.calls.count { it == "radio:${target.id}" }, "preparing reached the gate")
+            job.cancelAndJoin()
+            gate.complete(Unit)
+            runCurrent()
+
+            assertTrue(later.none { it.id in savedPicks().mixSettled }, "no later leader was prepared after the cancel")
+            assertTrue(later.none { leader -> source.calls.count { it == "radio:${leader.id}" } > 0 })
+            assertFalse(target.id in savedPicks().mixSettled)
+        }
+
+    @Test
     fun blockedAfterSavingIsGone() =
         runTest {
             configureRealistic()
@@ -711,8 +980,11 @@ class HomePicksTest {
     fun aFailedRadioForATappedLeaderIsRetriedLater() =
         runTest {
             configureRealistic()
-            picks.refresh()
             source.radios["UCleader2"] = emptyList()
+            picks.refresh()
+            assertFalse("UCleader2" in savedPicks().mixSettled)
+            assertEquals(1, source.calls.count { it == "radio:UCleader2" }, "preparing tried the failed leader once")
+
             picks.lead("UCleader2")
             assertEquals(
                 "UCleader2",
@@ -785,8 +1057,12 @@ class HomePicksTest {
                             KnownArtist("UCleader2", "Leader Two", "https://existing.test/leader2", 5, 2, 0),
                         ),
                     leaderId = "UCleader1",
-                    mixes = mapOf("UCleader1" to YourMix("UCleader1", listOf(song("m1", "Mix 1", "UCleader1", "Leader One")), emptySet())),
-                    mixSettled = setOf("UCleader1"),
+                    mixes =
+                        mapOf(
+                            "UCleader1" to YourMix("UCleader1", listOf(song("m1", "Mix 1", "UCleader1", "Leader One")), emptySet()),
+                            "UCleader2" to YourMix("UCleader2", listOf(song("m2", "Mix 2", "UCleader2", "Leader Two")), emptySet()),
+                        ),
+                    mixSettled = setOf("UCleader1", "UCleader2"),
                     web =
                         WebStop(
                             centre = ArtistItem("UCleader1", "Leader One", null),
@@ -1110,6 +1386,8 @@ class HomePicksTest {
         val calls = mutableListOf<String>()
         var inFlight = 0
         var maxInFlight = 0
+        var radioInFlight = 0
+        var maxRadioInFlight = 0
 
         private suspend fun <T> call(
             name: String,
@@ -1118,6 +1396,10 @@ class HomePicksTest {
             calls += name
             inFlight++
             if (inFlight > maxInFlight) maxInFlight = inFlight
+            if (name.startsWith("radio:")) {
+                radioInFlight++
+                if (radioInFlight > maxRadioInFlight) maxRadioInFlight = radioInFlight
+            }
             try {
                 gates[name]?.await()
                 if (delayMs > 0) delay(delayMs)
@@ -1125,6 +1407,7 @@ class HomePicksTest {
                 return value()
             } finally {
                 inFlight--
+                if (name.startsWith("radio:")) radioInFlight--
             }
         }
 

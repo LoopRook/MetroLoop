@@ -179,6 +179,46 @@ class YourMixTest {
     }
 
     @Test
+    fun theFirstSongIsTheLeaders() {
+        val leader = KnownArtist("UCLeader", "Leader", null, 10, 10, 0)
+        val other = KnownArtist("UCOther", "Other", null, 8, 10, 0)
+        val facts =
+            facts(
+                songs =
+                    (1..20).map { known(song("leader$it", "Leader $it", "Leader"), plays = it) } +
+                        (1..20).map { known(song("other$it", "Other $it", "Other"), plays = it) },
+                artists = listOf(leader, other),
+            )
+        val fresh = (1..20).map { song("fresh$it", "Fresh $it", "Fresh") }
+        val leaders = mixLeaders(facts)
+        assertEquals(listOf("UCLeader", "UCOther"), leaders.map { it.id })
+        for (offset in 0 until 6) {
+            val date = day.plus(offset, DateTimeUnit.DAY)
+            for (leading in leaders) {
+                val mix = buildMix(leading, leaders, facts, fresh, date, offline = false)
+                assertTrue(
+                    isLeaderSong(mix.songs.first(), leading),
+                    "day $date, leader ${leading.id}: first is ${mix.songs.first().id}",
+                )
+            }
+        }
+    }
+
+    @Test
+    fun leaderWithoutKnownSongsStartsWithAFreshOne() {
+        val leader = KnownArtist("UCLeader", "Leader", null, 5, 0, 0)
+        val other = KnownArtist("UCOther", "Other", null, 4, 3, 0)
+        val facts =
+            facts(
+                songs = (1..5).map { known(song("other$it", "Other $it", "Other")) },
+                artists = listOf(leader, other),
+            )
+        val fresh = (1..5).map { song("fresh$it", "Fresh $it", "Fresh") }
+        val mix = buildMix(leader, mixLeaders(facts), facts, fresh, day, offline = false)
+        assertEquals("fresh1", mix.songs.first().id)
+    }
+
+    @Test
     fun theLeaderNeverFillsMoreThanHalfAndTopUpsChangeDaily() {
         val leader = KnownArtist("UCLeader", "Leader", null, 40, 40, 0)
         val facts =
