@@ -80,10 +80,10 @@ fun HomeAPodcastPage(
         val drawn = drawnHomeAPodcastSections(layout, state)
         val statusInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         val statusShift = statusShiftDp(statusInset.value, metrics.scale).dp
-        val top by animateColorAsState(look.backgroundTop, if (animationsOn) tween(HOME_A_TINT_MS) else snap(), label = "homeATint")
+        val top = animateColorAsState(look.backgroundTop, if (animationsOn) tween(HOME_A_TINT_MS) else snap(), label = "homeATint")
         val scrollUnits: () -> Float = { scroll.value / pxPerUnit }
         val context = remember(state, look, actions) { HomeAPodcastContext(state, look, actions) }
-        Box(Modifier.fillMaxSize().homeABackground(look, top, pxPerUnit)) {
+        Box(Modifier.fillMaxSize().homeABackground(look, { top.value }, pxPerUnit)) {
             Box(Modifier.fillMaxSize().verticalScroll(scroll)) {
                 Box(
                     Modifier

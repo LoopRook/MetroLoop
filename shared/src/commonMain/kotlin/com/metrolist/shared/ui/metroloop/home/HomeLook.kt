@@ -181,7 +181,7 @@ private fun letteringAccentA(
             AdjustedColor(ink, false)
         }
 
-        // T59: the mockup's OKLab rule, moved until it reads
+        // MetroLoop: T59 the mockup's OKLab rule, moved until it reads
         HomeLettering.FROM_COVER -> {
             input.cover?.let { fromCoverInk(it, background) } ?: AdjustedColor(ink, false)
         }

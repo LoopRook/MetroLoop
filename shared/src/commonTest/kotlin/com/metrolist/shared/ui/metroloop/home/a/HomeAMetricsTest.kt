@@ -214,15 +214,32 @@ class HomeAMetricsTest {
 
     @Test
     fun theMusicTopRowIsPinnedWhileYourMixShrinksThenScrollsAway() {
-        assertEquals(0f, homeATopRowOffset(HomeSide.MUSIC, 0f))
-        assertEquals(0f, homeATopRowOffset(HomeSide.MUSIC, 241f))
+        assertEquals(0f, homeATopRowOffset(HomeSide.MUSIC, 0f, hasMix = true))
+        assertEquals(0f, homeATopRowOffset(HomeSide.MUSIC, 241f, hasMix = true))
         // Measured: at scroll 400 it is at y -159.
-        assertEquals(-159f, homeATopRowOffset(HomeSide.MUSIC, 400f))
+        assertEquals(-159f, homeATopRowOffset(HomeSide.MUSIC, 400f, hasMix = true))
+    }
+
+    @Test
+    fun withoutYourMixTheMusicTopRowScrollsFromTheStart() {
+        // No Your Mix: the first part starts under the row, so the row must not stay pinned over it.
+        assertEquals(-60f, homeATopRowOffset(HomeSide.MUSIC, 60f, hasMix = false))
+        assertEquals(0f, homeATopRowOffset(HomeSide.MUSIC, 0f, hasMix = false))
+        val noMix = homeASections(full().copy(mix = null))
+        assertTrue(noMix.none { it.part == HomeAPart.MIX })
+    }
+
+    @Test
+    fun howLongNeedsAnEpisodeWithAKnownLength() {
+        val unknown = episode("u").copy(lengthMs = null, positionMs = null)
+        val onlyUnknown = PodcastHomeState(carryOn = listOf(unknown), saved = listOf(unknown))
+        assertTrue(homeAPodcastSections(onlyUnknown, HomeAPodcasts.SWITCH_AT_TOP).none { it.part == HomeAPodcastPart.HOW_LONG })
+        assertTrue(homeAPodcastSections(podcasts(), HomeAPodcasts.SWITCH_AT_TOP).any { it.part == HomeAPodcastPart.HOW_LONG })
     }
 
     @Test
     fun thePodcastTopRowScrollsFromTheStart() {
-        assertEquals(-120f, homeATopRowOffset(HomeSide.PODCASTS, 120f))
-        assertEquals(0f, homeATopRowOffset(HomeSide.PODCASTS, -10f))
+        assertEquals(-120f, homeATopRowOffset(HomeSide.PODCASTS, 120f, hasMix = true))
+        assertEquals(0f, homeATopRowOffset(HomeSide.PODCASTS, -10f, hasMix = true))
     }
 }

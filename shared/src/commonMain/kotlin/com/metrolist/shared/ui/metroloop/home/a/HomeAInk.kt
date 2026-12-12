@@ -1,15 +1,14 @@
 /*
  * MetroLoop (Metrolist fork), GPL-3.0.
- * T59: style A's Custom ink rules (research/style-a-measurements.md section 11), pure. "--ik" is the big lettering and the
- * buttons, "--io" is the icon or text on it. [homeAInk] is the whole rule; HomeLook takes its From the cover colour from
- * [fromCoverInk] so the page and the settings row agree.
+ * T59: style A's From the cover lettering rule (research/style-a-measurements.md section 11), pure. HomeLook builds the
+ * Custom lettering colour ("--ik", read as HomeLook.accent) and takes this one from [fromCoverInk]; the Plain and Own
+ * rules are HomeLook's own, so there is one rule and one place it is tested (HomeAInkTest, through resolveHomeLook).
  */
 
 package com.metrolist.shared.ui.metroloop.home.a
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
-import com.metrolist.shared.settings.HomeLettering
 import com.metrolist.shared.ui.metroloop.home.AdjustedColor
 import com.metrolist.shared.ui.metroloop.home.TEXT_CONTRAST
 import com.metrolist.shared.ui.metroloop.home.moveUntilReadable
@@ -24,13 +23,6 @@ import kotlin.math.sqrt
 
 private val InkDark = Color(0xFF141416)
 private val InkLight = Color.White
-
-/** The lettering colour [ik], what is drawn on it [io], and whether [ik] had to move to read ([adjusted]). */
-data class HomeAInk(
-    val ik: Color,
-    val io: Color,
-    val adjusted: Boolean,
-)
 
 /** True when black-ish text reads at least as well as white on [background]: the "light" set of colours. */
 fun homeABackgroundIsLight(background: Color): Boolean = contrastRatio(InkDark, background) >= contrastRatio(InkLight, background)
@@ -63,38 +55,6 @@ fun fromCoverInk(
     val picked = fromOklab(fromCoverLightness(background), c * cos(hue), c * sin(hue))
     return moveUntilReadable(picked, background, TEXT_CONTRAST)
 }
-
-/**
- * The ink for a Custom page on [background]. Plain is black on light and white on dark. Own is [own] moved 7% at a time
- * (up to 40 steps) towards black or white until it reads. From the cover is [fromCoverInk], with the icon on it white on
- * a light page and dark on a dark one.
- */
-fun homeAInk(
-    background: Color,
-    lettering: HomeLettering,
-    own: Color,
-    cover: Color?,
-): HomeAInk {
-    val light = homeABackgroundIsLight(background)
-    val plain = if (light) InkDark else InkLight
-    return when (lettering) {
-        HomeLettering.PLAIN -> {
-            HomeAInk(plain, onInk(plain), false)
-        }
-
-        HomeLettering.OWN -> {
-            val moved = moveUntilReadable(own, background, TEXT_CONTRAST)
-            HomeAInk(moved.color, onInk(moved.color), moved.changed)
-        }
-
-        HomeLettering.FROM_COVER -> {
-            val moved = cover?.let { fromCoverInk(it, background) } ?: AdjustedColor(plain, false)
-            HomeAInk(moved.color, if (light) InkLight else InkDark, moved.changed)
-        }
-    }
-}
-
-private fun onInk(ik: Color): Color = if (contrastRatio(InkLight, ik) >= contrastRatio(InkDark, ik)) InkLight else InkDark
 
 // sRGB <-> OKLab (Bjorn Ottosson's matrices), channels 0..1.
 private fun toLinear(c: Float): Float = if (c <= 0.04045f) c / 12.92f else ((c + 0.055f) / 1.055f).pow(2.4f)

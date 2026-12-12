@@ -203,6 +203,9 @@ private const val PODCAST_SHOWS_ROW = 204.2f
 
 private fun podcastNewCount(state: PodcastHomeState): Int = state.newEpisodes.sumOf { it.episodes.size }
 
+/** The episodes "How long have you got?" can offer. One with no known length never fits, so it does not count. */
+private fun howLongCandidates(state: PodcastHomeState) = state.carryOn + state.saved + state.newEpisodes.flatMap { it.episodes }
+
 /** True when [state] has something for [part] to draw. Also unfinished lists the ones the card is not showing. */
 fun homeAPodcastPartHasData(
     part: HomeAPodcastPart,
@@ -212,7 +215,7 @@ fun homeAPodcastPartHasData(
         HomeAPodcastPart.TITLE -> true
         HomeAPodcastPart.CARRY_ON -> state.carryOn.isNotEmpty()
         HomeAPodcastPart.ALSO -> state.carryOn.size > 1
-        HomeAPodcastPart.HOW_LONG -> state.carryOn.isNotEmpty() || state.saved.isNotEmpty() || podcastNewCount(state) > 0
+        HomeAPodcastPart.HOW_LONG -> howLongCandidates(state).any { (it.lengthMs ?: 0L) > 0L }
         HomeAPodcastPart.NEW -> podcastNewCount(state) > 0
         HomeAPodcastPart.SHOWS -> state.shows.isNotEmpty()
     }
@@ -305,15 +308,16 @@ fun homeAPodcastContentEnd(layout: List<HomeAPodcastSection>): Float = (layout.l
 
 /**
  * How far the top row is moved up on screen at [scroll] (design units, zero or negative). On the music side it is pinned
- * while Your Mix shrinks (the first [HOME_A_MIX_SHRINK] of scroll) and then scrolls away with the block; on the podcast
- * side it scrolls from the start.
+ * while Your Mix shrinks (the first [HOME_A_MIX_SHRINK] of scroll) and then scrolls away with the block; with no Your Mix
+ * ([hasMix] false) there is nothing to shrink, so it scrolls from the start, as it does on the podcast side.
  */
 fun homeATopRowOffset(
     side: HomeSide,
     scroll: Float,
+    hasMix: Boolean,
 ): Float =
     when (side) {
-        HomeSide.MUSIC -> 0f - maxOf(0f, scroll - HOME_A_MIX_SHRINK)
+        HomeSide.MUSIC -> 0f - maxOf(0f, scroll - (if (hasMix) HOME_A_MIX_SHRINK else 0f))
         HomeSide.PODCASTS -> 0f - maxOf(0f, scroll)
     }
 

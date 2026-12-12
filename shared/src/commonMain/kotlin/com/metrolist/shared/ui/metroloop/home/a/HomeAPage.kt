@@ -11,6 +11,8 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.WindowInsets
@@ -31,6 +33,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.metrolist.shared.ui.metroloop.home.HomeLook
 import com.metrolist.shared.ui.metroloop.home.b.statusShiftDp
 import com.metrolist.shared.ui.metroloop.home.picks.HomePicksState
@@ -65,13 +68,26 @@ fun HomeAPage(
         val layout = stableHomeASections(layoutHolder[0], state, state.loading)
         layoutHolder[0] = layout
         val drawn = drawnHomeASections(layout, state)
+        val hasMix = drawn.any { it.part == HomeAPart.MIX }
         // Design y 0 is the top of the screen and its first 44 units are the status bar, so only a taller bar moves the page.
         val statusInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         val statusShift = statusShiftDp(statusInset.value, metrics.scale).dp
-        val top by animateColorAsState(look.backgroundTop, if (animationsOn) tween(HOME_A_TINT_MS) else snap(), label = "homeATint")
+        val top = animateColorAsState(look.backgroundTop, if (animationsOn) tween(HOME_A_TINT_MS) else snap(), label = "homeATint")
         val scrollUnits: () -> Float = { scroll.value / pxPerUnit }
         val context = remember(state, look, actions) { HomeAMusicContext(state, look, actions) }
-        Box(Modifier.fillMaxSize().homeABackground(look, top, pxPerUnit)) {
+        Box(Modifier.fillMaxSize().homeABackground(look, { top.value }, pxPerUnit)) {
+            // The top row sits above the parts: still while Your Mix shrinks, then it leaves with the page. It is composed first
+            // so TalkBack reads it first, drawn on top with zIndex, and a drag on it scrolls the page.
+            Box(
+                Modifier
+                    .zIndex(1f)
+                    .padding(top = statusShift)
+                    .fillMaxWidth()
+                    .scrollable(scroll, Orientation.Vertical)
+                    .graphicsLayer { translationY = homeATopRowOffset(HomeSide.MUSIC, scrollUnits(), hasMix) * pxPerUnit },
+            ) {
+                HomeATopRowView(topRow, look, metrics, topRowActions, accountButton)
+            }
             Box(Modifier.fillMaxSize().verticalScroll(scroll)) {
                 Box(
                     Modifier
@@ -97,15 +113,6 @@ fun HomeAPage(
                         }
                     }
                 }
-            }
-            // The top row sits above the parts: still while Your Mix shrinks, then it leaves with the page.
-            Box(
-                Modifier
-                    .padding(top = statusShift)
-                    .fillMaxWidth()
-                    .graphicsLayer { translationY = homeATopRowOffset(HomeSide.MUSIC, scrollUnits()) * pxPerUnit },
-            ) {
-                HomeATopRowView(topRow, look, metrics, topRowActions, accountButton)
             }
         }
     }

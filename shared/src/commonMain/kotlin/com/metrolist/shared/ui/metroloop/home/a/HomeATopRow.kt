@@ -49,8 +49,14 @@ import com.metrolist.shared.ui.metroloop.home.homeFontFamily
 import com.metrolist.shared.ui.metroloop.home.side.HomeSide
 import org.jetbrains.compose.resources.stringResource
 
-/** The heart and Saved episodes circle, the same gradient in every theme. */
-private val ActionGradient = Brush.verticalGradient(listOf(Color(0xFF8F6DF2), Color(0xFFF25FA8)))
+/**
+ * The heart and Saved episodes circle: the same purple to pink in every theme (measurements section 2), so it is not a
+ * HomeLook colour. The glyph on it is white in every theme too.
+ */
+private val ActionGradientTop = Color(0xFF8F6DF2)
+private val ActionGradientBottom = Color(0xFFF25FA8)
+private val OnActionGradient = Color.White
+private val ActionGradient = Brush.verticalGradient(listOf(ActionGradientTop, ActionGradientBottom))
 
 /** What the top row does when tapped. */
 class HomeATopRowActions(
@@ -103,12 +109,13 @@ private fun SideSwitch(
     onSelect: (HomeSide) -> Unit,
     modifier: Modifier,
 ) {
+    // The pill is 50 design units tall; its halves are 48 dp, so the padding above and below them is what is left of that.
+    val verticalPad = maxOf(0.dp, (metrics.dp(HOME_A_TOP_ROW_ITEM_HEIGHT) - TOUCH_TARGET) / 2)
     Row(
         modifier
-            .height(metrics.dp(HOME_A_TOP_ROW_ITEM_HEIGHT))
             .clip(CircleShape)
             .background(look.topRowFill())
-            .padding(metrics.dp(4f)),
+            .padding(horizontal = metrics.dp(4f), vertical = verticalPad),
         horizontalArrangement = Arrangement.spacedBy(metrics.dp(4f)),
     ) {
         SwitchButton(stringResource(Res.string.metroloop_home_side_music), side == HomeSide.MUSIC, look, metrics) {
@@ -129,27 +136,45 @@ private fun SwitchButton(
     metrics: HomeAMetrics,
     onClick: () -> Unit,
 ) {
+    // The drawn half is 42 tall (as measured) inside a 48 dp box, so the whole 48 is the touch area.
     Box(
         Modifier
-            .height(metrics.dp(42f))
-            .clip(CircleShape)
-            .background(if (selected) look.accent else Color.Transparent)
+            .height(TOUCH_TARGET)
             .semantics { this.selected = selected }
-            .clickable(role = Role.Tab, onClick = onClick)
-            .padding(horizontal = metrics.dp(17f)),
+            .clickable(role = Role.Tab, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text,
-            color = if (selected) look.onAccent else look.ink,
-            fontFamily = homeFontFamily(),
-            fontWeight = FontWeight.Bold,
-            fontSize = 15.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Clip,
-        )
+        Box(
+            Modifier
+                .height(metrics.dp(42f))
+                .clip(CircleShape)
+                .background(if (selected) look.accent else Color.Transparent)
+                .padding(horizontal = metrics.dp(17f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            SwitchLabel(text, selected, look)
+        }
     }
 }
+
+@Composable
+private fun SwitchLabel(
+    text: String,
+    selected: Boolean,
+    look: HomeLook,
+) {
+    Text(
+        text,
+        color = if (selected) look.onAccent else look.ink,
+        fontFamily = homeFontFamily(),
+        fontWeight = FontWeight.Bold,
+        fontSize = 15.sp,
+        maxLines = 1,
+        overflow = TextOverflow.Clip,
+    )
+}
+
+private val TOUCH_TARGET = 48.dp
 
 /** The round 50 dp heart or Saved episodes button that follows the switch. */
 @Composable
@@ -223,7 +248,7 @@ private fun ActionGlyph(
     size: Dp,
 ) {
     if (action == HomeATopAction.LIKED) {
-        Icon(MetrolistIcons.Filled.Favorite, contentDescription = null, tint = Color.White, modifier = Modifier.size(size))
+        Icon(MetrolistIcons.Filled.Favorite, contentDescription = null, tint = OnActionGradient, modifier = Modifier.size(size))
     } else {
         Canvas(Modifier.size(size)) {
             val k = this.size.width / 24f
@@ -238,7 +263,7 @@ private fun ActionGlyph(
                     lineTo(5f * k, 3f * k)
                     close()
                 }
-            drawPath(path, Color.White)
+            drawPath(path, OnActionGradient)
         }
     }
 }

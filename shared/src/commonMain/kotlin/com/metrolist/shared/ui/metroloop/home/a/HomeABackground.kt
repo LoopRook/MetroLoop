@@ -26,12 +26,12 @@ fun homeABackgroundFade(look: HomeLook): Float =
     }
 
 /**
- * Draws the page colour and, unless it is flat, the tint [top] fading into it. [top] is [HomeLook.backgroundTop] or a
- * colour moving towards it; [scale] is design units to pixels.
+ * Draws the page colour and, unless it is flat, the tint [top] fading into it. [top] is read while drawing, so a tint that
+ * moves towards [HomeLook.backgroundTop] redraws only the background and recomposes nothing; [scale] is design units to pixels.
  */
 fun Modifier.homeABackground(
     look: HomeLook,
-    top: Color,
+    top: () -> Color,
     scale: Float,
 ): Modifier =
     drawBehind {
@@ -39,7 +39,7 @@ fun Modifier.homeABackground(
         val fade = homeABackgroundFade(look) * scale
         if (fade > 0f) {
             drawRect(
-                brush = Brush.verticalGradient(listOf(top, look.background), startY = 0f, endY = fade),
+                brush = Brush.verticalGradient(listOf(top(), look.background), startY = 0f, endY = fade),
                 size = Size(size.width, fade),
             )
         }

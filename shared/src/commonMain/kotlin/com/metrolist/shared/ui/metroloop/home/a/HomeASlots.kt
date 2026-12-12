@@ -18,7 +18,6 @@ package com.metrolist.shared.ui.metroloop.home.a
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -69,8 +68,8 @@ class HomeAPodcastContext(
 )
 
 /**
- * The plain labelled box a slot draws until its part is built: the part's name in the look's ink, on a faint panel, with
- * the page y and height it was given, so the frame can be checked against the measurements by eye.
+ * The plain labelled box a slot draws until its part is built: the part's name in the look's ink on a faint panel that
+ * fills the slot's real bounds, so the frame can be checked against the measurements by eye.
  */
 @Composable
 fun HomeAPlaceholder(
@@ -81,13 +80,12 @@ fun HomeAPlaceholder(
     Box(
         Modifier
             .fillMaxSize()
-            .padding(horizontal = area.metrics.dp(HOME_A_SIDE_PADDING), vertical = area.metrics.dp(4f))
             .clip(RoundedCornerShape(area.metrics.dp(16f)))
             .background(look.ink.copy(alpha = 0.08f)),
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            text = "$label  y ${area.top.toInt()}, ${area.height.toInt()} tall",
+            text = label,
             color = look.inkSoft,
             fontFamily = homeFontFamily(),
             fontWeight = FontWeight.Medium,
