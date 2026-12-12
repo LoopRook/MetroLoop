@@ -177,7 +177,6 @@
     <string name="metroloop_podcast_newest_today">Newest today</string>
     <string name="metroloop_podcast_newest_yesterday">Newest yesterday</string>
     <string name="metroloop_podcast_newest_day">Newest %1$s</string>
-    <string name="metroloop_podcast_open_show">Open %1$s</string>
     <string name="metroloop_podcast_row_desc">%1$s. %2$s</string>
     <string name="metroloop_picks_mix">Your Mix</string>
     <string name="metroloop_picks_new">new</string>

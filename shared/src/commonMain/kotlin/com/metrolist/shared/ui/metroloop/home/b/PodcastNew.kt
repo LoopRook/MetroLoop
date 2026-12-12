@@ -58,7 +58,6 @@ private const val ROW_PAD_Y = 9f
 private const val ROW_GAP = 16f
 private const val NUMBER_WIDTH = 66f
 private const val COVER = 58f
-private const val HEADING_LEFT = 20f
 private val CoverShape = RoundedCornerShape(2.dp)
 
 /** One row: the episode, and the day it falls on when it is the first of that day. */
@@ -97,21 +96,7 @@ fun PodcastNew(
     val rows = remember(groups, maxRows) { newRows(groups, maxRows) }
     if (rows.isEmpty()) return
     Box(Modifier.fillMaxWidth()) {
-        Text(
-            text = stringResource(Res.string.metroloop_podcast_new_heading),
-            color = look.ink,
-            fontFamily = homeFontFamily(),
-            fontWeight = FontWeight.Bold,
-            fontSize = 24.sp,
-            letterSpacing = (-0.04).em,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier =
-                Modifier
-                    .offset(x = metrics.dp(HEADING_LEFT), y = metrics.dp(PODCAST_LIST_HEADING_TOP))
-                    .padding(end = metrics.dp(HEADING_LEFT))
-                    .semantics { heading() },
-        )
+        PodcastHeading(stringResource(Res.string.metroloop_podcast_new_heading), look, metrics, PODCAST_LIST_HEADING_TOP)
         rows.forEachIndexed { index, row ->
             NewEpisodeRow(
                 row = row,

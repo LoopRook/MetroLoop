@@ -8,13 +8,17 @@
 package com.metrolist.shared.ui.metroloop.home.b
 
 import com.metrolist.shared.settings.HomeTopButtons
+import com.metrolist.shared.ui.metroloop.home.podcasts.Episode
 import com.metrolist.shared.ui.metroloop.home.podcasts.PodcastHomeState
 import com.metrolist.shared.ui.metroloop.home.podcasts.TimeChoice
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
 
-/** The four parts of the podcast side, top to bottom. */
-enum class PodcastPart { CARRY_ON, TIME, NEW, SHOWS }
+/**
+ * The parts of the podcast side, top to bottom. TITLE is the bare "Podcasts" title and stands in only when Carry on is
+ * missing (Carry on draws the title itself, in its own 3D).
+ */
+enum class PodcastPart { TITLE, CARRY_ON, TIME, NEW, SHOWS }
 
 /** One part's place on the page, in design units. */
 data class PodcastSection(
@@ -24,6 +28,16 @@ data class PodcastSection(
 )
 
 const val PODCAST_CARRY_HEIGHT = 704f
+
+/**
+ * The bare title's place: drawn where Carry on's title lands (zero-tilt top 117.8, 50.1 tall), and the next part's first
+ * content starts 17.5 below it, as the dial does under the title in the mockup.
+ */
+const val PODCAST_TITLE_LEFT = 32.7f
+const val PODCAST_TITLE_TOP = 117.8f
+const val PODCAST_TITLE_WIDTH = 222.7f
+const val PODCAST_TITLE_HEIGHT = 50.1f
+const val PODCAST_TITLE_CONTENT_TOP = 185.5f
 
 /** "How long have you got?": its heading is 30 under the part's top, its scene (404 tall) at 76. */
 const val PODCAST_TIME_HEADING_TOP = 30f
@@ -59,10 +73,19 @@ fun podcastPartHasData(
     state: PodcastHomeState,
 ): Boolean =
     when (part) {
+        PodcastPart.TITLE -> true
         PodcastPart.CARRY_ON -> state.carryOn.isNotEmpty()
         PodcastPart.TIME -> state.carryOn.isNotEmpty() || state.saved.isNotEmpty() || newRowCount(state) > 0
         PodcastPart.NEW -> newRowCount(state) > 0
         PodcastPart.SHOWS -> state.shows.isNotEmpty()
+    }
+
+/** How far under a part's top its first content (its heading) starts. */
+private fun contentOffset(part: PodcastPart): Float =
+    when (part) {
+        PodcastPart.TIME -> PODCAST_TIME_HEADING_TOP
+        PodcastPart.NEW, PodcastPart.SHOWS -> PODCAST_LIST_HEADING_TOP
+        else -> 0f
     }
 
 private fun layoutOf(
@@ -73,29 +96,32 @@ private fun layoutOf(
     top: HomeTopButtons,
 ): List<PodcastSection> {
     val iconsOnly = top == HomeTopButtons.ICONS_ONLY
-    val out = ArrayList<PodcastSection>(4)
-    // Carry on holds the top row inside its own 704; any other first part gets the row's height reserved in front of it.
-    var y =
-        when {
-            carryOn -> if (iconsOnly) -PODCAST_ICONS_ONLY_SHIFT else 0f
-            iconsOnly -> PODCAST_ICONS_ONLY_ROW_END
-            else -> PODCAST_NAMES_ROW_END
-        }
+    val out = ArrayList<PodcastSection>(5)
+    // The title is always at the top: Carry on draws it inside its 704, otherwise the bare title is its own part. The
+    // next part's first content then sits the same 17.5 under it as the dial does. Icons only moves it all up 46.
+    var y = if (iconsOnly) -PODCAST_ICONS_ONLY_SHIFT else 0f
+
+    var afterTitle = false
+
+    fun place(
+        part: PodcastPart,
+        height: Float,
+    ) {
+        val top = if (afterTitle) y - contentOffset(part) else y
+        afterTitle = false
+        out += PodcastSection(part, top, height)
+        y = top + height
+    }
     if (carryOn) {
-        out += PodcastSection(PodcastPart.CARRY_ON, y, PODCAST_CARRY_HEIGHT)
-        y += PODCAST_CARRY_HEIGHT
+        place(PodcastPart.CARRY_ON, PODCAST_CARRY_HEIGHT)
+    } else {
+        out += PodcastSection(PodcastPart.TITLE, y, PODCAST_TITLE_CONTENT_TOP)
+        y += PODCAST_TITLE_CONTENT_TOP
+        afterTitle = true
     }
-    if (time) {
-        out += PodcastSection(PodcastPart.TIME, y, TIME_HEIGHT)
-        y += TIME_HEIGHT
-    }
-    if (newRows > 0) {
-        out += PodcastSection(PodcastPart.NEW, y, newHeight(newRows))
-        y += newHeight(newRows)
-    }
-    if (shows > 0) {
-        out += PodcastSection(PodcastPart.SHOWS, y, showsHeight(gridRows(shows)))
-    }
+    if (time) place(PodcastPart.TIME, TIME_HEIGHT)
+    if (newRows > 0) place(PodcastPart.NEW, newHeight(newRows))
+    if (shows > 0) place(PodcastPart.SHOWS, showsHeight(gridRows(shows)))
     return out
 }
 
@@ -288,3 +314,35 @@ fun timePanelMinutes(panel: TimeChoice): Int =
         TimeChoice.THIRTY -> 30
         TimeChoice.HOUR_PLUS -> 60
     }
+
+// The Carry on order: the owner's swaps are remembered as ids, and the episodes are read fresh each time.
+const val PODCAST_CARRY_MAX = 3
+
+/** The ids of the episodes Carry on shows: the first three. Used as the key that resets a swap. */
+fun carryIds(episodes: List<Episode>): List<String> = episodes.take(PODCAST_CARRY_MAX).map { it.song.id }
+
+/** [order] with the first id and the one at [index] swapped; unchanged when [index] is out of range. */
+fun swapLead(
+    order: List<String>,
+    index: Int,
+): List<String> {
+    if (index <= 0 || index >= order.size) return order
+    return order.toMutableList().also {
+        it[0] = order[index]
+        it[index] = order[0]
+    }
+}
+
+/**
+ * The episodes to draw: [order]'s ids, each read from the current [episodes] so time left and position are never stale.
+ * When [order] is not about the same episodes any more, the plain first three.
+ */
+fun resolveCarry(
+    episodes: List<Episode>,
+    order: List<String>,
+): List<Episode> {
+    val top = episodes.take(PODCAST_CARRY_MAX)
+    if (order.size != top.size || order.toSet() != top.mapTo(HashSet()) { it.song.id }) return top
+    val byId = top.associateBy { it.song.id }
+    return order.mapNotNull { byId[it] }
+}

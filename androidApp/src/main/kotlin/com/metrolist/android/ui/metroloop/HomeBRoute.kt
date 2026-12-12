@@ -148,9 +148,9 @@ fun HomeBRoute(
     val podcastActions =
         remember(podcastHome, navigator, playerConnection, openPlayer) {
             HomeBPodcastActions(
-                // An episode always plays alone: an empty queue would add Metrolist's radio. It resumes where it was stopped.
+                // An episode always plays alone: an empty queue, or one that is not finite, makes Metrolist add radio after it. It resumes where it was stopped.
                 play = { song ->
-                    playerConnection?.playQueue(listOf(song), 0)
+                    playerConnection?.playQueue(listOf(song), 0, finite = true)
                     openPlayer()
                 },
                 openShow = { navigator.navigate(Screen.Podcast(it)) },

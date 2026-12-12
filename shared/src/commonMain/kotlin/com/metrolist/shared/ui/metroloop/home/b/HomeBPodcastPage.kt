@@ -48,6 +48,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -60,6 +61,7 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.metrolist.shared.generated.resources.Res
+import com.metrolist.shared.generated.resources.metroloop_home_side_podcasts
 import com.metrolist.shared.generated.resources.metroloop_podcast_friday
 import com.metrolist.shared.generated.resources.metroloop_podcast_monday
 import com.metrolist.shared.generated.resources.metroloop_podcast_saturday
@@ -138,7 +140,7 @@ fun HomeBPodcastPage(
         val pxPerUnit = density.density * metrics.scale
         val scrollUnits: () -> Float = { scroll.value / pxPerUnit }
         val today =
-            remember {
+            remember(state) {
                 Clock.System
                     .now()
                     .toLocalDateTime(TimeZone.currentSystemDefault())
@@ -167,6 +169,10 @@ fun HomeBPodcastPage(
                                 .height(metrics.dp(section.height)),
                         ) {
                             when (section.part) {
+                                PodcastPart.TITLE -> {
+                                    PodcastBareTitle(look, metrics)
+                                }
+
                                 PodcastPart.CARRY_ON -> {
                                     PodcastCarryOn(state.carryOn, look, metrics, section.top, scrollUnits, actions, cubeSides)
                                 }
@@ -231,18 +237,19 @@ private fun PodcastTopRow(
         modifier
             .offset(y = metrics.dp(bandTop))
             .fillMaxWidth()
-            .height(metrics.dp(ROW_BAND_HEIGHT))
+            .height(maxOf(48.dp, metrics.dp(ROW_BAND_HEIGHT)))
             .padding(horizontal = metrics.dp(ROW_SIDE)),
     ) {
+        val button = maxOf(48.dp, metrics.dp(ROW_BAND_HEIGHT))
         if (iconsOnly) {
             Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) {
                 SavedButton(look, label, actions.openSaved, withName = false)
                 Box(Modifier.width(metrics.dp(ROW_ICON_GAP)))
-                accountButton(Modifier.size(metrics.dp(ROW_BAND_HEIGHT)))
+                accountButton(Modifier.size(button))
             }
         } else {
             SavedButton(look, label, actions.openSaved, withName = true, modifier = Modifier.align(Alignment.CenterStart))
-            Box(Modifier.align(Alignment.CenterEnd)) { accountButton(Modifier.size(metrics.dp(ROW_BAND_HEIGHT))) }
+            Box(Modifier.align(Alignment.CenterEnd)) { accountButton(Modifier.size(button)) }
         }
     }
 }
@@ -270,7 +277,7 @@ private fun SavedButton(
             .semantics { if (!withName) contentDescription = label },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        BookmarkIcon(look, Modifier.padding(horizontal = if (withName) 0.dp else 11.dp).size(if (withName) 21.dp else 25.dp))
+        BookmarkIcon(look, Modifier.padding(horizontal = if (withName) 0.dp else 12.dp).size(if (withName) 21.dp else 24.dp))
         if (withName) {
             Text(
                 label,
@@ -433,3 +440,55 @@ internal fun dayWordText(word: DayWord): String =
 
 /** The day of [LocalDate] as a calendar number for the New episodes list. */
 internal fun LocalDate.dayNumber(): Int = day
+
+/** The title when Carry on is missing: the same "Podcasts", flat, at the place Carry on's lands at zero tilt. */
+@Composable
+private fun PodcastBareTitle(
+    look: HomeLook,
+    metrics: HomeBMetrics,
+) {
+    val text = stringResource(Res.string.metroloop_home_side_podcasts)
+    val sp = rememberFittedSp(text, 56f, 30f, metrics.px(PODCAST_TITLE_WIDTH), metrics.px(PODCAST_TITLE_HEIGHT * 1.6f), 1, 0.9f, -0.06f)
+    Text(
+        text = text,
+        color = look.ink,
+        fontFamily = homeFontFamily(),
+        fontWeight = FontWeight.Bold,
+        fontSize = sp.sp,
+        letterSpacing = (-0.06).em,
+        lineHeight = (sp * 0.9f).sp,
+        maxLines = 1,
+        softWrap = false,
+        modifier =
+            Modifier
+                .offset(x = metrics.dp(PODCAST_TITLE_LEFT), y = metrics.dp(PODCAST_TITLE_TOP))
+                .semantics { heading() },
+    )
+}
+
+/** A section heading (24 sp bold) at [left] and [top] design units, one line that shrinks to fit, with a right margin. */
+@Composable
+internal fun PodcastHeading(
+    text: String,
+    look: HomeLook,
+    metrics: HomeBMetrics,
+    top: Float,
+) {
+    val sp = rememberFittedSp(text, 24f, 14f, metrics.px(392f - 2 * HEADING_SIDE), metrics.px(60f), 1, 1.4f, -0.04f)
+    Text(
+        text = text,
+        color = look.ink,
+        fontFamily = homeFontFamily(),
+        fontWeight = FontWeight.Bold,
+        fontSize = sp.sp,
+        letterSpacing = (-0.04).em,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier =
+            Modifier
+                .padding(start = metrics.dp(HEADING_SIDE), top = metrics.dp(top), end = metrics.dp(HEADING_SIDE))
+                .semantics { heading() },
+    )
+}
+
+private const val HEADING_SIDE = 20f

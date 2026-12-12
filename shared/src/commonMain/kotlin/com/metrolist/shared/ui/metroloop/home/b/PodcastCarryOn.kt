@@ -89,6 +89,7 @@ private const val DIAL_INNER = 88f
 private const val DIAL_NUMBER_TOP = 92f
 private const val DIAL_NUMBER_SP = 74f
 private const val DIAL_LABEL_TOP = 164f
+private const val DIAL_INNER_WIDTH = 140f
 
 private const val CARD_PAD_TOP = 15f
 private const val CARD_PAD_X = 16f
@@ -105,6 +106,7 @@ private const val CUBE_TILT_X = -8f
 private const val CUBE_TURN = 24f
 private const val CUBE_AREA_WIDTH = 160f
 private const val CUBE_AREA_HEIGHT = 170f
+private const val CUBE_TAP_SIZE = 100f
 private const val CUBE_FLOOR_Y = 652.5f
 private const val CUBE_FLOOR_RADIUS = 51f
 
@@ -121,37 +123,35 @@ fun PodcastCarryOn(
     if (episodes.isEmpty()) return
     val animationsOn = LocalHomeBAnimations.current
     // A tap on a cube swaps it with the leading episode, with no transition (as the mockup does).
-    val ids = episodes.map { it.song.id }
-    var order by remember(ids) { mutableStateOf(episodes.take(MAX_CARRY)) }
-    val lead = order.first()
-    val cubes = order.drop(1)
+    // Only the ids are remembered; the episodes are read fresh so time left and position are never stale.
+    val topIds = carryIds(episodes)
+    var order by remember(topIds) { mutableStateOf(topIds) }
+    val shown = resolveCarry(episodes, order)
+    val lead = shown.first()
+    val cubes = shown.drop(1)
 
-    Box(
-        Modifier
-            .fillMaxSize()
-            .podcastSceneTilt(sceneTop, PODCAST_CARRY_HEIGHT, scroll, animationsOn, metrics),
-    ) {
-        CarryTitle(look, metrics)
-        CarryDial(lead, look, metrics)
-        CarryCard(lead, look, metrics)
-        CarryPlay(lead, look, metrics, actions)
-        cubes.forEachIndexed { index, episode ->
-            val left = index == 0
-            PodcastCube(
-                episode = episode,
-                centreX = if (left) CUBE_LEFT_X else CUBE_RIGHT_X,
-                turn = if (left) CUBE_TURN else -CUBE_TURN,
-                look = look,
-                sides = cubeSides,
-                metrics = metrics,
-                onClick = {
-                    order =
-                        order.toMutableList().also {
-                            it[0] = episode
-                            it[index + 1] = lead
-                        }
-                },
-            )
+    Box(Modifier.fillMaxSize()) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .podcastSceneTilt(sceneTop, PODCAST_CARRY_HEIGHT, scroll, animationsOn, metrics),
+        ) {
+            CarryTitle(look, metrics)
+            CarryDial(lead, look, metrics)
+            CarryCard(lead, look, metrics)
+            CarryPlay(lead, look, metrics, actions)
+            cubes.forEachIndexed { index, episode ->
+                val left = index == 0
+                PodcastCube(
+                    episode = episode,
+                    centreX = if (left) CUBE_LEFT_X else CUBE_RIGHT_X,
+                    turn = if (left) CUBE_TURN else -CUBE_TURN,
+                    look = look,
+                    sides = cubeSides,
+                    metrics = metrics,
+                    onClick = { order = swapLead(order, index + 1) },
+                )
+            }
         }
         if (cubes.isNotEmpty()) {
             Text(
@@ -170,8 +170,6 @@ fun PodcastCarryOn(
         }
     }
 }
-
-private const val MAX_CARRY = 3
 
 @Composable
 private fun CarryTitle(
@@ -212,8 +210,8 @@ private fun CarryDial(
             text = number ?: "0",
             maxSp = DIAL_NUMBER_SP,
             minSp = 30f,
-            widthPx = metrics.px(DIAL_PANEL_WIDTH),
-            heightPx = metrics.px(DIAL_LABEL_TOP - DIAL_NUMBER_TOP),
+            widthPx = metrics.px(DIAL_INNER_WIDTH),
+            heightPx = metrics.px(DIAL_LABEL_TOP - DIAL_NUMBER_TOP + 4f),
             maxLines = 1,
             lineHeightFactor = 1f,
             letterSpacingEm = -0.06f,
@@ -287,7 +285,7 @@ private fun CarryCard(
             .podcastDepth(CARRY_EPISODE, CARRY_ORIGIN_Y, metrics)
             .zIndex(CARRY_EPISODE.z)
             .homeBPanel(look)
-            .semantics(mergeDescendants = true) { contentDescription = "$title. ${episode.showName()}" },
+            .semantics(mergeDescendants = true) {},
     ) {
         Box(Modifier.fillMaxSize().clip(CardShape)) {
             AsyncImage(
@@ -396,20 +394,13 @@ private fun PodcastCube(
     val colour = if (sides == HomeCubeSides.COVER_ART) look.panelDark else rememberCoverColour(url, look.panelDark)
     val scratch = remember { CubeScratch() }
     val shadow = homeBShadow(look)
-    val tools = remember(ppu, shadow) { CubeTools(ppu, shadow) }
+    val tools = remember(ppu, shadow) { CubeTools(ppu / 3f, shadow) }
     val description = stringResource(Res.string.metroloop_podcast_swap, episode.song.title)
-    val source = remember { MutableInteractionSource() }
-    val press by rememberPressScale(source)
     Box(
         Modifier
             .offset(x = metrics.dp(centreX - CUBE_AREA_WIDTH / 2f), y = metrics.dp(CUBE_CENTRE_Y - CUBE_AREA_HEIGHT / 2f))
             .size(width = metrics.dp(CUBE_AREA_WIDTH), height = metrics.dp(CUBE_AREA_HEIGHT))
-            .zIndex(CARRY_CUBE_Z)
-            .graphicsLayer {
-                scaleX = press
-                scaleY = press
-            }.semantics { contentDescription = description }
-            .clickable(interactionSource = source, indication = null, role = Role.Button, onClick = onClick),
+            .zIndex(CARRY_CUBE_Z),
     ) {
         Canvas(Modifier.fillMaxSize()) {
             drawCubeFloor(
@@ -422,5 +413,13 @@ private fun PodcastCube(
             cubeFacesInto(scratch, CUBE_FRONT_SIZE * ppu, CUBE_TILT_X, turn, PODCAST_PERSPECTIVE * ppu, sides)
             drawCube(scratch, tools, sides, painter, colour, 1f)
         }
+        // Only the cube itself is the button, not the room around it that holds the floor shadow.
+        Box(
+            Modifier
+                .align(Alignment.Center)
+                .size(metrics.dp(CUBE_TAP_SIZE))
+                .semantics { contentDescription = description }
+                .clickable(role = Role.Button, onClick = onClick),
+        )
     }
 }

@@ -34,7 +34,6 @@ import com.metrolist.shared.generated.resources.Res
 import com.metrolist.shared.generated.resources.metroloop_podcast_newest_day
 import com.metrolist.shared.generated.resources.metroloop_podcast_newest_today
 import com.metrolist.shared.generated.resources.metroloop_podcast_newest_yesterday
-import com.metrolist.shared.generated.resources.metroloop_podcast_open_show
 import com.metrolist.shared.generated.resources.metroloop_podcast_shows_heading
 import com.metrolist.shared.model.PodcastItem
 import com.metrolist.shared.model.displayThumbnailUrl
@@ -64,21 +63,7 @@ fun PodcastShows(
     val visible = shows.take(maxGridRows * PODCAST_SHOW_COLUMNS)
     if (visible.isEmpty()) return
     Box(Modifier.fillMaxSize()) {
-        Text(
-            text = stringResource(Res.string.metroloop_podcast_shows_heading),
-            color = look.ink,
-            fontFamily = homeFontFamily(),
-            fontWeight = FontWeight.Bold,
-            fontSize = 24.sp,
-            letterSpacing = (-0.04).em,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier =
-                Modifier
-                    .offset(x = metrics.dp(SIDE), y = metrics.dp(PODCAST_LIST_HEADING_TOP))
-                    .padding(end = metrics.dp(SIDE))
-                    .semantics { heading() },
-        )
+        PodcastHeading(stringResource(Res.string.metroloop_podcast_shows_heading), look, metrics, PODCAST_LIST_HEADING_TOP)
         visible.forEachIndexed { index, (show, newest) ->
             val column = index % PODCAST_SHOW_COLUMNS
             val row = index / PODCAST_SHOW_COLUMNS
@@ -117,12 +102,10 @@ private fun ShowCard(
             DayWord.Yesterday -> stringResource(Res.string.metroloop_podcast_newest_yesterday)
             is DayWord.Weekday -> stringResource(Res.string.metroloop_podcast_newest_day, dayWordText(word).lowercase())
         }
-    val description = stringResource(Res.string.metroloop_podcast_open_show, show.title)
     Box(
         modifier
             .size(width = metrics.dp(CARD_WIDTH), height = metrics.dp(PODCAST_SHOW_CARD_HEIGHT))
             .homeBPanel(look)
-            .semantics { contentDescription = if (subtitle != null) "$description. $subtitle" else description }
             .clickable(role = Role.Button, onClick = onOpen),
     ) {
         AsyncImage(
@@ -140,7 +123,7 @@ private fun ShowCard(
             letterSpacing = (-0.03).em,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.offset(x = metrics.dp(TEXT_LEFT), y = metrics.dp(TITLE_TOP)).padding(end = metrics.dp(TEXT_LEFT)),
+            modifier = Modifier.padding(start = metrics.dp(TEXT_LEFT), top = metrics.dp(TITLE_TOP), end = metrics.dp(TEXT_LEFT)),
         )
         if (subtitle != null) {
             Text(

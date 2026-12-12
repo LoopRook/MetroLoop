@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -78,10 +79,13 @@ object PodcastTimeMemory {
 private val CardShape = RoundedCornerShape(2.dp)
 private val PopEasing = CubicBezierEasing(0.2f, 1.1f, 0.35f, 1f)
 private const val POP_MS = 500
-private const val HEADING_LEFT = 20f
+
+// The detail line starts right of the red play button, which overlaps the card's bottom left.
+private const val PLAY_CLEAR = 44f
 private const val PANEL_PAD_TOP = 15f
 private const val PANEL_PAD_X = 16f
 private const val NUMBER_SP = 54f
+private const val LABEL_ROOM = 16f
 private const val RESULT_COVER = 92f
 private const val RESULT_TITLE_SP = 27f
 private const val RESULT_TITLE_WIDTH = 200f
@@ -100,25 +104,12 @@ fun PodcastTime(
     // The offer depends on what the phone knows, so it is asked again when that changes.
     val offer = remember(choice, state) { actions.fits(choice) }
     Box(Modifier.fillMaxSize()) {
-        Text(
-            text = stringResource(Res.string.metroloop_podcast_time_heading),
-            color = look.ink,
-            fontFamily = homeFontFamily(),
-            fontWeight = FontWeight.Bold,
-            fontSize = 24.sp,
-            letterSpacing = (-0.04).em,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier =
-                Modifier
-                    .offset(x = metrics.dp(HEADING_LEFT), y = metrics.dp(PODCAST_TIME_HEADING_TOP))
-                    .padding(end = metrics.dp(HEADING_LEFT))
-                    .semantics { heading() },
-        )
+        PodcastHeading(stringResource(Res.string.metroloop_podcast_time_heading), look, metrics, PODCAST_TIME_HEADING_TOP)
         Box(
             Modifier
                 .offset(y = metrics.dp(PODCAST_TIME_SCENE_TOP))
-                .fillMaxSize()
+                .height(metrics.dp(PODCAST_TIME_SCENE_HEIGHT))
+                .fillMaxWidth()
                 .podcastSceneTilt(sectionTop + PODCAST_TIME_SCENE_TOP, PODCAST_TIME_SCENE_HEIGHT, scroll, animationsOn, metrics),
         ) {
             for (panel in TimeChoice.entries) {
@@ -168,24 +159,34 @@ private fun TimePanel(
         )
     val ink = if (chosen) DarkInk else PodcastInk
     val inkSoft = if (chosen) DarkInkSoft else PodcastInkSoft
+    // The number shrinks to the panel's inner width and to the height left above the "minutes" line.
+    val numberSp =
+        rememberFittedSp(
+            text = if (panel == TimeChoice.HOUR_PLUS) "60+" else minutes.toString(),
+            maxSp = NUMBER_SP,
+            minSp = 24f,
+            widthPx = metrics.px(place.width - 2 * PANEL_PAD_X),
+            heightPx = metrics.px(place.height - 2 * PANEL_PAD_TOP - 5f - LABEL_ROOM),
+            maxLines = 1,
+            lineHeightFactor = 0.92f,
+            letterSpacingEm = -0.05f,
+        )
     val number: AnnotatedString =
         buildAnnotatedString {
             append(minutes.toString())
             if (panel == TimeChoice.HOUR_PLUS) {
                 withStyle(
-                    SpanStyle(fontSize = (NUMBER_SP * 0.62f).sp, baselineShift = BaselineShift(0.22f), letterSpacing = 0.sp),
+                    SpanStyle(fontSize = (numberSp * 0.62f).sp, baselineShift = BaselineShift(0.22f), letterSpacing = 0.sp),
                 ) { append("+") }
             }
         }
-    val source = remember { MutableInteractionSource() }
-    val press by rememberPressScale(source)
     Box(
         Modifier
             .podcastDepth(place.copy(z = 0f), TIME_ORIGIN_Y, metrics) { z }
             .zIndex(z)
             .homeBPanel(look, dark = chosen)
             .semantics { contentDescription = description }
-            .selectable(selected = chosen, interactionSource = source, indication = null, role = Role.RadioButton, onClick = onChoose),
+            .selectable(selected = chosen, interactionSource = null, indication = null, role = Role.RadioButton, onClick = onChoose),
     ) {
         Column(
             Modifier
@@ -197,9 +198,9 @@ private fun TimePanel(
                 color = ink,
                 fontFamily = homeFontFamily(),
                 fontWeight = FontWeight.Bold,
-                fontSize = NUMBER_SP.sp,
+                fontSize = numberSp.sp,
                 letterSpacing = (-0.05).em,
-                lineHeight = (NUMBER_SP * 0.92f).sp,
+                lineHeight = (numberSp * 0.92f).sp,
                 maxLines = 1,
                 softWrap = false,
             )
@@ -212,6 +213,7 @@ private fun TimePanel(
                 fontSize = 11.5.sp,
                 lineHeight = (11.5f * 1.35f).sp,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -260,7 +262,7 @@ private fun ResultCard(
                         maxSp = RESULT_TITLE_SP,
                         minSp = 16f,
                         widthPx = metrics.px(minOf(RESULT_TITLE_WIDTH, width)),
-                        heightPx = metrics.px(TIME_RESULT.height - RESULT_COVER - PANEL_PAD_TOP + 20f),
+                        heightPx = metrics.px(TIME_RESULT.height - RESULT_COVER - PANEL_PAD_TOP),
                         maxLines = 3,
                         lineHeightFactor = 0.92f,
                         letterSpacingEm = -0.05f,
@@ -294,7 +296,10 @@ private fun ResultCard(
                         lineHeight = (11.5f * 1.35f).sp,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.widthIn(max = metrics.dp(TIME_RESULT.width - 2 * PANEL_PAD_X - RESULT_COVER)),
+                        modifier =
+                            Modifier
+                                .padding(start = metrics.dp(PLAY_CLEAR))
+                                .widthIn(max = metrics.dp(TIME_RESULT.width - 2 * PANEL_PAD_X - RESULT_COVER - PLAY_CLEAR)),
                     )
                 }
             }

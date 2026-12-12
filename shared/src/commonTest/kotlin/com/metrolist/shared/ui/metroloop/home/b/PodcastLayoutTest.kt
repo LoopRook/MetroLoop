@@ -88,13 +88,8 @@ class PodcastLayoutTest {
         assertEquals(listOf(PodcastPart.CARRY_ON, PodcastPart.TIME, PodcastPart.SHOWS), noNews.map { it.part })
         assertEquals(1184f, noNews[2].top)
 
-        // Without Carry on the top row's 92 is kept free in front of the first part.
-        val noCarry = podcastSections(full().copy(carryOn = emptyList()), HomeTopButtons.WITH_NAMES)
-        assertEquals(PodcastPart.TIME, noCarry.first().part)
-        assertEquals(92f, noCarry.first().top)
-
-        // A show-less, news-less, history-less phone has nothing to draw but the top row.
-        assertTrue(podcastSections(PodcastHomeState(), HomeTopButtons.WITH_NAMES).isEmpty())
+        // A show-less, news-less, history-less phone has nothing to draw but the title (and the top row).
+        assertEquals(listOf(PodcastPart.TITLE), podcastSections(PodcastHomeState(), HomeTopButtons.WITH_NAMES).map { it.part })
     }
 
     @Test
@@ -107,9 +102,50 @@ class PodcastLayoutTest {
             assertEquals(n.top - 46f, i.top)
             assertEquals(n.height, i.height)
         }
-        // The icons sit lower than the first part would put them: reserved space below them without Carry on.
         val noCarry = podcastSections(full().copy(carryOn = emptyList()), HomeTopButtons.ICONS_ONLY)
-        assertEquals(PODCAST_ICONS_ONLY_ROW_END, noCarry.first().top)
+        assertEquals(-46f, noCarry.first().top)
+    }
+
+    @Test
+    fun theTitleIsAlwaysAtTheTopAboveTheFirstPart() {
+        // With Carry on the title is part of it; without, a title part stands first and the next part starts 17.5 under it.
+        val withCarry = podcastSections(full(), HomeTopButtons.WITH_NAMES)
+        assertEquals(PodcastPart.CARRY_ON, withCarry.first().part)
+        assertTrue(withCarry.none { it.part == PodcastPart.TITLE })
+
+        val noCarry = podcastSections(full().copy(carryOn = emptyList()), HomeTopButtons.WITH_NAMES)
+        assertEquals(listOf(PodcastPart.TITLE, PodcastPart.TIME, PodcastPart.NEW, PodcastPart.SHOWS), noCarry.map { it.part })
+        assertEquals(0f, noCarry[0].top)
+        // The heading of "How long have you got?" sits where the dial would: 185.5, 17.5 under the title's bottom (168).
+        assertEquals(PODCAST_TITLE_TOP + PODCAST_TITLE_HEIGHT + 17.5f, noCarry[1].top + PODCAST_TIME_HEADING_TOP, 0.2f)
+        // The same for a list heading when the time part is gone.
+        val onlyShows = podcastSections(PodcastHomeState(shows = listOf(show to null)), HomeTopButtons.WITH_NAMES)
+        assertEquals(listOf(PodcastPart.TITLE, PodcastPart.SHOWS), onlyShows.map { it.part })
+        assertEquals(PODCAST_TITLE_CONTENT_TOP, onlyShows[1].top + PODCAST_LIST_HEADING_TOP, 0.01f)
+
+        // Icons only: the title moves up 46 with everything else, so it lines up with the icons.
+        val icons = podcastSections(full().copy(carryOn = emptyList()), HomeTopButtons.ICONS_ONLY)
+        assertEquals(-46f, icons[0].top)
+        assertEquals(noCarry[1].top - 46f, icons[1].top)
+    }
+
+    @Test
+    fun theSwapKeepsIdsButReadsFreshEpisodes() {
+        val a = episode("a")
+        val b = episode("b")
+        val c = episode("c")
+        val order = swapLead(carryIds(listOf(a, b, c)), 2)
+        assertEquals(listOf("c", "b", "a"), order)
+        // After a refresh the same ids come with new time left: the order stays, the data is the new one.
+        val aLater = a.copy(positionMs = 30 * 60_000L)
+        val resolved = resolveCarry(listOf(aLater, b, c), order)
+        assertEquals(listOf("c", "b", "a"), resolved.map { it.song.id })
+        assertEquals(30 * 60_000L, resolved.last().positionMs)
+        // A different set of episodes drops the swap; a fourth episode appearing does not.
+        assertEquals(listOf("a", "x", "c"), resolveCarry(listOf(a, episode("x"), c), order).map { it.song.id })
+        assertEquals(listOf("c", "b", "a"), resolveCarry(listOf(a, b, c, episode("d")), order).map { it.song.id })
+        assertEquals(order, swapLead(order, 0))
+        assertEquals(order, swapLead(order, 5))
     }
 
     @Test
