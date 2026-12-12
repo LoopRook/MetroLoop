@@ -188,6 +188,15 @@ Merge note: upstream's native repeat-one (`setRepeatOne`, `repeatLoopCount`) nee
 | `shared/.../ui/settings/MetroLoopHomeSettingsRegistration.kt` | Three imports and the call `homeBPageRows(settings)` in the `HOME_B` branch (`// MetroLoop: T49`) | The rows Top buttons, Your Mix look and Cube sides. This file is MetroLoop's own. |
 | `shared/.../constants/MetroLoopPreferenceKeys.kt`, `settings/MetroLoopSettingEnums.kt` | Three keys, three enums (no marker: both files are MetroLoop's own; the enum file names T49 in its comments) | `metroloop_home_top_buttons_b`, `metroloop_home_mix_look_b`, `metroloop_home_cube_sides_b`. Stored as ordinals, append only. |
 
+### T58: the Podcasts/Music button (upstream hooks)
+
+The side rules are MetroLoop's own (`shared/.../ui/metroloop/home/b/HomeSide.kt`). Search the files for `// MetroLoop: T58`.
+
+| File | Change | Why |
+|---|---|---|
+| `androidApp/.../ui/MetrolistApp.kt` | Four string imports, three class imports, the block that builds `homeSideButton` and `homeSideBackEnabled` (after `homeBarNames`), `sideButton = homeSideButton` in the `HomeBar` call, and a `NavigationBackHandler` after `RootExitBackHandler` (all `// MetroLoop: T58`) | The bar gets a Podcasts/Music button only with style B and podcasts not hidden. It closes opened pages (`navigateToRoot(Screen.Home)`) and goes to the side it names. Back on the podcast side returns to music before anything else. |
+| `shared/.../ui/metroloop/home/bar/HomeBar.kt` | `HomeBarSideButton` class, a `sideButton` parameter (default null) and `HomeBarSideButtonView` drawn before the last tab (`// MetroLoop: T58`) | The bar is MetroLoop's own file; with no button nothing changes. |
+
 ### T47: today's picks (upstream hooks)
 
 The picks themselves are in `shared/.../ui/metroloop/home/picks/`; only the stored text is touched outside it. Search the files for `// MetroLoop: T47`.

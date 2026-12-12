@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -56,11 +57,14 @@ import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -80,6 +84,17 @@ import com.metrolist.shared.ui.utils.nativeBlurCompat
 import com.metrolist.shared.ui.utils.supportsNativeBlur
 import kotlin.math.roundToInt
 import kotlin.random.Random
+
+/**
+ * T58: the Podcasts/Music button beside the tabs on style B's bar. [label] is the short name under the icon (shown only
+ * with tab names) and [description] is what a screen reader says.
+ */
+class HomeBarSideButton(
+    val icon: ImageVector,
+    val label: String,
+    val description: String,
+    val onClick: () -> Unit,
+)
 
 /** True when [MiniPlayer] is sitting inside [HomeBar] and should drop its own card background, border and shadow. */
 val LocalInHomeBar: ProvidableCompositionLocal<Boolean> = compositionLocalOf { false }
@@ -137,6 +152,7 @@ fun <T> HomeBar(
     backdrop: LiveBackdrop? = null,
     homeItem: AdaptiveNavigationItem<T>? = null,
     showNames: Boolean = true,
+    sideButton: HomeBarSideButton? = null, // MetroLoop: T58
     modifier: Modifier = Modifier,
 ) {
     val latestTabsShown = rememberUpdatedState(tabsShown)
@@ -330,7 +346,11 @@ fun <T> HomeBar(
                         .padding(top = if (showNames) 4.dp else 0.dp, bottom = if (showNames) 11.dp else 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                items.forEach { item ->
+                items.forEachIndexed { index, item ->
+                    // MetroLoop: T58 the side button sits before the last tab (the mockup's third of four)
+                    if (sideButton != null && index == items.size - 1) {
+                        HomeBarSideButtonView(sideButton, paint, showNames, look, tabsInteractive)
+                    }
                     val selected = item.key == selectedKey
                     val tint = if (selected) activeTabColor else paint.inkSoft
                     Column(
@@ -375,6 +395,55 @@ fun <T> HomeBar(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun RowScope.HomeBarSideButtonView(
+    button: HomeBarSideButton,
+    paint: HomeBarPaint,
+    showNames: Boolean,
+    look: HomeLook,
+    enabled: Boolean,
+) {
+    val tint = paint.inkSoft
+    Column(
+        modifier =
+            Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .heightIn(min = 48.dp)
+                .focusProperties { canFocus = enabled }
+                .then(if (!enabled) Modifier.clearAndSetSemantics {} else Modifier)
+                .semantics(mergeDescendants = true) { contentDescription = button.description }
+                .clickable(
+                    enabled = enabled,
+                    role = Role.Button,
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = ripple(bounded = false, color = paint.ink),
+                    onClick = button.onClick,
+                ),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(
+            imageVector = button.icon,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(25.dp),
+        )
+        if (!showNames) return@Column
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = button.label,
+            color = tint,
+            fontSize = if (look.style == HomeStyle.HOME_B) 11.sp else 11.5.sp,
+            lineHeight = 14.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+        )
     }
 }
 

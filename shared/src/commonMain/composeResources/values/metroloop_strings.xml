@@ -140,6 +140,11 @@
     <!-- T47: the plain test page for today's picks (debug builds only). -->
     <string name="metroloop_picks_test_title">Today's picks (test)</string>
     <string name="metroloop_picks_leaders">Leaders</string>
+    <!-- T58: the Podcasts/Music button in the bottom bar, and the plain podcast side until its page is built. -->
+    <string name="metroloop_home_side_podcasts">Podcasts</string>
+    <string name="metroloop_home_side_music">Music</string>
+    <string name="metroloop_home_side_go_podcasts">Go to podcasts</string>
+    <string name="metroloop_home_side_go_music">Go to music</string>
     <string name="metroloop_picks_mix">Your Mix</string>
     <string name="metroloop_picks_new">new</string>
     <string name="metroloop_picks_today">Three for today</string>

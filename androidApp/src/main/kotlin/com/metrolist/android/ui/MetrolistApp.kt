@@ -292,6 +292,10 @@ import com.metrolist.shared.generated.resources.listen_together_guest_queue
 import com.metrolist.shared.generated.resources.listen_together_guest_solo
 import com.metrolist.shared.generated.resources.menu_history
 import com.metrolist.shared.generated.resources.menu_stop
+import com.metrolist.shared.generated.resources.metroloop_home_side_go_music // MetroLoop: T58
+import com.metrolist.shared.generated.resources.metroloop_home_side_go_podcasts // MetroLoop: T58
+import com.metrolist.shared.generated.resources.metroloop_home_side_music // MetroLoop: T58
+import com.metrolist.shared.generated.resources.metroloop_home_side_podcasts // MetroLoop: T58
 import com.metrolist.shared.generated.resources.mysterious_fourth_tab
 import com.metrolist.shared.generated.resources.mysterious_fourth_tab_description
 import com.metrolist.shared.generated.resources.offline_mode
@@ -357,11 +361,14 @@ import com.metrolist.shared.ui.menu.rememberCursorContextMenuState
 import com.metrolist.shared.ui.menu.settingsPage
 import com.metrolist.shared.ui.metroloop.home.HomeLookTheme // MetroLoop: T39
 import com.metrolist.shared.ui.metroloop.home.LocalHomeLook // MetroLoop: T49
+import com.metrolist.shared.ui.metroloop.home.b.HomeSide // MetroLoop: T58
+import com.metrolist.shared.ui.metroloop.home.b.HomeSideHolder // MetroLoop: T58
 import com.metrolist.shared.ui.metroloop.home.bar.FloatingHomeButton // MetroLoop: T42
 import com.metrolist.shared.ui.metroloop.home.bar.HOME_BAR_WAVE_FADE_IN_END // MetroLoop: T41
 import com.metrolist.shared.ui.metroloop.home.bar.HomeBar // MetroLoop: T40
 import com.metrolist.shared.ui.metroloop.home.bar.HomeBarHomeButtonSize // MetroLoop: T42
 import com.metrolist.shared.ui.metroloop.home.bar.HomeBarMiniPlayerStyle // MetroLoop: T40
+import com.metrolist.shared.ui.metroloop.home.bar.HomeBarSideButton // MetroLoop: T58
 import com.metrolist.shared.ui.metroloop.home.bar.HomeButtonPlace // MetroLoop: T42
 import com.metrolist.shared.ui.metroloop.home.bar.LocalHomeBarHomeRoom // MetroLoop: T42
 import com.metrolist.shared.ui.metroloop.home.bar.LocalHomeBarMiniPlayerStyle // MetroLoop: T40
@@ -1045,6 +1052,33 @@ fun MetrolistApp(
                 MiniPlayerHeight
             }
         val homeBarNames = Settings.shared.metroLoopHomeBarNames // MetroLoop: T48
+        // MetroLoop: T58 the Podcasts/Music button: style B with podcasts not hidden. It always goes Home, on the side it names.
+        val homeSideChoice by HomeSideHolder.state.side.collectAsState()
+        val homeSideButtonOn = homeLook?.style == HomeStyle.HOME_B && !Settings.shared.hidePodcasts
+        val homeSideOnPodcasts = homeSideButtonOn && homeSideChoice == HomeSide.PODCASTS
+        val homeSideBackEnabled = homeSideOnPodcasts && currentRoute == Screen.Home
+        val homeSideButton =
+            if (homeSideButtonOn) {
+                val toPodcasts = !homeSideOnPodcasts
+                HomeBarSideButton(
+                    icon = if (toPodcasts) MetrolistIcons.Rounded.Mic else MetrolistIcons.Rounded.MusicNote,
+                    label =
+                        stringResource(
+                            if (toPodcasts) Res.string.metroloop_home_side_podcasts else Res.string.metroloop_home_side_music,
+                        ),
+                    description =
+                        stringResource(
+                            if (toPodcasts) Res.string.metroloop_home_side_go_podcasts else Res.string.metroloop_home_side_go_music,
+                        ),
+                    onClick = {
+                        val onHome = navigationState.topLevelRoute == Screen.Home && currentRoute == Screen.Home
+                        HomeSideHolder.state.pressButton(onHome)
+                        if (!onHome) navigator.navigateToRoot(Screen.Home)
+                    },
+                )
+            } else {
+                null
+            }
         val homeBarTabsHeight = homeBarTabsHeight(LocalDensity.current, homeBarNames) // MetroLoop: T40, T48
         val homeBarTabsTarget = if (shouldShowNavigationBar) 1f else 0f // MetroLoop: T40
         // MetroLoop: T40 read the animated value only where layout is measured, never in composition
@@ -1702,6 +1736,7 @@ fun MetrolistApp(
                                                         null
                                                     },
                                                 showNames = homeBarNames, // MetroLoop: T48
+                                                sideButton = homeSideButton, // MetroLoop: T58
                                             )
                                         }
                                     } else {
@@ -2014,6 +2049,10 @@ fun MetrolistApp(
                                                             enabled = !navigator.canGoBack && !playerHandlesBack,
                                                             onExit = onExitApp,
                                                         )
+                                                        // MetroLoop: T58 back on the podcast side returns to music (registered last, so it goes first)
+                                                        com.metrolist.shared.ui.navigation.NavigationBackHandler(
+                                                            enabled = homeSideBackEnabled && !playerHandlesBack,
+                                                        ) { HomeSideHolder.state.back() }
                                                         NavSharedTransitionLayout(Modifier.fillMaxSize(), Alignment.TopCenter) {
                                                             val onBack: () -> Unit = {
                                                                 if (navigator.goBack() &&
