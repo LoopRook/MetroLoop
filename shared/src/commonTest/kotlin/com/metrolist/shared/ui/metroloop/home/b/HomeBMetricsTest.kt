@@ -11,6 +11,7 @@ import com.metrolist.shared.model.ArtistItem
 import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.settings.HomeTopButtons
 import com.metrolist.shared.ui.metroloop.home.picks.HomePicksState
+import com.metrolist.shared.ui.metroloop.home.picks.KnownArtist
 import com.metrolist.shared.ui.metroloop.home.picks.NewRelease
 import com.metrolist.shared.ui.metroloop.home.picks.PickKind
 import com.metrolist.shared.ui.metroloop.home.picks.PickReason
@@ -150,5 +151,23 @@ class HomeBMetricsTest {
         val reserved = listOf(HomeBSection(HomeBPart.MIX, 0f, 692f))
         assertEquals(listOf(HomeBPart.MIX), drawnSections(reserved, full).map { it.part })
         assertTrue(drawnSections(layout, full.copy(today = emptyList())).none { it.part == HomeBPart.TODAY })
+    }
+
+    private val knownArtist = KnownArtist("UCa", "Artist", null, 5, 5, 1)
+
+    @Test
+    fun leadersAloneKeepTheMixPart() {
+        val onlyLeaders = HomePicksState(leaders = listOf(knownArtist))
+        assertTrue(homeBPartHasData(HomeBPart.MIX, onlyLeaders))
+        assertEquals(listOf(HomeBSection(HomeBPart.MIX, 0f, 692f)), homeBSections(onlyLeaders, HomeTopButtons.WITH_NAMES))
+        // The mix going away while a new leader's radio is asked for does not take the part away.
+        assertTrue(homeBPartHasData(HomeBPart.MIX, full.copy(mix = null, leaders = listOf(knownArtist))))
+    }
+
+    @Test
+    fun noLeaderHidesTheMix() {
+        assertTrue(!homeBPartHasData(HomeBPart.MIX, HomePicksState()))
+        assertTrue(homeBSections(HomePicksState(), HomeTopButtons.WITH_NAMES).isEmpty())
+        assertTrue(homeBPartHasData(HomeBPart.MIX, full), "a mix alone still shows its numbers")
     }
 }

@@ -88,8 +88,8 @@ fun homeBSections(
     val shift = if (top == HomeTopButtons.ICONS_ONLY) HOME_B_ICONS_ONLY_SHIFT else 0f
     val out = ArrayList<HomeBSection>(4)
     // Your Mix holds the top row inside its own 692; any other first part gets the row's 92 reserved in front of it.
-    var y = 0f - shift + (if (state.mix == null) HOME_B_TOP_ROW_HEIGHT else 0f)
-    if (state.mix != null) {
+    var y = 0f - shift + (if (!homeBPartHasData(HomeBPart.MIX, state)) HOME_B_TOP_ROW_HEIGHT else 0f)
+    if (homeBPartHasData(HomeBPart.MIX, state)) {
         out += HomeBSection(HomeBPart.MIX, y, MIX_HEIGHT)
         y += MIX_HEIGHT
     }
@@ -115,7 +115,7 @@ fun homeBPartHasData(
     state: HomePicksState,
 ): Boolean =
     when (part) {
-        HomeBPart.MIX -> state.mix != null
+        HomeBPart.MIX -> state.leaders.isNotEmpty() || state.mix != null
         HomeBPart.TODAY -> state.today.isNotEmpty()
         HomeBPart.NEW -> state.releases.isNotEmpty()
         HomeBPart.WEB -> state.web != null
