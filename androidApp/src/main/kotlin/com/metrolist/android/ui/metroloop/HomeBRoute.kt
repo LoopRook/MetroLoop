@@ -12,6 +12,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.rememberScrollState
@@ -101,7 +102,7 @@ fun HomeBRoute(
         scrollToTopEvents.collect { event ->
             if (event != lastScrollToTopEvent) {
                 lastScrollToTopEvent = event
-                (if (side == HomeSide.PODCASTS) podcastScroll else scroll).scrollTo(0)
+                (if (sideState.current() == HomeSide.PODCASTS) podcastScroll else scroll).scrollTo(0)
             }
         }
     }
@@ -156,25 +157,28 @@ fun HomeBRoute(
                 .fillMaxSize()
                 .onGloballyPositioned { startupPresentation?.homeLaidOut = true },
         ) {
-            HomeBPage(
-                state = state,
-                look = look,
-                actions = actions,
-                top = settings.metroLoopHomeTopButtonsB,
-                mixLook = settings.metroLoopHomeMixLookB,
-                cubeSides = settings.metroLoopHomeCubeSidesB,
-                scroll = scroll,
-                bottomInset = LocalMiniPlayerBottomInset.current,
-                accountButton = accountButton,
-            )
+            // The page under the podcast side leaves the tree (and TalkBack and focus) once the fade has covered it.
+            if (podcastAlpha < 1f) {
+                HomeBPage(
+                    state = state,
+                    look = look,
+                    actions = actions,
+                    top = settings.metroLoopHomeTopButtonsB,
+                    mixLook = settings.metroLoopHomeMixLookB,
+                    cubeSides = settings.metroLoopHomeCubeSidesB,
+                    scroll = scroll,
+                    bottomInset = LocalMiniPlayerBottomInset.current,
+                    accountButton = accountButton,
+                )
+            }
             if (podcastAlpha > 0f) {
-                // Plain label until the podcast page is built (T57). The overlay also keeps taps off the music page.
+                // Plain label until the podcast page is built (T57). The overlay swallows taps while it fades.
                 Box(
                     Modifier
                         .fillMaxSize()
                         .graphicsLayer { alpha = podcastAlpha }
                         .background(look.background)
-                        .pointerInput(Unit) {},
+                        .pointerInput(Unit) { detectTapGestures { } },
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(

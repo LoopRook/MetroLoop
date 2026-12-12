@@ -443,6 +443,8 @@ private fun RowScope.HomeBarSideButtonView(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
+            // The button's description already says the name; the visible label must not be read a second time.
+            modifier = Modifier.clearAndSetSemantics {},
         )
     }
 }

@@ -21,31 +21,30 @@ class HomeSideTest {
 
     @Test
     fun buttonGoesHomeToItsSide() {
-        // From anywhere, on Home or not, the button names the other side and goes there.
-        assertEquals(HomeSide.PODCASTS, state.pressButton(onHome = false))
+        // The button names the other side and goes there, wherever the app is.
+        assertEquals(HomeSide.PODCASTS, state.pressButton())
         assertEquals(HomeSide.PODCASTS, state.side.value)
-        assertEquals(HomeSide.MUSIC, state.pressButton(onHome = true))
+        assertEquals(HomeSide.MUSIC, state.pressButton())
         assertEquals(HomeSide.MUSIC, state.side.value)
-        assertEquals(HomeSide.PODCASTS, state.pressButton(onHome = true))
+        assertEquals(HomeSide.PODCASTS, state.pressButton())
     }
 
     @Test
-    fun homeTabOnHomeGoesToTheTop() {
-        state.pressButton(onHome = true)
-        assertEquals(HomeSideAction.TOP_OF_SIDE, state.pressHomeTab(onHome = true))
-        assertEquals(HomeSide.PODCASTS, state.side.value)
-    }
-
-    @Test
-    fun homeTabElsewhereKeepsTheSide() {
-        state.pressButton(onHome = true)
-        assertEquals(HomeSideAction.GO_HOME, state.pressHomeTab(onHome = false))
-        assertEquals(HomeSide.PODCASTS, state.side.value)
+    fun homeTabScrollsTheSideOnScreenNow() {
+        // The scroll-to-top reads the side when the event arrives, so it follows every change after the page opened.
+        assertEquals(HomeSide.MUSIC, state.current())
+        state.pressButton()
+        assertEquals(HomeSide.PODCASTS, state.current())
+        state.pressButton()
+        assertEquals(HomeSide.MUSIC, state.current())
+        state.pressButton()
+        state.back()
+        assertEquals(HomeSide.MUSIC, state.current())
     }
 
     @Test
     fun backOnPodcastsReturnsToMusic() {
-        state.pressButton(onHome = true)
+        state.pressButton()
         assertTrue(state.back())
         assertEquals(HomeSide.MUSIC, state.side.value)
         assertFalse(state.back())
@@ -54,29 +53,28 @@ class HomeSideTest {
 
     @Test
     fun hidingPodcastsReturnsToMusic() {
-        state.pressButton(onHome = true)
+        state.pressButton()
         hidden = true
         state.refresh()
         assertEquals(HomeSide.MUSIC, state.side.value)
-        assertFalse(state.buttonShown())
         assertFalse(state.back())
     }
 
     @Test
     fun theButtonDoesNothingWhilePodcastsAreHidden() {
         hidden = true
-        assertEquals(HomeSide.MUSIC, state.pressButton(onHome = true))
+        assertEquals(HomeSide.MUSIC, state.pressButton())
         assertEquals(HomeSide.MUSIC, state.side.value)
+        assertEquals(HomeSide.MUSIC, state.current())
     }
 
     @Test
     fun showingPodcastsAgainStartsOnMusic() {
-        state.pressButton(onHome = true)
+        state.pressButton()
         hidden = true
         state.refresh()
         hidden = false
         state.refresh()
         assertEquals(HomeSide.MUSIC, state.side.value)
-        assertTrue(state.buttonShown())
     }
 }

@@ -13,14 +13,6 @@ import kotlinx.coroutines.flow.asStateFlow
 
 enum class HomeSide { MUSIC, PODCASTS }
 
-enum class HomeSideAction {
-    /** The Home tab was pressed on Home: scroll the side on screen to its top. */
-    TOP_OF_SIDE,
-
-    /** The Home tab was pressed elsewhere: go to Home, on the side last used. */
-    GO_HOME,
-}
-
 class HomeSideState(
     private val podcastsHidden: () -> Boolean,
 ) {
@@ -34,26 +26,22 @@ class HomeSideState(
         if (podcastsHidden()) mutableSide.value = HomeSide.MUSIC
     }
 
-    /** True when the bottom bar should draw its Podcasts/Music button. */
-    fun buttonShown(): Boolean = !podcastsHidden()
+    /** The side on screen right now, read when an event arrives (a scroll-to-top, for one), never captured earlier. */
+    fun current(): HomeSide {
+        refresh()
+        return mutableSide.value
+    }
 
     /**
      * The button always goes to the side it names: podcasts from music, music from podcasts. The caller takes the app to
-     * Home, with any opened pages closed, when [onHome] is false.
+     * Home, with any opened pages closed, when it is not there.
      */
-    @Suppress("UNUSED_PARAMETER")
-    fun pressButton(onHome: Boolean): HomeSide {
+    fun pressButton(): HomeSide {
         refresh()
         if (podcastsHidden()) return HomeSide.MUSIC
         val target = if (mutableSide.value == HomeSide.MUSIC) HomeSide.PODCASTS else HomeSide.MUSIC
         mutableSide.value = target
         return target
-    }
-
-    /** The Home tab keeps the side last used; on Home itself it scrolls that side to the top. */
-    fun pressHomeTab(onHome: Boolean): HomeSideAction {
-        refresh()
-        return if (onHome) HomeSideAction.TOP_OF_SIDE else HomeSideAction.GO_HOME
     }
 
     /** Back on the podcast side returns to music. True when it did. */

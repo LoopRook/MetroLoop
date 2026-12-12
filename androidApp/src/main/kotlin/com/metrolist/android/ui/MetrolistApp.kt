@@ -450,6 +450,7 @@ import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
 import coil3.compose.AsyncImage as CoilAsyncImage
 import com.metrolist.android.ui.screens.settings.IntegrationsScreen as SettingsIntegrationsScreen
+import com.metrolist.shared.ui.navigation.NavigationBackHandler as SideBackHandler // MetroLoop: T58
 
 private const val NAVIGATION_ROUTE_METADATA_KEY = "metrolist:route"
 
@@ -1054,6 +1055,7 @@ fun MetrolistApp(
         val homeBarNames = Settings.shared.metroLoopHomeBarNames // MetroLoop: T48
         // MetroLoop: T58 the Podcasts/Music button: style B with podcasts not hidden. It always goes Home, on the side it names.
         val homeSideChoice by HomeSideHolder.state.side.collectAsState()
+        LaunchedEffect(Settings.shared.hidePodcasts) { HomeSideHolder.state.refresh() }
         val homeSideButtonOn = homeLook?.style == HomeStyle.HOME_B && !Settings.shared.hidePodcasts
         val homeSideOnPodcasts = homeSideButtonOn && homeSideChoice == HomeSide.PODCASTS
         val homeSideBackEnabled = homeSideOnPodcasts && currentRoute == Screen.Home
@@ -1072,7 +1074,7 @@ fun MetrolistApp(
                         ),
                     onClick = {
                         val onHome = navigationState.topLevelRoute == Screen.Home && currentRoute == Screen.Home
-                        HomeSideHolder.state.pressButton(onHome)
+                        HomeSideHolder.state.pressButton()
                         if (!onHome) navigator.navigateToRoot(Screen.Home)
                     },
                 )
@@ -2049,13 +2051,11 @@ fun MetrolistApp(
                                                             enabled = !navigator.canGoBack && !playerHandlesBack,
                                                             onExit = onExitApp,
                                                         )
-                                                        // MetroLoop: T58 back on the podcast side returns to music (registered last, so it goes first)
-                                                        com.metrolist.shared.ui.navigation.NavigationBackHandler(
-                                                            enabled = homeSideBackEnabled && !playerHandlesBack,
-                                                        ) { HomeSideHolder.state.back() }
                                                         NavSharedTransitionLayout(Modifier.fillMaxSize(), Alignment.TopCenter) {
                                                             val onBack: () -> Unit = {
-                                                                if (navigator.goBack() &&
+                                                                // MetroLoop: T58 the podcast side's back comes first, whatever the start page
+                                                                if (!(homeSideBackEnabled && HomeSideHolder.state.back()) &&
+                                                                    navigator.goBack() &&
                                                                     !navigationState.topLevelRoute.isVisibleNavigationScreen()
                                                                 ) {
                                                                     val target = resolveAndPersistStartupScreen()
@@ -2078,7 +2078,8 @@ fun MetrolistApp(
                                                                 backState.transitionState is NavigationEventTransitionState.InProgress
                                                             SideEffect {
                                                                 navigationState.containers.backState =
-                                                                    backState.takeIf { navigationMotion.enabled }
+                                                                    // MetroLoop: T58 no pop animation while the side takes back
+                                                                    backState.takeIf { navigationMotion.enabled && !homeSideBackEnabled }
                                                                 if (backInProgress) {
                                                                     input.beginBack()
                                                                 } else {
@@ -2091,6 +2092,10 @@ fun MetrolistApp(
                                                                 onBackCancelled = { input.cancelBack() },
                                                                 onBackCompleted = onBack,
                                                             )
+                                                            // MetroLoop: T58 registered after RootExit's and the scene's own, so it is asked first
+                                                            SideBackHandler(enabled = homeSideBackEnabled && !playerHandlesBack) {
+                                                                HomeSideHolder.state.back()
+                                                            }
                                                             NavDisplay(
                                                                 sceneState = sceneState,
                                                                 navigationEventState = backState,
