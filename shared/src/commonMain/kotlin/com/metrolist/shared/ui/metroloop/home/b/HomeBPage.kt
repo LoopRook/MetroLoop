@@ -180,7 +180,8 @@ private fun HomeBTopRow(
             }
         } else {
             LikedButton(look, label, actions.openLiked, withName = true, modifier = Modifier.align(Alignment.CenterStart))
-            accountButton(Modifier.align(Alignment.CenterEnd).size(metrics.dp(ROW_BAND_HEIGHT)))
+            // The app wraps its button in its own Box, so an align passed to it would land on a child of that Box and do nothing.
+            Box(Modifier.align(Alignment.CenterEnd)) { accountButton(Modifier.size(metrics.dp(ROW_BAND_HEIGHT))) }
         }
     }
 }
