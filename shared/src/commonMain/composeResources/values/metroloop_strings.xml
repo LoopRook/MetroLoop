@@ -168,4 +168,9 @@
     <string name="metroloop_home_cube_sides_acrylic">Acrylic</string>
     <string name="metroloop_home_cube_sides_plain">Plain</string>
     <string name="metroloop_home_cube_sides_cover_art">Cover art</string>
+    <string name="metroloop_homeb_mix_led_by">Led by %1$s</string>
+    <string name="metroloop_homeb_mix_new_to_you">%1$d new\nto you</string>
+    <string name="metroloop_homeb_mix_see_songs">See songs</string>
+    <string name="metroloop_homeb_mix_play">Play your mix</string>
+    <string name="metroloop_homeb_mix_lead_this">Lead with %1$s</string>
 </resources>
