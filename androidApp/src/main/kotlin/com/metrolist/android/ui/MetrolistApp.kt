@@ -1215,11 +1215,7 @@ fun MetrolistApp(
                     }
                 }
             }
-            if (homeBOn) { // MetroLoop: T49
-                SideEffect { // MetroLoop: T49
-                    homeBSlots.setAccountButton(appAccountButton) // MetroLoop: T49
-                } // MetroLoop: T49
-            } // MetroLoop: T49
+            if (homeBOn) SideEffect { homeBSlots.setAccountButton(appAccountButton) } // MetroLoop: T49
             Column(
                 Modifier
                     .fillMaxSize()
