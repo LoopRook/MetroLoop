@@ -168,4 +168,10 @@
     <string name="metroloop_home_cube_sides_acrylic">Acrylic</string>
     <string name="metroloop_home_cube_sides_plain">Plain</string>
     <string name="metroloop_home_cube_sides_cover_art">Cover art</string>
+    <!-- T51: style B "Three for today" and "New this week" (debug builds only). -->
+    <string name="metroloop_homeb_today_panel_desc">%1$s. %2$s</string>
+    <string name="metroloop_homeb_new_heading">new this week</string>
+    <string name="metroloop_homeb_new_play_album">Play %1$s</string>
+    <string name="metroloop_homeb_new_open_album">Open album</string>
+    <string name="metroloop_homeb_new_caption_desc">%1$s. %2$s</string>
 </resources>

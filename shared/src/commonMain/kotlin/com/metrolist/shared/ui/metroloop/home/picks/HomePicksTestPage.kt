@@ -33,12 +33,6 @@ import androidx.compose.ui.window.DialogProperties
 import com.metrolist.shared.BuildConfig
 import com.metrolist.shared.db.MusicDatabase
 import com.metrolist.shared.generated.resources.Res
-import com.metrolist.shared.generated.resources.metroloop_pick_fans_also_like
-import com.metrolist.shared.generated.resources.metroloop_pick_few_songs
-import com.metrolist.shared.generated.resources.metroloop_pick_from_recap
-import com.metrolist.shared.generated.resources.metroloop_pick_liked_not_recent
-import com.metrolist.shared.generated.resources.metroloop_pick_played_a_lot
-import com.metrolist.shared.generated.resources.metroloop_pick_youtube_forgotten
 import com.metrolist.shared.generated.resources.metroloop_picks_close
 import com.metrolist.shared.generated.resources.metroloop_picks_come_back
 import com.metrolist.shared.generated.resources.metroloop_picks_day
@@ -56,16 +50,10 @@ import com.metrolist.shared.generated.resources.metroloop_picks_test_title
 import com.metrolist.shared.generated.resources.metroloop_picks_today
 import com.metrolist.shared.generated.resources.metroloop_picks_used
 import com.metrolist.shared.generated.resources.metroloop_picks_web
-import com.metrolist.shared.generated.resources.metroloop_release_reason_liked_songs
-import com.metrolist.shared.generated.resources.metroloop_release_reason_on_youtube
-import com.metrolist.shared.generated.resources.metroloop_release_reason_played
-import com.metrolist.shared.generated.resources.metroloop_release_reason_played_a_lot
-import com.metrolist.shared.generated.resources.metroloop_release_reason_similar
 import com.metrolist.shared.model.SongItem
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.datetime.TimeZone
-import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 import org.koin.mp.KoinPlatform
 import kotlin.time.Clock
@@ -207,48 +195,6 @@ private fun kindText(kind: PickKind): String =
         PickKind.GO_DEEPER -> stringResource(Res.string.metroloop_picks_go_deeper)
         PickKind.SOMEWHERE_NEAR -> stringResource(Res.string.metroloop_picks_somewhere_near)
         PickKind.COME_BACK -> stringResource(Res.string.metroloop_picks_come_back)
-    }
-
-@Composable
-private fun PickReason.describe(): String =
-    when (this) {
-        is PickReason.FewSongs -> pluralStringResource(Res.plurals.metroloop_pick_few_songs, songs, songs, artist)
-        is PickReason.FansAlsoLike -> stringResource(Res.string.metroloop_pick_fans_also_like, favourite, artist)
-        is PickReason.PlayedALot -> stringResource(Res.string.metroloop_pick_played_a_lot)
-        is PickReason.FromRecap -> stringResource(Res.string.metroloop_pick_from_recap, year)
-        PickReason.YouTubeForgotten -> stringResource(Res.string.metroloop_pick_youtube_forgotten)
-        PickReason.LikedNotRecent -> stringResource(Res.string.metroloop_pick_liked_not_recent)
-    }
-
-@Composable
-private fun NewRelease.describe(): String =
-    when (reason) {
-        ReleaseReason.YOU_PLAY_A_LOT -> {
-            stringResource(Res.string.metroloop_release_reason_played_a_lot, artist.orEmpty())
-        }
-
-        ReleaseReason.YOU_PLAYED -> {
-            stringResource(Res.string.metroloop_release_reason_played, artist.orEmpty())
-        }
-
-        ReleaseReason.YOU_LIKED_SONGS -> {
-            stringResource(Res.string.metroloop_release_reason_liked_songs, artist.orEmpty())
-        }
-
-        ReleaseReason.LIKE_AN_ARTIST_YOU_PLAY -> {
-            stringResource(
-                Res.string.metroloop_release_reason_similar,
-                artist.orEmpty(),
-                album.artists
-                    .firstOrNull()
-                    ?.name
-                    .orEmpty(),
-            )
-        }
-
-        ReleaseReason.ON_YOUTUBE_MUSIC -> {
-            stringResource(Res.string.metroloop_release_reason_on_youtube)
-        }
     }
 
 private fun artistsOf(song: SongItem): String =
