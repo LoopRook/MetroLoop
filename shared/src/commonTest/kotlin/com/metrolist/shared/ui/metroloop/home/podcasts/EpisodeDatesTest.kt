@@ -10,6 +10,7 @@ import com.metrolist.shared.model.EpisodeItem
 import com.metrolist.shared.model.SongItem
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.minus
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -28,6 +29,20 @@ class EpisodeDatesTest {
         assertEquals(LocalDate(2026, 7, 4), episodeDay("Jul 4", today))
         assertEquals(LocalDate(2025, 7, 4), episodeDay("July 4, 2025", today))
         assertEquals(LocalDate(2025, 4, 7), episodeDay("4/7/2025", today))
+    }
+
+    @Test
+    fun hoursAgoUseThePhoneTime() {
+        val now = LocalDateTime(today.year, today.monthNumber, today.dayOfMonth, 10, 0)
+        assertEquals(today.minus(1, DateTimeUnit.DAY), episodeDay("20 hours ago", today, now))
+        assertEquals(today, episodeDay("3 hours ago", today, now))
+    }
+
+    @Test
+    fun monthsAndYearsAreApproximateDays() {
+        assertEquals(today.minus(14, DateTimeUnit.DAY), episodeDay("2 weeks ago", today))
+        assertEquals(today.minus(60, DateTimeUnit.DAY), episodeDay("2 months ago", today))
+        assertEquals(today.minus(730, DateTimeUnit.DAY), episodeDay("2 years ago", today))
     }
 
     @Test

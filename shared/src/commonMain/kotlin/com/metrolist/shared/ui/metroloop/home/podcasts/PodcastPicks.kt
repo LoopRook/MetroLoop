@@ -11,6 +11,7 @@ import com.metrolist.shared.model.PodcastItem
 import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.model.toSongItem
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -52,14 +53,18 @@ fun EpisodeStore.withShowPage(
     showId: String,
     episodes: List<EpisodeItem>,
     today: LocalDate,
+    time: LocalDateTime? = null,
 ): EpisodeStore {
+    // An empty first page is not proof that the show has none: a changed response or a parser miss looks the same.
+    // Leaving it unchecked keeps the whole back catalogue from turning into news on the next day's check.
+    if (episodes.isEmpty()) return this
     val firstCheck = showId !in checked
     val firstChecked = checked[showId] ?: today
     val seen = seen.toMutableList()
     val index = HashMap<String, Int>()
     seen.forEachIndexed { position, entry -> index.putIfAbsent(entry.episode.song.id, position) }
     episodes.forEach { item ->
-        val day = episodeDay(item.publishDateText, today)
+        val day = episodeDay(item.publishDateText, today, time)
         val found = index[item.id]
         if (found != null) {
             val stored = seen[found]
@@ -118,6 +123,7 @@ fun fitsIn(
     val used = HashSet<String>()
 
     fun pick(episode: Episode): Episode? {
+        if (episode.isFinished()) return null
         if (!used.add(episode.song.id)) return null
         val left = episode.leftMs ?: return null
         val fits =
@@ -140,6 +146,17 @@ data class DayGroup(
     val episodes: List<Episode>,
 )
 
+/** The episode's own day decides when it is readable; an unreadable date falls back to the day it was first seen. */
+private fun isRecent(
+    entry: SeenEpisode,
+    oldest: Long,
+    today: LocalDate,
+): Boolean {
+    val days = today.toEpochDays()
+    val day = entry.day
+    return if (day != null) day.toEpochDays() in oldest..days else entry.firstSeen.toEpochDays() in oldest..days
+}
+
 /** News from the last seven days, newest day first; the unreadable day is last. */
 fun newEpisodes(
     store: EpisodeStore,
@@ -148,7 +165,7 @@ fun newEpisodes(
     val oldest = today.toEpochDays() - (NEWS_DAYS - 1)
     val recent =
         store.seen
-            .filter { !it.old && it.firstSeen.toEpochDays() in oldest..today.toEpochDays() }
+            .filter { !it.old && isRecent(it, oldest, today) }
             .distinctBy { it.episode.song.id }
     val groups =
         recent

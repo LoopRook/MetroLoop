@@ -12,11 +12,14 @@ import com.metrolist.shared.model.SongItem
 import com.metrolist.shared.settings.HomeStyle
 import com.metrolist.shared.settings.Settings
 import com.russhwolf.settings.MapSettings
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
@@ -31,6 +34,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
 class PodcastHomeTest {
@@ -115,6 +119,7 @@ class PodcastHomeTest {
         runTest {
             val shows = (1..25).map { show("show" + it) }
             source.factsValue = PodcastFacts(emptyList(), emptyList(), shows)
+            shows.forEachIndexed { index, show -> source.pages[show.id] = listOf(item("e" + index, "today")) }
             source.delayMs = 10
 
             home.refresh()
@@ -123,6 +128,82 @@ class PodcastHomeTest {
             assertEquals(3, source.maxInFlight)
             val store = episodeStoreJson.decodeFromString<EpisodeStore>(settings.metroloopHomePodcastsJson)
             assertEquals(25, store.checked.size)
+        }
+
+    @Test
+    fun theShowCapIsPerDayNotPerRefresh() =
+        runTest {
+            val shows = (1..30).map { show("show" + it) }
+            source.factsValue = PodcastFacts(emptyList(), emptyList(), shows)
+
+            home.refresh()
+            home.refresh()
+
+            assertEquals(25, source.calls.count { it.startsWith("page:") })
+            val store = episodeStoreJson.decodeFromString<EpisodeStore>(settings.metroloopHomePodcastsJson)
+            assertTrue(store.checked.isEmpty())
+        }
+
+    @Test
+    fun aFailingShowWaitsBeforeItIsAskedAgain() =
+        runTest {
+            source.factsValue = PodcastFacts(emptyList(), emptyList(), listOf(show("good"), show("bad")))
+            source.fail = { it == "bad" }
+
+            home.refresh()
+            assertEquals(2, source.calls.count { it.startsWith("page:") })
+
+            now = now.plus(10.minutes)
+            home.refresh()
+            assertEquals(2, source.calls.count { it.startsWith("page:") })
+
+            now = now.plus(21.minutes)
+            home.refresh()
+            assertEquals(3, source.calls.count { it.startsWith("page:") })
+        }
+
+    @Test
+    fun anotherAccountThrowsTheStoreAway() =
+        runTest {
+            val store =
+                EpisodeStore(
+                    seen = listOf(SeenEpisode(Episode(song("e1"), "Sample show", 600_000, 0, 100), today(), today(), old = false)),
+                    checked = mapOf("Sample show" to today()),
+                    account = "account-a",
+                )
+            settings.metroloopHomePodcastsJson = episodeStoreJson.encodeToString(store)
+            source.accountId = "account-b"
+            source.offline = true
+            source.factsValue = PodcastFacts(emptyList(), emptyList(), listOf(show("Sample show")))
+
+            home.refresh()
+
+            val kept = episodeStoreJson.decodeFromString<EpisodeStore>(settings.metroloopHomePodcastsJson)
+            assertEquals("account-b", kept.account)
+            assertTrue(kept.seen.isEmpty())
+            assertTrue(kept.checked.isEmpty())
+        }
+
+    @Test
+    fun aRefreshThatFinishesAfterHidingDoesNotPublish() =
+        runTest {
+            source.factsValue =
+                PodcastFacts(
+                    unfinished = listOf(Episode(song("e1"), "Sample show", 600_000, 0, 100)),
+                    saved = emptyList(),
+                    shows = listOf(show("Sample show")),
+                )
+            source.gates["page:Sample show"] = CompletableDeferred()
+
+            val job = launch { home.refresh() }
+            runCurrent()
+            settings.hidePodcasts = true
+            source.gates.getValue("page:Sample show").complete(Unit)
+            job.join()
+
+            val shown = home.state.value
+            assertTrue(shown.carryOn.isEmpty())
+            assertTrue(shown.shows.isEmpty())
         }
 
     private fun today(): LocalDate = now.toLocalDateTime(zone).date
@@ -166,6 +247,7 @@ class PodcastHomeTest {
         val pages = HashMap<String, List<EpisodeItem>>()
         var fail: (String) -> Boolean = { false }
         var delayMs = 0L
+        val gates = HashMap<String, CompletableDeferred<Unit>>()
         val calls = mutableListOf<String>()
         var inFlight = 0
         var maxInFlight = 0
@@ -180,6 +262,7 @@ class PodcastHomeTest {
             inFlight++
             if (inFlight > maxInFlight) maxInFlight = inFlight
             try {
+                gates["page:" + showId]?.await()
                 if (delayMs > 0) delay(delayMs)
                 if (fail(showId)) throw IllegalStateException("failed request")
                 return pages[showId].orEmpty()

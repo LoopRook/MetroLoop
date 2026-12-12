@@ -82,6 +82,42 @@ class PodcastPicksTest {
     }
 
     @Test
+    fun finishedEpisodesNeverFit() {
+        val finishedSaved = Episode(song("s"), "Sample show", 600_000, 590_000, lastPlayed = null)
+        val finishedNew = Episode(song("n"), "Sample show", 600_000, 595_000, lastPlayed = null)
+        for (choice in TimeChoice.entries) {
+            assertNull(fitsIn(choice, PodcastFacts(emptyList(), listOf(finishedSaved), emptyList()), listOf(finishedNew)))
+        }
+    }
+
+    @Test
+    fun anEpisodeAgedOverSevenDaysIsNotNews() {
+        val store =
+            EpisodeStore(checked = mapOf("Sample show" to today.minus(10, DateTimeUnit.DAY)))
+                .withShowPage(
+                    "Sample show",
+                    listOf(item("old", "21 days ago"), item("fresh", "2 days ago")),
+                    today,
+                )
+        val groups = newEpisodes(store, today)
+        assertEquals(
+            setOf("fresh"),
+            groups.flatMapTo(HashSet()) { group -> group.episodes.map { it.song.id } },
+        )
+        assertEquals(listOf(today.minus(2, DateTimeUnit.DAY)), groups.map { it.day })
+    }
+
+    @Test
+    fun anEmptyFirstPageMarksNothingChecked() {
+        val empty = EpisodeStore().withShowPage("Sample show", emptyList(), today)
+        assertTrue("Sample show" !in empty.checked)
+        val tomorrow = today.plus(1, DateTimeUnit.DAY)
+        val later = empty.withShowPage("Sample show", (1..200).map { item("e" + it, "today") }, tomorrow)
+        assertTrue(later.seen.all { it.old })
+        assertTrue(newEpisodes(later, tomorrow).isEmpty())
+    }
+
+    @Test
     fun firstCheckOfAShowIsNotNews() {
         val items = (1..200).map { item("e" + it, "today") }
         val store = EpisodeStore().withShowPage("Sample show", items, today)

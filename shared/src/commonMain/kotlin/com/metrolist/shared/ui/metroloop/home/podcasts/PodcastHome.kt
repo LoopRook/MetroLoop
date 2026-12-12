@@ -10,6 +10,7 @@ import com.metrolist.shared.model.EpisodeItem
 import com.metrolist.shared.model.PodcastItem
 import com.metrolist.shared.settings.HomeStyle
 import com.metrolist.shared.settings.Settings
+import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -26,6 +27,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Clock
@@ -36,6 +38,9 @@ private const val MAX_REQUESTS = 3
 
 /** One request per saved show per day, for at most this many shows. */
 private const val SHOWS_PER_CHECK = 25
+
+/** A failed show, or an empty page, is asked again after half an hour, not on every refresh. */
+private const val RETRY_MS = 30L * 60_000L
 
 class PodcastHome(
     private val source: PodcastHomeSource,
@@ -51,6 +56,9 @@ class PodcastHome(
     private val storeLock = Mutex()
     private val refreshLock = Mutex()
     private val requests = Semaphore(MAX_REQUESTS)
+    private val memory = Any()
+    private val triedToday = HashMap<String, LocalDate>()
+    private val failedAt = HashMap<String, Long>()
 
     @Volatile
     private var facts: PodcastFacts = PodcastFacts(emptyList(), emptyList(), emptyList())
@@ -74,7 +82,8 @@ class PodcastHome(
 
     private suspend fun doRefresh() {
         val now = clock.now().toEpochMilliseconds()
-        val today = localDay()
+        val local = Instant.fromEpochMilliseconds(now).toLocalDateTime(zone())
+        val today = local.date
         _state.value = _state.value.copy(loading = true)
         val loaded =
             answering { source.facts(now) }.getOrElse {
@@ -84,14 +93,25 @@ class PodcastHome(
         val account = source.account()
         var store = storeLock.withLock { storeFor(account) }
         if (source.online()) {
-            val pages = fetchPages(showsToCheck(loaded, store, today))
+            val pages = fetchPages(showsToCheck(loaded, store, today, now))
             for ((showId, answer) in pages) {
-                answer.getOrNull()?.let { episodes -> store = store.withShowPage(showId, episodes, today) }
+                answer.fold(
+                    onSuccess = { episodes ->
+                        clearFailure(showId)
+                        store = store.withShowPage(showId, episodes, today, local)
+                    },
+                    onFailure = { recordFailure(showId, now) },
+                )
             }
         }
-        // A failed page is not marked checked, so the next refresh asks for it again.
+        // A failed or empty page is not marked checked, so the next day's check still sees a first check.
         val settled = store
         storeLock.withLock { writeStore(settled) }
+        // The owner may have hidden podcasts while the pages were in the air: nothing of this refresh may show.
+        if (paused()) {
+            clear()
+            return
+        }
 
         val groups = newEpisodes(store, today).forShows(loaded.shows)
         facts = loaded
@@ -130,21 +150,35 @@ class PodcastHome(
         facts: PodcastFacts,
         store: EpisodeStore,
         today: LocalDate,
+        now: Long,
     ): List<String> {
+        // The 25 are per day: shows already tried today count even when their page failed or came back empty.
+        val (attempted, failed) =
+            synchronized(memory) {
+                triedToday.entries.removeAll { it.value != today }
+                HashSet(triedToday.keys) to HashSet(failedAt.keys)
+            }
+        val room = (SHOWS_PER_CHECK - attempted.size).coerceAtLeast(0)
         val lastPlayed = HashMap<String, Long>()
         (facts.unfinished + facts.saved).forEach { episode ->
             val showId = episode.showId ?: episode.song.podcastId ?: return@forEach
             val at = episode.lastPlayed ?: return@forEach
             if (at > (lastPlayed[showId] ?: Long.MIN_VALUE)) lastPlayed[showId] = at
         }
-        return facts.shows
-            .filter { it.id.isNotBlank() && store.checked[it.id] != today }
-            .sortedWith(
-                compareByDescending<PodcastItem> { lastPlayed[it.id] ?: Long.MIN_VALUE }
-                    .thenByDescending { it.libraryAddedAt ?: Long.MIN_VALUE }
-                    .thenBy { it.title },
-            ).take(SHOWS_PER_CHECK)
-            .map { it.id }
+        val eligible =
+            facts.shows
+                .filter { show -> show.id.isNotBlank() && store.checked[show.id] != today && !cooling(show.id, now) }
+                .sortedWith(
+                    compareByDescending<PodcastItem> { lastPlayed[it.id] ?: Long.MIN_VALUE }
+                        .thenByDescending { it.libraryAddedAt ?: Long.MIN_VALUE }
+                        .thenBy { it.title },
+                )
+        // A failed show is still one of the day's 25; only a later refresh retries it, after the cool-off.
+        val retries = eligible.filter { it.id in attempted && it.id in failed }
+        val fresh = eligible.filter { it.id !in attempted }.take(room)
+        val chosen = (retries + fresh).map { it.id }.distinct()
+        synchronized(memory) { chosen.forEach { triedToday[it] = today } }
+        return chosen
     }
 
     private fun storeFor(account: String): EpisodeStore {
@@ -175,7 +209,25 @@ class PodcastHome(
         settings.metroloopHomePodcastsJson = episodeStoreJson.encodeToString(store)
     }
 
-    private fun localDay(): LocalDate = Instant.fromEpochMilliseconds(clock.now().toEpochMilliseconds()).toLocalDateTime(zone()).date
+    private fun cooling(
+        showId: String,
+        now: Long,
+    ): Boolean =
+        synchronized(memory) {
+            val at = failedAt[showId] ?: return false
+            now - at in 0 until RETRY_MS
+        }
+
+    private fun recordFailure(
+        showId: String,
+        now: Long,
+    ) {
+        synchronized(memory) { failedAt[showId] = now }
+    }
+
+    private fun clearFailure(showId: String) {
+        synchronized(memory) { failedAt.remove(showId) }
+    }
 
     private suspend fun <T> answering(block: suspend () -> T): Result<T> =
         try {

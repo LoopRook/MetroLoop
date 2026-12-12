@@ -210,6 +210,9 @@ The picks and service are in `shared/.../ui/metroloop/home/podcasts/`; only the 
 | `settings/PlatformSettings.kt` | `metroloopHomePodcastsJson` in `largeSettingKeys`, so the first-seen store is a whole file, not a preference. |
 | `settings/Settings.kt` | The `blobPreference("metroloopHomePodcastsJson")` property after the T47 pair. |
 | `api/YouTubePodcastParser.kt` | `SongItem.toEpisodeItem` takes an optional `publishDateText` and copies it into the `EpisodeItem`. A `SongItem` carries no date, so only a caller that already knows the text can pass it; rows that arrive as `EpisodeItem` keep their own date. |
+| `auth/YouTubeSession.kt` | `clearStoredYouTubeSession` clears `metroloopHomePodcastsJson` beside the T47 picks, because the store belongs to the account that was cleared. |
+| `state/GlobalYouTube.kt` | `applyContentRegion` clears `metroloopHomePodcastsJson` in both resets (country and language) where the T47 picks are cleared. |
+| `viewmodels/HomeViewModel.kt` | The session-change branch and `invalidateCacheForLocaleChange` clear `metroloopHomePodcastsJson` beside the T47 picks. |
 
 ### `shared/src/commonMain/kotlin/com/metrolist/shared/ui/components/BottomSheet.kt` (MetroLoop morph, sheetOverlay, T40)
 
