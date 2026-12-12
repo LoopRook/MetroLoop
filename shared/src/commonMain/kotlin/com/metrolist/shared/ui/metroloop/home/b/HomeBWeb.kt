@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -74,13 +73,10 @@ private const val HELP_TOP = 92f
 private const val WEB_TOP = 142f
 
 /**
- * The name under a cover is 120 design units wide and about 14 sp on screen (measurements section 7). It is drawn
- * inside the cover's 0.6 scale, so it needs [LABEL_RAW_WIDTH] of room in the cover's own space.
+ * The name under a cover is [WEB_LABEL_WIDTH] design units wide and about 14 sp on screen (measurements section 7). It is
+ * drawn in its own layer above all covers, placed from [webLabelRect], not inside the cover's 0.6 scale.
  */
-private const val LABEL_WIDTH = 120f
-private const val LABEL_RAW_WIDTH = LABEL_WIDTH / WEB_AROUND_SCALE
-private const val LABEL_TOP = 134f
-private const val LABEL_SP = 23f
+private const val LABEL_SP = 13.8f
 
 private const val LINE_ALPHA = 0.26f
 private const val LINE_WIDTH = 1.5f
@@ -128,8 +124,11 @@ fun HomeBWeb(
 ) {
     // A held slot may have no web to draw.
     val stop = state.web ?: return
-    val nodes = remember(stop) { webNodes(stop) }
+    val shown = remember(stop) { webNodes(stop) }
     val artists = remember(stop) { (listOf(stop.centre) + stop.around).associateBy { it.id } }
+    // The cover just tapped, until the new web arrives (a new stop starts this over) or the move fails.
+    var tapped by remember(stop) { mutableStateOf<String?>(null) }
+    val nodes = tapped?.let { optimisticWebNodes(shown, it) } ?: shown
     val motions = rememberWebMotions(nodes, artists, LocalHomeBAnimations.current)
     val centreId = nodes.firstOrNull { it.centre }?.artistId
     val pxPerDesign = LocalDensity.current.density * metrics.scale
@@ -177,11 +176,19 @@ fun HomeBWeb(
             // The middle cover is drawn last, over the others.
             motions.sortedBy { if (it.artistId == centreId) 1 else 0 }.forEach { motion ->
                 key(motion.artistId) {
-                    WebCover(motion, look, nodeSize, pxPerDesign, metrics) { artist ->
-                        if (motion.artistId == centreId) actions.openArtist(artist.id) else actions.goTo(artist)
+                    WebCover(motion, look, nodeSize, pxPerDesign) { artist ->
+                        if (motion.artistId == centreId) {
+                            actions.openArtist(artist.id)
+                        } else if (tapped == null) {
+                            tapped = artist.id
+                            // If the web has not moved when this ends, it failed: the covers go back.
+                            actions.goTo(artist) { tapped = null }
+                        }
                     }
                 }
             }
+            // The names are above every cover, so the big middle cover never hides one.
+            motions.forEach { motion -> key(motion.artistId) { WebName(motion, look, pxPerDesign) } }
         }
     }
 }
@@ -213,14 +220,13 @@ private fun WebLines(
     }
 }
 
-/** One cover, its name underneath when it is around the middle, and its 0.95 press. */
+/** One cover and its 0.95 press. */
 @Composable
 private fun WebCover(
     motion: WebNodeMotion,
     look: HomeLook,
     nodeSize: Dp,
     pxPerDesign: Float,
-    metrics: HomeBMetrics,
     onTap: (ArtistItem) -> Unit,
 ) {
     val artist = motion.artist ?: return
@@ -274,28 +280,41 @@ private fun WebCover(
                 )
             }
         }
-        if (motion.around) {
-            Text(
-                text = artist.title,
-                modifier =
-                    Modifier
-                        .offset(
-                            x = metrics.dp((WEB_NODE_SIZE - LABEL_RAW_WIDTH) / 2f),
-                            y = metrics.dp(LABEL_TOP),
-                        ).requiredWidth(metrics.dp(LABEL_RAW_WIDTH))
-                        // The cover already says "Open <artist>"; the name under it must not be read twice.
-                        .clearAndSetSemantics { },
-                color = look.ink,
-                fontFamily = homeFontFamily(),
-                fontWeight = FontWeight.Medium,
-                // Inside the cover's 0.6 scale, so about 14 sp on screen, as the mockup's 23 px.
-                fontSize = LABEL_SP.sp,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
     }
+}
+
+/** The name under an outer cover: centred on the cover, [WEB_LABEL_WIDTH] wide, following it while it moves. */
+@Composable
+private fun WebName(
+    motion: WebNodeMotion,
+    look: HomeLook,
+    pxPerDesign: Float,
+) {
+    val artist = motion.artist ?: return
+    if (!motion.around) return
+    Text(
+        text = artist.title,
+        modifier =
+            Modifier
+                .offset {
+                    val rect = webLabelRect(motion.x.value, motion.y.value, motion.scale.value)
+                    IntOffset((rect.left * pxPerDesign).roundToInt(), (rect.top * pxPerDesign).roundToInt())
+                }.width(with(LocalDensity.current) { (WEB_LABEL_WIDTH * pxPerDesign).toDp() })
+                .graphicsLayer {
+                    // A cover that is still growing in shows its name only as it nears its size.
+                    val grown = ((motion.scale.value - ENTER_SCALE) / (WEB_AROUND_SCALE - ENTER_SCALE)).coerceIn(0f, 1f)
+                    alpha = motion.alpha.value * grown
+                }
+                // The cover already says "Open <artist>"; the name under it must not be read twice.
+                .clearAndSetSemantics { },
+        color = look.ink,
+        fontFamily = homeFontFamily(),
+        fontWeight = FontWeight.Medium,
+        fontSize = LABEL_SP.sp,
+        textAlign = TextAlign.Center,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
 }
 
 /**

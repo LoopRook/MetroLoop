@@ -109,7 +109,15 @@ fun HomeBRoute(
                 },
                 notToday = { kind -> HomePicksHolder.launch { picks.notToday(kind) } },
                 lead = { id -> HomePicksHolder.launch { picks.lead(id) } },
-                goTo = { artist -> HomePicksHolder.launch { picks.goTo(artist) } },
+                goTo = { artist, done ->
+                    HomePicksHolder.launch {
+                        try {
+                            picks.goTo(artist)
+                        } finally {
+                            done()
+                        }
+                    }
+                },
             )
         }
     CompositionLocalProvider(LocalHomeBAnimations provides animationsOn) {

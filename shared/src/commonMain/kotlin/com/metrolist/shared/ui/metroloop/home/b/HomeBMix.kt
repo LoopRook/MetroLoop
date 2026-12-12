@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -68,6 +69,7 @@ import coil3.compose.rememberAsyncImagePainter
 import coil3.request.ImageRequest
 import coil3.size.Size
 import com.metrolist.shared.generated.resources.Res
+import com.metrolist.shared.generated.resources.metroloop_homeb_mix_getting_ready
 import com.metrolist.shared.generated.resources.metroloop_homeb_mix_lead_this
 import com.metrolist.shared.generated.resources.metroloop_homeb_mix_led_by
 import com.metrolist.shared.generated.resources.metroloop_homeb_mix_new_to_you
@@ -231,8 +233,10 @@ fun HomeBMix(
 
     // Button rig: the info panel and the red play button, above everything.
     Box(rigModifier) {
-        MixInfoPanel(look, metrics, counts, onSeeSongs = { mix?.let(actions.seeSongs) })
-        MixPlayButton(look, metrics, enabled = counts != null, onPlay = { mix?.let { actions.playSongs(it.songs, 0) } })
+        MixInfoPanel(look, metrics, counts, leader?.name.orEmpty(), onSeeSongs = { mix?.let(actions.seeSongs) })
+        MixPlayButton(look, metrics, enabled = counts != null, leaderName = leader?.name.orEmpty()) {
+            mix?.let { actions.playSongs(it.songs, 0) }
+        }
     }
 }
 
@@ -273,6 +277,7 @@ private fun MixInfoPanel(
     look: HomeLook,
     metrics: HomeBMetrics,
     counts: Pair<Int, Int>?,
+    leaderName: String,
     onSeeSongs: () -> Unit,
 ) {
     val font = homeFontFamily()
@@ -283,8 +288,22 @@ private fun MixInfoPanel(
             .homeBPanel(look, highlight = false)
             .padding(horizontal = metrics.dp(14f), vertical = metrics.dp(12f)),
     ) {
+        if (counts == null) {
+            // The mix is not ready: one sentence that shrinks, then ends in an ellipsis, so it never leaves the panel.
+            Text(
+                stringResource(Res.string.metroloop_homeb_mix_getting_ready, leaderName),
+                modifier = Modifier.fillMaxSize(),
+                color = look.inkSoft,
+                fontFamily = font,
+                fontWeight = FontWeight.Medium,
+                autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 14.sp, stepSize = 0.5.sp),
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+            )
+            return@Box
+        }
         Text(
-            counts?.first?.toString() ?: "-",
+            counts.first.toString(),
             color = PanelInk,
             fontFamily = font,
             fontWeight = FontWeight.Bold,
@@ -294,7 +313,7 @@ private fun MixInfoPanel(
             maxLines = 1,
         )
         Text(
-            if (counts != null) stringResource(Res.string.metroloop_homeb_mix_new_to_you, counts.second) else "",
+            stringResource(Res.string.metroloop_homeb_mix_new_to_you, counts.second),
             modifier = Modifier.offset(metrics.dp(56f), metrics.dp(3f)),
             color = PanelInk,
             fontFamily = font,
@@ -309,13 +328,12 @@ private fun MixInfoPanel(
                 Modifier
                     .align(Alignment.BottomStart)
                     .clickable(
-                        enabled = counts != null,
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
                         role = Role.Button,
                         onClick = onSeeSongs,
                     ),
-            color = if (counts != null) PanelInk else PanelInkSoft,
+            color = PanelInk,
             fontFamily = font,
             fontWeight = FontWeight.Medium,
             fontSize = 13.sp,
@@ -330,15 +348,21 @@ private fun MixPlayButton(
     look: HomeLook,
     metrics: HomeBMetrics,
     enabled: Boolean,
+    leaderName: String,
     onPlay: () -> Unit,
 ) {
-    val label = stringResource(Res.string.metroloop_homeb_mix_play)
+    val label =
+        if (enabled) {
+            stringResource(Res.string.metroloop_homeb_mix_play)
+        } else {
+            stringResource(Res.string.metroloop_homeb_mix_getting_ready, leaderName)
+        }
     Box(
         Modifier
             .offset(metrics.dp(18.1f), metrics.dp(364.4f))
             .size(metrics.dp(102.9f))
             .homeBPanel(look, highlight = false)
-            .alpha(if (enabled) 1f else 0.6f)
+            .alpha(if (enabled) 1f else 0.4f)
             .background(look.accent, RoundedCornerShape(2.dp))
             .clickable(
                 enabled = enabled,
@@ -409,6 +433,8 @@ private fun MixCover(
     val blurPx = BLUR_DP * ppu * MIX_LEAD_SIZE / slot.size
     val blur = remember(blurPx) { BlurEffect(blurPx, blurPx, TileMode.Decal) }
     val shadow = homeBShadow(look)
+    // An artist the app has no picture for would draw nothing but its shadow: a pale empty box. It gets a plain panel square.
+    val noPicture = artist.thumbnail.isNullOrBlank()
     val half = MIX_LEAD_SIZE / 2f
     val description = stringResource(Res.string.metroloop_homeb_mix_lead_this, artist.name)
     val tapModifier =
@@ -435,7 +461,7 @@ private fun MixCover(
                 if (cubes) {
                     clip = false
                 } else {
-                    shadowElevation = 14f * ppu * k * shown.value
+                    shadowElevation = if (noPicture) 0f else 14f * ppu * k * shown.value
                     ambientShadowColor = shadow
                     spotShadowColor = shadow
                     this.shape = CoverShape
@@ -446,6 +472,8 @@ private fun MixCover(
     ) {
         if (cubes) {
             MixCubeCover(artist.thumbnail, look, cubeSides, motion, cubeAmount, front, shadow, ppu)
+        } else if (noPicture) {
+            Box(Modifier.fillMaxSize().background(look.panel))
         } else {
             AsyncImage(
                 url = artist.thumbnail,

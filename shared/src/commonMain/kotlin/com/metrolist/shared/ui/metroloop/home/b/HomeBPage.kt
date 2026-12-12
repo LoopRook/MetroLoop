@@ -78,7 +78,8 @@ class HomeBActions(
     val seeSongs: (YourMix) -> Unit,
     val notToday: (PickKind) -> Unit,
     val lead: (String) -> Unit,
-    val goTo: (ArtistItem) -> Unit,
+    /** Moves the web to the artist; calls the second argument when it has finished, whether it worked or not. */
+    val goTo: (ArtistItem, done: () -> Unit) -> Unit,
 )
 
 private const val ROW_SIDE = 20f
@@ -114,7 +115,9 @@ fun HomeBPage(
         val sections = drawnSections(layout, state)
         val iconsOnly = top == HomeTopButtons.ICONS_ONLY
         val shift = if (iconsOnly) HOME_B_ICONS_ONLY_SHIFT else 0f
-        val statusInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+        // Design y 0 is the top of the screen and its first 44 units are the status bar, so only a taller bar moves the page.
+        val realStatusBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+        val statusInset = statusShiftDp(realStatusBar.value, metrics.scale).dp
         val rowEnd = if (iconsOnly) ROW_ICONS_ONLY_BAND_TOP + ROW_BAND_HEIGHT else HOME_B_TOP_ROW_HEIGHT
         val contentEnd = maxOf(layout.maxOfOrNull { it.top + it.height + shift } ?: 0f, rowEnd)
         val pxPerUnit = density.density * metrics.scale
@@ -180,7 +183,8 @@ private fun HomeBTopRow(
             }
         } else {
             LikedButton(look, label, actions.openLiked, withName = true, modifier = Modifier.align(Alignment.CenterStart))
-            accountButton(Modifier.align(Alignment.CenterEnd).size(metrics.dp(ROW_BAND_HEIGHT)))
+            // The app wraps its button in its own Box, so an align passed to it would land on a child of that Box and do nothing.
+            Box(Modifier.align(Alignment.CenterEnd)) { accountButton(Modifier.size(metrics.dp(ROW_BAND_HEIGHT))) }
         }
     }
 }
