@@ -148,7 +148,11 @@ fun buildMix(
         if (!isChosen(known.song, known.ids)) choose(known.song, known.ids)
     }
 
-    val ordered = spaceArtists(chosen.shuffled(picksRandom(date, "mix-order")), leader)
+    // Every mix opens with the leader: their known songs first, by the same weight, or their first fresh song.
+    val opener = leaderSongs.firstOrNull()?.song ?: newPool.firstOrNull()
+    val rest = if (opener == null) chosen else chosen.filterNot { it.id == opener.id }
+    val shuffled = rest.shuffled(picksRandom(date, "mix-order"))
+    val ordered = spaceArtists(if (opener == null) shuffled else listOf(opener) + shuffled, leader)
     val newIds = ordered.filter { facts.song(it) == null }.mapTo(LinkedHashSet()) { it.id }
     return YourMix(leader.id, ordered, newIds)
 }
