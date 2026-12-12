@@ -177,14 +177,12 @@ fun HomeBWeb(
             motions.sortedBy { if (it.artistId == centreId) 1 else 0 }.forEach { motion ->
                 key(motion.artistId) {
                     WebCover(motion, look, nodeSize, pxPerDesign) { artist ->
-                        when {
-                            motion.artistId == centreId -> actions.openArtist(artist.id)
-                            tapped != null -> Unit
-                            else -> {
-                                tapped = artist.id
-                                // If the web has not moved when this ends, it failed: the covers go back.
-                                actions.goTo(artist) { tapped = null }
-                            }
+                        if (motion.artistId == centreId) {
+                            actions.openArtist(artist.id)
+                        } else if (tapped == null) {
+                            tapped = artist.id
+                            // If the web has not moved when this ends, it failed: the covers go back.
+                            actions.goTo(artist) { tapped = null }
                         }
                     }
                 }

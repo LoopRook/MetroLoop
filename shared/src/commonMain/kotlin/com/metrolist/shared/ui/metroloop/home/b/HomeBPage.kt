@@ -116,7 +116,8 @@ fun HomeBPage(
         val iconsOnly = top == HomeTopButtons.ICONS_ONLY
         val shift = if (iconsOnly) HOME_B_ICONS_ONLY_SHIFT else 0f
         // Design y 0 is the top of the screen and its first 44 units are the status bar, so only a taller bar moves the page.
-        val statusInset = statusShiftDp(WindowInsets.statusBars.asPaddingValues().calculateTopPadding().value, metrics.scale).dp
+        val realStatusBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+        val statusInset = statusShiftDp(realStatusBar.value, metrics.scale).dp
         val rowEnd = if (iconsOnly) ROW_ICONS_ONLY_BAND_TOP + ROW_BAND_HEIGHT else HOME_B_TOP_ROW_HEIGHT
         val contentEnd = maxOf(layout.maxOfOrNull { it.top + it.height + shift } ?: 0f, rowEnd)
         val pxPerUnit = density.density * metrics.scale
