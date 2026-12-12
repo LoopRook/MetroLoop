@@ -1,7 +1,9 @@
 package com.metrolist.android
 
+import androidx.compose.runtime.Composable // MetroLoop: T49
 import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.Modifier // MetroLoop: T49
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.metrolist.shared.listentogether.ListenTogetherManager
@@ -21,3 +23,9 @@ val LocalListenTogetherManager: ProvidableCompositionLocal<ListenTogetherManager
 /** Requires the app-root provider; reading outside it fails. */
 val LocalPlaylistAdder: ProvidableCompositionLocal<(List<SongItem>) -> Unit> =
     compositionLocalOf { error("LocalPlaylistAdder was not provided") }
+
+/** Opens the full player once something is playing (T49: style B plays, then opens it). */
+val LocalOpenPlayer: ProvidableCompositionLocal<() -> Unit> = compositionLocalOf { {} } // MetroLoop: T49
+
+/** The app's account button, with its menu (T49: style B's top row shows it). */
+val LocalAppAccountButton: ProvidableCompositionLocal<@Composable (Modifier) -> Unit> = compositionLocalOf { {} } // MetroLoop: T49

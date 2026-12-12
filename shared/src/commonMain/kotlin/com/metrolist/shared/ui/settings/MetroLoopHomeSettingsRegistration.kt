@@ -23,9 +23,12 @@ import com.metrolist.shared.BuildConfig
 import com.metrolist.shared.generated.resources.*
 import com.metrolist.shared.settings.HomeBarMaterial
 import com.metrolist.shared.settings.HomeBarShape
+import com.metrolist.shared.settings.HomeCubeSides // MetroLoop: T49
 import com.metrolist.shared.settings.HomeLettering
+import com.metrolist.shared.settings.HomeMixLook // MetroLoop: T49
 import com.metrolist.shared.settings.HomeStyle
 import com.metrolist.shared.settings.HomeThemeChoice
+import com.metrolist.shared.settings.HomeTopButtons // MetroLoop: T49
 import com.metrolist.shared.settings.OpenedPageTabs // MetroLoop: T42
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.ui.metroloop.home.ACCENTS_B
@@ -262,6 +265,8 @@ internal fun SettingsPageRegistryBuilder.metroLoopHomeGroup(
                     )
                 }
 
+                homeBPageRows(settings)
+
                 homeBarRows(
                     settings = settings,
                     shapeChoices = barShapeChoices,
@@ -288,6 +293,54 @@ internal fun SettingsPageRegistryBuilder.metroLoopHomeGroup(
             )
         }
         if (picksOpen) HomePicksTestDialog(onDismiss = { picksOpen = false })
+    }
+}
+
+/** Style B's page: the top buttons, how Your Mix looks and, for cubes, what the sides are made of (T49). */
+@Composable
+private fun SettingsGroupRegistryBuilder.homeBPageRows(settings: Settings) {
+    val topChoices =
+        listOf(
+            SettingsChoice(HomeTopButtons.WITH_NAMES.name, stringResource(Res.string.metroloop_home_top_buttons_with_names)),
+            SettingsChoice(HomeTopButtons.ICONS_ONLY.name, stringResource(Res.string.metroloop_home_top_buttons_icons_only)),
+        )
+    val mixChoices =
+        listOf(
+            SettingsChoice(HomeMixLook.NAMES.name, stringResource(Res.string.metroloop_home_mix_look_names)),
+            SettingsChoice(HomeMixLook.FLOATING.name, stringResource(Res.string.metroloop_home_mix_look_floating)),
+            SettingsChoice(HomeMixLook.CUBES.name, stringResource(Res.string.metroloop_home_mix_look_cubes)),
+        )
+    val sideChoices =
+        listOf(
+            SettingsChoice(HomeCubeSides.ACRYLIC.name, stringResource(Res.string.metroloop_home_cube_sides_acrylic)),
+            SettingsChoice(HomeCubeSides.PLAIN.name, stringResource(Res.string.metroloop_home_cube_sides_plain)),
+            SettingsChoice(HomeCubeSides.COVER_ART.name, stringResource(Res.string.metroloop_home_cube_sides_cover_art)),
+        )
+    val top = settings.metroLoopHomeTopButtonsB
+    val mix = settings.metroLoopHomeMixLookB
+    val sides = settings.metroLoopHomeCubeSidesB
+    choice(
+        id = "metroloopHomeTopButtonsB",
+        title = stringResource(Res.string.metroloop_home_top_buttons),
+        valueLabel = topChoices.first { it.id == top.name }.label,
+        choices = topChoices,
+        selectedChoiceId = top.name,
+    ) { settings.metroLoopHomeTopButtonsB = HomeTopButtons.valueOf(it) }
+    choice(
+        id = "metroloopHomeMixLookB",
+        title = stringResource(Res.string.metroloop_home_mix_look),
+        valueLabel = mixChoices.first { it.id == mix.name }.label,
+        choices = mixChoices,
+        selectedChoiceId = mix.name,
+    ) { settings.metroLoopHomeMixLookB = HomeMixLook.valueOf(it) }
+    if (mix == HomeMixLook.CUBES) {
+        choice(
+            id = "metroloopHomeCubeSidesB",
+            title = stringResource(Res.string.metroloop_home_cube_sides),
+            valueLabel = sideChoices.first { it.id == sides.name }.label,
+            choices = sideChoices,
+            selectedChoiceId = sides.name,
+        ) { settings.metroLoopHomeCubeSidesB = HomeCubeSides.valueOf(it) }
     }
 }
 

@@ -1,5 +1,6 @@
 package com.metrolist.android.ui.components
 
+import androidx.compose.foundation.layout.ColumnScope // MetroLoop: T49
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -23,6 +24,8 @@ fun AccountMenu(
     onNavigateToIntegrations: () -> Unit,
     onNavigateToSettings: () -> Unit,
     onLogout: () -> Unit,
+    onNavigateToHistory: (() -> Unit)? = null, // MetroLoop: T49
+    afterMenuContent: (@Composable ColumnScope.((() -> Unit) -> Unit) -> Unit)? = null, // MetroLoop: T49
 ) {
     val context = LocalContext.current
     val authManager = remember(context) { AuthManager() }
@@ -52,6 +55,8 @@ fun AccountMenu(
             logoutAfterClose = true
             onSuccess()
         },
+        onNavigateToHistory = onNavigateToHistory, // MetroLoop: T49
+        afterMenuContent = afterMenuContent, // MetroLoop: T49
         initialFocusRequester = initialFocusRequester,
         focusModifier = { shape -> Modifier.tvFocusHighlight(shape) },
     )

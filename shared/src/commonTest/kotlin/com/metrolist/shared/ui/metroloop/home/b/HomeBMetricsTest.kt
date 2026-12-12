@@ -1,0 +1,154 @@
+/*
+ * MetroLoop (Metrolist fork), GPL-3.0.
+ * T49: the pure numbers behind style B's page: scale, tilt, text fit and where each part sits.
+ */
+
+package com.metrolist.shared.ui.metroloop.home.b
+
+import androidx.compose.ui.unit.dp
+import com.metrolist.shared.model.AlbumItem
+import com.metrolist.shared.model.ArtistItem
+import com.metrolist.shared.model.SongItem
+import com.metrolist.shared.settings.HomeTopButtons
+import com.metrolist.shared.ui.metroloop.home.picks.HomePicksState
+import com.metrolist.shared.ui.metroloop.home.picks.NewRelease
+import com.metrolist.shared.ui.metroloop.home.picks.PickKind
+import com.metrolist.shared.ui.metroloop.home.picks.PickReason
+import com.metrolist.shared.ui.metroloop.home.picks.ReleaseReason
+import com.metrolist.shared.ui.metroloop.home.picks.TodayPick
+import com.metrolist.shared.ui.metroloop.home.picks.WebStop
+import com.metrolist.shared.ui.metroloop.home.picks.YourMix
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+class HomeBMetricsTest {
+    private val song = SongItem(id = "s", title = "Song", thumbnail = null, artists = emptyList(), album = null)
+    private val artist = ArtistItem(id = "a", title = "Artist", thumbnail = null)
+    private val album = AlbumItem(id = "al", title = "Album", thumbnail = null, artists = emptyList())
+
+    private val full =
+        HomePicksState(
+            mix = YourMix(leaderId = "a", songs = listOf(song), newIds = emptySet()),
+            today = listOf(TodayPick(PickKind.GO_DEEPER, album, PickReason.LikedNotRecent)),
+            releases = listOf(NewRelease(album, ReleaseReason.ON_YOUTUBE_MUSIC, artistId = null, artist = null)),
+            web = WebStop(centre = artist, around = emptyList()),
+        )
+
+    @Test
+    fun scenesScaleWithTheScreen() {
+        assertEquals(1f, homeBMetrics(392f).scale)
+        assertEquals(232.dp, homeBMetrics(392f).dp(232f))
+        assertEquals(412.dp, homeBMetrics(412f).dp(392f))
+    }
+
+    @Test
+    fun tiltFollowsTheMockup() {
+        assertEquals(0.57f, sceneTiltX(0f, 692f, 0f, true), 0.01f)
+        assertEquals(9f, sceneTiltX(0f, 692f, 506f, true), 0.01f)
+        assertEquals(-9f, sceneTiltX(692f, 590f, 0f, true), 0.01f)
+        assertEquals(0f, sceneTiltX(692f, 590f, 607f, true), 0.01f)
+    }
+
+    @Test
+    fun noTiltWhenAnimationsAreOff() {
+        assertEquals(0f, sceneTiltX(0f, 692f, 506f, false))
+        assertEquals(0f, sceneTiltX(692f, 590f, 0f, false))
+    }
+
+    @Test
+    fun fitTextSizeStopsAtTheFloor() {
+        assertEquals(28f, fitTextSize(54f, 24f, 2f) { it < 30f })
+        assertEquals(24f, fitTextSize(54f, 24f, 2f) { false })
+        assertEquals(54f, fitTextSize(54f, 24f, 2f) { true })
+    }
+
+    @Test
+    fun sectionsMatchTheMockup() {
+        val s = homeBSections(full, HomeTopButtons.WITH_NAMES)
+        assertEquals(
+            listOf(
+                HomeBSection(HomeBPart.MIX, 0f, 692f),
+                HomeBSection(HomeBPart.TODAY, 692f, 590f),
+                HomeBSection(HomeBPart.NEW, 1292f, 480f),
+                HomeBSection(HomeBPart.WEB, 1738f, 756f),
+            ),
+            s,
+        )
+    }
+
+    @Test
+    fun iconsOnlyMovesThePageUp() {
+        val with = homeBSections(full, HomeTopButtons.WITH_NAMES)
+        val icons = homeBSections(full, HomeTopButtons.ICONS_ONLY)
+        assertEquals(with.size, icons.size)
+        with.zip(icons).forEach { (a, b) ->
+            assertEquals(a.top - 46f, b.top)
+            assertEquals(a.height, b.height)
+        }
+    }
+
+    @Test
+    fun emptyPartsAreLeftOut() {
+        val noToday = homeBSections(full.copy(today = emptyList()), HomeTopButtons.WITH_NAMES)
+        assertEquals(listOf(HomeBPart.MIX, HomeBPart.NEW, HomeBPart.WEB), noToday.map { it.part })
+        assertEquals(702f, noToday.first { it.part == HomeBPart.NEW }.top)
+        assertEquals(1148f, noToday.first { it.part == HomeBPart.WEB }.top)
+        assertTrue(homeBSections(HomePicksState(), HomeTopButtons.WITH_NAMES).isEmpty())
+    }
+
+    @Test
+    fun topRowIsNeverOverAPart() {
+        val noMix = full.copy(mix = null)
+        for (top in HomeTopButtons.entries) {
+            val shift = if (top == HomeTopButtons.ICONS_ONLY) 46f else 0f
+            val first = homeBSections(noMix, top).first()
+            assertEquals(HomeBPart.TODAY, first.part)
+            assertEquals(92f - shift, first.top)
+            assertEquals(92f - shift, homeBSections(HomePicksState(web = full.web), top).first().top)
+        }
+        assertEquals(1138f, homeBSections(noMix, HomeTopButtons.WITH_NAMES).first { it.part == HomeBPart.WEB }.top)
+    }
+
+    @Test
+    fun theWebOnlyOverlapsNewWhenNewIsThere() {
+        val noReleases = homeBSections(full.copy(releases = emptyList()), HomeTopButtons.WITH_NAMES)
+        assertEquals(1282f, noReleases.first { it.part == HomeBPart.WEB }.top)
+        val iconsNoToday = homeBSections(full.copy(today = emptyList()), HomeTopButtons.ICONS_ONLY)
+        assertEquals(656f, iconsNoToday.first { it.part == HomeBPart.NEW }.top)
+    }
+
+    @Test
+    fun theLayoutIsHeldWhileLoading() {
+        val before = homeBSections(full.copy(mix = null), HomeTopButtons.WITH_NAMES)
+        val held = stableSections(before, full, HomeTopButtons.WITH_NAMES, loading = true)
+        assertEquals(before, held)
+        val after = stableSections(before, full, HomeTopButtons.WITH_NAMES, loading = false)
+        assertEquals(homeBSections(full, HomeTopButtons.WITH_NAMES), after)
+    }
+
+    @Test
+    fun theFirstStateIsTakenEvenWhileLoading() {
+        val first = stableSections(null, full.copy(mix = null), HomeTopButtons.WITH_NAMES, loading = true)
+        assertEquals(listOf(HomeBPart.MIX, HomeBPart.TODAY, HomeBPart.NEW, HomeBPart.WEB), first.map { it.part })
+        val saved = stableSections(emptyList(), full, HomeTopButtons.WITH_NAMES, loading = true)
+        assertEquals(homeBSections(full, HomeTopButtons.WITH_NAMES), saved)
+    }
+
+    @Test
+    fun theMixSlotIsReservedWhileTheFirstRefreshRunsWithNothing() {
+        val reserved = stableSections(null, HomePicksState(loading = true), HomeTopButtons.WITH_NAMES, loading = true)
+        assertEquals(listOf(HomeBSection(HomeBPart.MIX, 0f, 692f)), reserved)
+        assertTrue(drawnSections(reserved, HomePicksState(loading = true)).isEmpty())
+        assertTrue(stableSections(null, HomePicksState(), HomeTopButtons.WITH_NAMES, loading = false).isEmpty())
+    }
+
+    @Test
+    fun dataInAHeldSlotDrawsAndDataWithoutASlotWaits() {
+        val layout = homeBSections(full.copy(mix = null), HomeTopButtons.WITH_NAMES)
+        assertEquals(listOf(HomeBPart.TODAY, HomeBPart.NEW, HomeBPart.WEB), drawnSections(layout, full).map { it.part })
+        val reserved = listOf(HomeBSection(HomeBPart.MIX, 0f, 692f))
+        assertEquals(listOf(HomeBPart.MIX), drawnSections(reserved, full).map { it.part })
+        assertTrue(drawnSections(layout, full.copy(today = emptyList())).none { it.part == HomeBPart.TODAY })
+    }
+}

@@ -50,3 +50,12 @@ enum class HomeBarMaterial { FROSTED, ACRYLIC, MICA, SOLID }
 // SHRINK_NOW folds them as the page opens, STAY keeps them, SHRINK_ON_SCROLL waits for the first scroll and HIDE never
 // shows them on an opened page.
 enum class OpenedPageTabs { SHRINK_NOW, STAY, SHRINK_ON_SCROLL, HIDE }
+
+// Style B's top buttons (T49), under metroloop_home_top_buttons_b: append only, never reorder.
+enum class HomeTopButtons { WITH_NAMES, ICONS_ONLY }
+
+// Style B's Your Mix look (T49), under metroloop_home_mix_look_b: append only, never reorder.
+enum class HomeMixLook { NAMES, FLOATING, CUBES }
+
+// Style B's cube sides (T49), under metroloop_home_cube_sides_b: append only, never reorder.
+enum class HomeCubeSides { ACRYLIC, PLAIN, COVER_ART }

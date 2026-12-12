@@ -164,12 +164,15 @@ import com.metrolist.shared.constants.MetroLoopHomeBarMaterialAKey // MetroLoop:
 import com.metrolist.shared.constants.MetroLoopHomeBarMaterialBKey // MetroLoop: T40 home bar keys
 import com.metrolist.shared.constants.MetroLoopHomeBarNamesKey // MetroLoop: T48 tab names key
 import com.metrolist.shared.constants.MetroLoopHomeBarShapeKey // MetroLoop: T40 home bar keys
+import com.metrolist.shared.constants.MetroLoopHomeCubeSidesBKey // MetroLoop: T49 style B page keys
 import com.metrolist.shared.constants.MetroLoopHomeLetteringAKey // MetroLoop: T39 home style keys
 import com.metrolist.shared.constants.MetroLoopHomeLetteringColorAKey // MetroLoop: T39 home style keys
+import com.metrolist.shared.constants.MetroLoopHomeMixLookBKey // MetroLoop: T49 style B page keys
 import com.metrolist.shared.constants.MetroLoopHomeOpenedTabsKey // MetroLoop: T42 opened page tabs key
 import com.metrolist.shared.constants.MetroLoopHomeStyleKey // MetroLoop: T39 home style keys
 import com.metrolist.shared.constants.MetroLoopHomeThemeAKey // MetroLoop: T39 home style keys
 import com.metrolist.shared.constants.MetroLoopHomeThemeBKey // MetroLoop: T39 home style keys
+import com.metrolist.shared.constants.MetroLoopHomeTopButtonsBKey // MetroLoop: T49 style B page keys
 import com.metrolist.shared.constants.MetroLoopHomeWallBKey // MetroLoop: T39 home style keys
 import com.metrolist.shared.constants.MetroLoopImmersiveArtworkKey // MetroLoop: style key
 import com.metrolist.shared.constants.MetroLoopLegacyMasterKey // MetroLoop: style key
@@ -1117,6 +1120,9 @@ class Settings(
     var metroLoopHomeBarMaterialB by preference(MetroLoopHomeBarMaterialBKey, HomeBarMaterial.ACRYLIC) // MetroLoop: T40
     var metroLoopHomeOpenedTabs by preference(MetroLoopHomeOpenedTabsKey, OpenedPageTabs.SHRINK_NOW) // MetroLoop: T42
     var metroLoopHomeBarNames by preference(MetroLoopHomeBarNamesKey, false) // MetroLoop: T48
+    var metroLoopHomeTopButtonsB by preference(MetroLoopHomeTopButtonsBKey, HomeTopButtons.WITH_NAMES) // MetroLoop: T49
+    var metroLoopHomeMixLookB by preference(MetroLoopHomeMixLookBKey, HomeMixLook.NAMES) // MetroLoop: T49
+    var metroLoopHomeCubeSidesB by preference(MetroLoopHomeCubeSidesBKey, HomeCubeSides.ACRYLIC) // MetroLoop: T49
 
     // MetroLoop: Automix (track analysis for smart transitions), off by default
     var metroLoopAutomix by preference(MetroLoopAutomixKey, false)
