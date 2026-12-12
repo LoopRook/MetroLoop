@@ -239,12 +239,15 @@ internal object YouTubePodcastParser {
 internal fun SongItem.toEpisodeItem(
     author: ArtistTiny? = null,
     podcastId: String? = null,
+    // MetroLoop: T56 keep the date text when the caller has it; a SongItem carries no date of its own.
+    publishDateText: String? = null,
 ): EpisodeItem =
     EpisodeItem(
         id = id,
         title = title,
         thumbnail = thumbnail,
         author = artists.firstOrNull() ?: author,
+        publishDateText = publishDateText,
         duration = duration,
         podcastId = podcastId,
         playlistSetVideoId = playlistSetVideoId,

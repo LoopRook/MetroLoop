@@ -178,6 +178,7 @@ Merge note: upstream's native repeat-one (`setRepeatOne`, `repeatLoopCount`) nee
 | T48 | Tab names: the `MetroLoopHomeBarNamesKey` import and `metroLoopHomeBarNames` (`Boolean`, default `false`) after `metroLoopHomeOpenedTabs`. New key, no migration, outside the presets. |
 | T49 | Style B page: three imports (`// MetroLoop: T49 style B page keys`) and three properties after `metroLoopHomeBarNames`: `metroLoopHomeTopButtonsB` (`HomeTopButtons`, default `WITH_NAMES`), `metroLoopHomeMixLookB` (`HomeMixLook`, default `NAMES`), `metroLoopHomeCubeSidesB` (`HomeCubeSides`, default `ACRYLIC`). New keys, no migration, outside the presets. |
 | T47 | The day's picks: two `blobPreference` properties after `lastHomePageJson`, `metroloopHomePicksJson` and `metroloopHomeReleasesJson` (the saved day and the release store). Both are new keys, outside the presets, and are added to `largeSettingKeys` in `PlatformSettings.kt`. |
+| T56 | The podcast side: one `blobPreference` property after the T47 pair, `metroloopHomePodcastsJson` (the podcast first-seen store). A new key, outside the presets, also added to `largeSettingKeys` in `PlatformSettings.kt`. |
 
 ### T49: style B page (other upstream hooks)
 
@@ -199,6 +200,16 @@ The picks themselves are in `shared/.../ui/metroloop/home/picks/`; only the stor
 | `state/GlobalYouTube.kt` | `applyContentRegion` clears both texts where `lastHomePageJson` is cleared, on a country or language change. |
 | `viewmodels/HomeViewModel.kt` | The session-change branch and `invalidateCacheForLocaleChange` clear both texts, like `lastHomePageJson`. |
 | `api/YouTubeRepository.kt` | `getAlbumWithoutFallback(albumId)` below `getAlbum`: the album list with `allowOfflineFallback = false`, so a complete downloaded album is a good answer and a failed request throws. Used by `YouTubeHomePicksSource.album` for Go deeper. |
+
+### T56: podcast picks (upstream hooks)
+
+The picks and service are in `shared/.../ui/metroloop/home/podcasts/`; only the saved text and one parser parameter are touched outside it. Search the files for `// MetroLoop: T56`.
+
+| File | Hook |
+|---|---|
+| `settings/PlatformSettings.kt` | `metroloopHomePodcastsJson` in `largeSettingKeys`, so the first-seen store is a whole file, not a preference. |
+| `settings/Settings.kt` | The `blobPreference("metroloopHomePodcastsJson")` property after the T47 pair. |
+| `api/YouTubePodcastParser.kt` | `SongItem.toEpisodeItem` takes an optional `publishDateText` and copies it into the `EpisodeItem`. A `SongItem` carries no date, so only a caller that already knows the text can pass it; rows that arrive as `EpisodeItem` keep their own date. |
 
 ### `shared/src/commonMain/kotlin/com/metrolist/shared/ui/components/BottomSheet.kt` (MetroLoop morph, sheetOverlay, T40)
 

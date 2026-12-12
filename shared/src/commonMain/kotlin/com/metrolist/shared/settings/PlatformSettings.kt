@@ -20,6 +20,7 @@ internal val largeSettingKeys =
         "lastHomePageJson",
         "metroloopHomePicksJson", // MetroLoop: T47
         "metroloopHomeReleasesJson", // MetroLoop: T47
+        "metroloopHomePodcastsJson", // MetroLoop: T56
         "persistentPlaybackState",
         "persistentPlaybackPosition",
         "playbackClientHealthJson",
