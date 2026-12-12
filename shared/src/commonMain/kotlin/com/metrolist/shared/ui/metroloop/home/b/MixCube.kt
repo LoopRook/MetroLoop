@@ -195,6 +195,7 @@ fun DrawScope.drawCube(
                         }
                     if (isCover) clipPath(path) { cover?.let { drawPainterOn(it, c) } } else drawPath(path, fill, a)
                 }
+
                 HomeCubeSides.COVER_ART -> {
                     if (isCover) {
                         clipPath(path) { cover?.let { drawPainterOn(it, c) } }
@@ -209,7 +210,10 @@ fun DrawScope.drawCube(
                         drawPath(path, shade, a)
                     }
                 }
-                HomeCubeSides.ACRYLIC -> drawAcrylicFace(face, path, cover, colour, a, unit)
+
+                HomeCubeSides.ACRYLIC -> {
+                    drawAcrylicFace(face, path, cover, colour, a, unit)
+                }
             }
         }
     }
@@ -225,8 +229,11 @@ private fun DrawScope.drawAcrylicFace(
 ) {
     val c = face.corners
     when (face.kind) {
-        FaceKind.FRONT -> clipPath(path) { cover?.let { drawPainterOn(it, c) } }
-        FaceKind.GLASS ->
+        FaceKind.FRONT -> {
+            clipPath(path) { cover?.let { drawPainterOn(it, c) } }
+        }
+
+        FaceKind.GLASS -> {
             drawPath(
                 path,
                 lineBrush(
@@ -239,11 +246,14 @@ private fun DrawScope.drawAcrylicFace(
                 ),
                 alpha,
             )
+        }
+
         FaceKind.TOP -> {
             drawPath(path, colour.copy(alpha = 0.26f), alpha)
             drawPath(path, lineBrush(mid(c[0], c[1]), mid(c[2], c[3]), 0f to Color(0xA6FFFFFF), 1f to Color(0x40FFFFFF)), alpha)
             drawPath(path, Color(0x80FFFFFF), alpha, Stroke(3f * unit))
         }
+
         else -> {
             drawPath(path, colour.copy(alpha = 0.34f), alpha)
             drawPath(

@@ -29,9 +29,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -47,9 +47,9 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.graphicsLayer
+import coil3.compose.LocalPlatformContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -464,9 +464,16 @@ private fun MixCubeCover(
     ppu: Float,
     metrics: HomeBMetrics,
 ) {
-    val context = LocalContext.current
+    val context = LocalPlatformContext.current
     val px = (MIX_LEAD_SIZE * ppu).roundToInt()
-    val request = remember(url, px) { ImageRequest.Builder(context).data(url).size(Size(px, px)).build() }
+    val request =
+        remember(url, px) {
+            ImageRequest
+                .Builder(context)
+                .data(url)
+                .size(Size(px, px))
+                .build()
+        }
     val painter = rememberAsyncImagePainter(request)
     val colour = if (sides == HomeCubeSides.COVER_ART) look.panelDark else rememberCoverColour(url, look.panelDark)
     Canvas(Modifier.fillMaxSize()) {
@@ -477,7 +484,11 @@ private fun MixCubeCover(
             val centre = Offset(this.size.width / 2f, this.size.height / 2f + 56f * k * ppu)
             val radius = 50f * k * ppu
             scale(1f, 0.16f, pivot = centre) {
-                drawCircle(Brush.radialGradient(listOf(shadow.copy(alpha = shadow.alpha * amount), Color.Transparent), centre, radius), radius, centre)
+                drawCircle(
+                    Brush.radialGradient(listOf(shadow.copy(alpha = shadow.alpha * amount), Color.Transparent), centre, radius),
+                    radius,
+                    centre,
+                )
             }
         }
         if (amount <= 0.001f && turn.value == 0f) {

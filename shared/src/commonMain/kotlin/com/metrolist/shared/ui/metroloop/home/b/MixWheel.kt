@@ -28,8 +28,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
@@ -83,11 +83,13 @@ internal fun MixWheel(
     val nearest by remember(state, rowPx, names.size) { derivedStateOf { state.nearestRow(rowPx, names.size) } }
     LaunchedEffect(nearest) { onNearest(nearest) }
     LaunchedEffect(state, rowPx, names.size) {
-        androidx.compose.runtime.snapshotFlow { state.isScrollInProgress }
+        androidx.compose.runtime
+            .snapshotFlow { state.isScrollInProgress }
             .filter { !it }
             .collect { onSettled(state.nearestRow(rowPx, names.size)) }
     }
-    val fade = remember { Brush.verticalGradient(0f to Color.Transparent, 0.3f to Color.Black, 0.7f to Color.Black, 1f to Color.Transparent) }
+    val fade =
+        remember { Brush.verticalGradient(0f to Color.Transparent, 0.3f to Color.Black, 0.7f to Color.Black, 1f to Color.Transparent) }
     Box(
         modifier
             .width(metrics.dp(WHEEL_WIDTH))
@@ -107,7 +109,8 @@ internal fun MixWheel(
                 val size =
                     remember(name, maxTextPx, density.fontScale) {
                         fitTextSize(NAME_MAX_SP, NAME_MIN_SP, 2f) { sp ->
-                            val style = TextStyle(fontFamily = font, fontSize = sp.sp, fontWeight = FontWeight.Medium, letterSpacing = (-0.045).em)
+                            val style =
+                                TextStyle(fontFamily = font, fontSize = sp.sp, fontWeight = FontWeight.Medium, letterSpacing = (-0.045).em)
                             measurer.measure(name, style, maxLines = 1, softWrap = false).size.width <= maxTextPx
                         }
                     }
