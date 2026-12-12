@@ -45,6 +45,13 @@ val Episode.leftMs: Long?
 /** True when less than thirty seconds are left, exactly as the phone's own progress rows decide it. */
 internal fun Episode.isFinished(): Boolean = lengthMs?.takeIf { it > 0L }?.let { isEpisodeComplete(positionMs, it) } ?: false
 
+/**
+ * A music video saved to a watch-later list reaches the phone marked as an episode too. Only an episode that names
+ * its show is a podcast episode: played and saved episodes, and every episode a show page returns, carry the show id.
+ */
+internal val Episode.hasShow: Boolean
+    get() = !showId.isNullOrBlank()
+
 /** The phone's own answer: unfinished episodes in play order, the saved list, and the shows it follows. */
 class PodcastFacts(
     val unfinished: List<Episode>,
@@ -83,7 +90,11 @@ suspend fun MusicDatabase.podcastFacts(now: Long): PodcastFacts {
         )
     }
 
-    val episodes = rows.values.map { it.toEpisode() }.filterNot { blocked.isEpisodeBlocked(it) }
+    val episodes =
+        rows.values
+            .map { it.toEpisode() }
+            .filter { it.hasShow }
+            .filterNot { blocked.isEpisodeBlocked(it) }
     val unfinished =
         episodes.filter { episode ->
             val state = progress[episode.song.id] ?: return@filter false
