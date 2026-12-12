@@ -79,7 +79,6 @@ import com.metrolist.shared.generated.resources.metroloop_homeb_mix_see_songs
 import com.metrolist.shared.generated.resources.metroloop_picks_mix
 import com.metrolist.shared.settings.HomeCubeSides
 import com.metrolist.shared.settings.HomeMixLook
-import com.metrolist.shared.ui.components.images.AsyncImage
 import com.metrolist.shared.ui.icons.MetrolistIcons
 import com.metrolist.shared.ui.metroloop.home.HomeLook
 import com.metrolist.shared.ui.metroloop.home.homeFontFamily
@@ -433,8 +432,9 @@ private fun MixCover(
     val blurPx = BLUR_DP * ppu * MIX_LEAD_SIZE / slot.size
     val blur = remember(blurPx) { BlurEffect(blurPx, blurPx, TileMode.Decal) }
     val shadow = homeBShadow(look)
-    // An artist the app has no picture for would draw nothing but its shadow: a pale empty box. It gets a plain panel square.
-    val noPicture = artist.thumbnail.isNullOrBlank()
+    // An artist with no picture or a failed URL gets a plain panel square with no shadow.
+    var loadFailed by remember(artist.thumbnail) { mutableStateOf(false) }
+    val noPicture = artist.thumbnail.isNullOrBlank() || loadFailed
     val half = MIX_LEAD_SIZE / 2f
     val description = stringResource(Res.string.metroloop_homeb_mix_lead_this, artist.name)
     val tapModifier =
@@ -474,15 +474,14 @@ private fun MixCover(
         if (noPicture) {
             HomeBMissingCover(artist.name, look, CoverShape, leadSize, Modifier.fillMaxSize())
         } else if (cubes) {
-            MixCubeCover(artist.name, artist.thumbnail, look, cubeSides, motion, cubeAmount, front, shadow, ppu)
+            MixCubeCover(artist.thumbnail, look, cubeSides, motion, cubeAmount, front, shadow, ppu) { loadFailed = true }
         } else {
-            val fallback = rememberMissingCoverPainter(artist.name, look, MIX_LEAD_SIZE * ppu)
-            AsyncImage(
-                url = artist.thumbnail,
+            HomeBCoverImage(
+                url = artist.thumbnail.orEmpty(),
                 modifier = Modifier.fillMaxSize(),
                 contentDescription = null,
-                error = fallback,
                 saturation = if (back) BACK_SATURATION else 1f,
+                onError = { loadFailed = true },
             )
         }
     }
@@ -532,7 +531,6 @@ private const val CUBE_LABEL_DROP = 30f
 /** The Canvas a cover draws on in the Cubes look: the flat cover when it leads, a cube when it is a front one. */
 @Composable
 private fun MixCubeCover(
-    artistName: String,
     url: String?,
     look: HomeLook,
     sides: HomeCubeSides,
@@ -541,6 +539,7 @@ private fun MixCubeCover(
     cubeFront: Boolean,
     shadow: Color,
     ppu: Float,
+    onError: () -> Unit,
 ) {
     val context = LocalPlatformContext.current
     val px = (MIX_LEAD_SIZE * ppu).roundToInt()
@@ -552,10 +551,11 @@ private fun MixCubeCover(
                 .size(Size(px, px))
                 .build()
         }
-    val asyncPainter = rememberAsyncImagePainter(request)
-    val asyncState by asyncPainter.state.collectAsState()
-    val fallback = rememberMissingCoverPainter(artistName, look, MIX_LEAD_SIZE * ppu)
-    val painter = if (asyncState is AsyncImagePainter.State.Error) fallback else asyncPainter
+    val painter = rememberAsyncImagePainter(request)
+    val painterState by painter.state.collectAsState()
+    LaunchedEffect(painterState) {
+        if (painterState is AsyncImagePainter.State.Error) onError()
+    }
     // The colour is only read for a cover that has been a front one.
     var wantsColour by remember { mutableStateOf(false) }
     if (cubeFront) wantsColour = true

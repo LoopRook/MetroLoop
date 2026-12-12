@@ -40,9 +40,12 @@ import com.metrolist.shared.ui.metroloop.home.b.HomeBActions
 import com.metrolist.shared.ui.metroloop.home.b.HomeBPage
 import com.metrolist.shared.ui.metroloop.home.b.LocalHomeBAnimations
 import com.metrolist.shared.ui.metroloop.home.picks.HomePicksHolder
+import com.metrolist.shared.ui.metroloop.home.picks.WebMoveResult
 import com.metrolist.shared.ui.navigation.LocalNavigator
 import com.metrolist.shared.ui.navigation.Screen
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 
@@ -111,10 +114,11 @@ fun HomeBRoute(
                 lead = { id -> HomePicksHolder.launch { picks.lead(id) } },
                 goTo = { artist, done ->
                     HomePicksHolder.launch {
+                        var result = WebMoveResult.FAILED
                         try {
-                            picks.goTo(artist)
+                            result = picks.goTo(artist)
                         } finally {
-                            done()
+                            withContext(Dispatchers.Main.immediate) { done(result) }
                         }
                     }
                 },

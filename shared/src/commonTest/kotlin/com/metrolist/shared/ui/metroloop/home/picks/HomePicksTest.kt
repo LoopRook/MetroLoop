@@ -770,6 +770,135 @@ class HomePicksTest {
             )
         }
 
+    @Test
+    fun savedPicksFillMissingThumbnailsFromSongCoversWithoutNetwork() =
+        runTest {
+            val today = LocalDate(2026, 12, 10)
+            val saved =
+                SavedPicks(
+                    day = today,
+                    account = "account-a",
+                    language = "de-DE",
+                    leaders =
+                        listOf(
+                            KnownArtist("UCleader1", "Leader One", null, 9, 3, 1),
+                            KnownArtist("UCleader2", "Leader Two", "https://existing.test/leader2", 5, 2, 0),
+                        ),
+                    leaderId = "UCleader1",
+                    mixes = mapOf("UCleader1" to YourMix("UCleader1", listOf(song("m1", "Mix 1", "UCleader1", "Leader One")), emptySet())),
+                    mixSettled = setOf("UCleader1"),
+                    web =
+                        WebStop(
+                            centre = ArtistItem("UCleader1", "Leader One", null),
+                            around =
+                                listOf(
+                                    ArtistItem("UCnear1", "Near 1", null),
+                                    ArtistItem("UCnear2", "Near 2", "https://existing.test/near2"),
+                                ),
+                        ),
+                    made =
+                        setOf(
+                            "leaders",
+                            "used",
+                            "web",
+                            "releases",
+                            "today:GO_DEEPER",
+                            "today:SOMEWHERE_NEAR",
+                            "today:COME_BACK",
+                        ),
+                )
+            settings.metroloopHomePicksJson = homePicksJson.encodeToString(saved)
+            settings.metroloopHomeReleasesJson =
+                releaseStoreJson.encodeToString(ReleaseStore(checked = mapOf("UCleader1" to today), account = "account-a"))
+            val leaderSong =
+                SongItem("s-l1", "Leader Track", "https://cover.test/leader1", listOf(ArtistTiny("UCleader1", "Leader One")), null)
+            val nearSong =
+                SongItem("s-n1", "Near Track", "https://cover.test/near1", listOf(ArtistTiny("UCnear1", "Near 1")), null)
+            source.factsValue =
+                ListeningFacts(
+                    songs =
+                        listOf(
+                            KnownSong(leaderSong, setOf(leaderSong.id), 4, 1_000L, liked = true, downloaded = false),
+                            KnownSong(nearSong, setOf(nearSong.id), 2, 1_000L, liked = false, downloaded = false),
+                        ),
+                    artists = listOf(KnownArtist("UCleader1", "Leader One", null, 4, 1, 1)),
+                    coveredSince = now.toEpochMilliseconds() - 10L * DAY_MS,
+                )
+            source.fail = { it != "facts" }
+
+            picks.refresh()
+
+            assertEquals(listOf("facts"), source.calls)
+            val leaders = picks.state.value.leaders
+            assertEquals("https://cover.test/leader1", leaders.first { it.id == "UCleader1" }.thumbnail)
+            assertEquals("https://existing.test/leader2", leaders.first { it.id == "UCleader2" }.thumbnail)
+            val web = assertNotNull(picks.state.value.web)
+            assertEquals("https://cover.test/leader1", web.centre.thumbnail)
+            assertEquals("https://cover.test/near1", web.around.first { it.id == "UCnear1" }.thumbnail)
+            assertEquals("https://existing.test/near2", web.around.first { it.id == "UCnear2" }.thumbnail)
+            assertEquals("https://cover.test/leader1", savedPicks().web?.centre?.thumbnail)
+        }
+
+    @Test
+    fun webTriesNextStartArtistWhenFirstHasNoSimilar() =
+        runTest {
+            configureRealistic()
+            source.pages["UCleader1"] =
+                page(
+                    ArtistItem("UCleader1", "Leader One", null),
+                    albums = listOf(album("alb-l1", "Album L1", "2026", "UCleader1")),
+                    similar = emptyList(),
+                )
+
+            picks.refresh()
+
+            val web = assertNotNull(picks.state.value.web)
+            assertEquals("UCleader2", web.centre.id)
+            assertTrue(web.around.isNotEmpty())
+
+            // When the first three candidates all have no usable similar artists, stop after three tries and leave web out.
+            settings.metroloopHomePicksJson = ""
+            settings.metroloopHomeReleasesJson = ""
+            picks = newPicks()
+            for (id in listOf("UCleader1", "UCleader2", "UCleader3")) {
+                source.pages[id] =
+                    page(
+                        ArtistItem(id, id, null),
+                        albums = listOf(album("alb-$id", "Album $id", "2026", id)),
+                        similar = emptyList(),
+                    )
+            }
+            source.pages["UCback"] =
+                page(
+                    ArtistItem("UCback", "Come Back Artist", null),
+                    albums = listOf(album("alb-back", "Album Back", "2026", "UCback")),
+                    similar = listOf(ArtistItem("UCbackNear", "Back Near", null)),
+                )
+
+            picks.refresh()
+
+            assertNull(picks.state.value.web)
+            assertTrue("web" in savedPicks().made)
+        }
+
+    @Test
+    fun goToArtistWithNoSimilarKeepsCurrentWebAndReturnsNoSimilar() =
+        runTest {
+            configureRealistic()
+            picks.refresh()
+            val before = assertNotNull(picks.state.value.web)
+            assertEquals("UCleader1", before.centre.id)
+
+            val noSimilar = picks.goTo(ArtistItem("UCnear1", "Near 1", null))
+            assertEquals(WebMoveResult.NO_SIMILAR, noSimilar)
+            assertEquals(before, picks.state.value.web)
+
+            val moved = picks.goTo(ArtistItem("UCdeep1", "Deep 1", null))
+            assertEquals(WebMoveResult.MOVED, moved)
+            val after = assertNotNull(picks.state.value.web)
+            assertEquals("UCdeep1", after.centre.id)
+        }
+
     // ---- The owner's phone, as a fixture: hundreds of songs, several places for the picks to come from. ----
 
     private fun configureRealistic(includeOldPlay: Boolean = true) {
@@ -803,7 +932,11 @@ class HomePicksTest {
                         ArtistItem(artist.id, artist.name, null),
                         if (artist.id == "UCleader1") popular else emptyList(),
                         releases,
-                        if (artist.id.startsWith("UCleader")) near else emptyList(),
+                        when {
+                            artist.id.startsWith("UCleader") -> near
+                            artist.id == "UCdeep1" -> listOf(ArtistItem("UCdeepNear1", "Deep Near 1", null))
+                            else -> emptyList()
+                        },
                     )
             }
         assertTrue(knownPages.size > 5)

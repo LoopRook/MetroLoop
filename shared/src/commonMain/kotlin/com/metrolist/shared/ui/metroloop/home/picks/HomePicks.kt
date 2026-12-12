@@ -250,22 +250,30 @@ class HomePicks(
         }
     }
 
-    /** Moves the web to [artist]; the artists visited in this session come last. */
-    suspend fun goTo(artist: ArtistItem) {
-        if (settings.metroLoopHomeStyle == HomeStyle.METROLIST) return
-        withContext(dispatcher) {
-            val record = currentRecord() ?: return@withContext
-            if (record.day.toEpochDays() < localDay().toEpochDays()) return@withContext
+    /**
+     * Moves the web to [artist]; the artists visited in this session come last. If [artist]'s page has no usable
+     * similar artists, the current web is kept and [WebMoveResult.NO_SIMILAR] is returned so the caller can open the
+     * artist's page instead.
+     */
+    suspend fun goTo(artist: ArtistItem): WebMoveResult {
+        if (settings.metroLoopHomeStyle == HomeStyle.METROLIST) return WebMoveResult.FAILED
+        return withContext(dispatcher) {
+            val record = currentRecord() ?: return@withContext WebMoveResult.FAILED
+            if (record.day.toEpochDays() < localDay().toEpochDays()) return@withContext WebMoveResult.FAILED
             val ask = askFor(record)
             val epoch = bumpEpoch(EPOCH_WEB)
-            val facts = answering { source.facts(clock.now().toEpochMilliseconds()) }.getOrNull() ?: return@withContext
+            val facts =
+                answering { source.facts(clock.now().toEpochMilliseconds()) }.getOrNull()
+                    ?: return@withContext WebMoveResult.FAILED
             val now = clock.now().toEpochMilliseconds()
-            val page = pageOrNull(artist.id, ask, now) ?: return@withContext
+            val page = pageOrNull(artist.id, ask, now) ?: return@withContext WebMoveResult.FAILED
             val shelf = page.toShelf(artist)
             val visited = if (record.web?.centre?.id == artist.id) record.visited else record.visited + artist.id
             val web = webStop(artist, shelf.similar, facts, visited)
+            if (web.around.isEmpty()) return@withContext WebMoveResult.NO_SIMILAR
             val sample = sampleFor(shelf.songs, facts, now)
             commitWeb(ask, epoch, web, sample.sample, sample.settled, visited, shelf.similar.associate { it.id to artist.title })
+            WebMoveResult.MOVED
         }
     }
 
@@ -317,6 +325,7 @@ class HomePicks(
                     return
                 }
             commitLeaders(facts, ask)
+            fillSavedThumbnails(facts, ask)
             setInitialLeader(ask)
 
             if (!source.online()) {
@@ -425,6 +434,18 @@ class HomePicks(
         commit { current ->
             if (!askMatches(current, ask) || MADE_LEADERS in current.made) return@commit null
             current.copy(leaders = mixLeaders(facts), made = current.made + MADE_LEADERS)
+        }
+    }
+
+    /** Fills missing thumbnails on today's saved leaders and web from [facts] without any network call. */
+    private suspend fun fillSavedThumbnails(
+        facts: ListeningFacts,
+        ask: Ask,
+    ) {
+        commit { current ->
+            if (!askMatches(current, ask)) return@commit null
+            val patched = current.withFilledThumbnails(facts)
+            if (patched == current) null else patched
         }
     }
 
@@ -595,17 +616,29 @@ class HomePicks(
         visited: List<String>,
         now: Long,
     ) {
-        val start = webStart(facts)
-        if (start == null) {
+        val candidates = webStartCandidates(facts)
+        if (candidates.isEmpty()) {
             commitWeb(ask, epoch, null, null, settled = true, visited = visited, similar = emptyMap())
             return
         }
-        val centre = ArtistItem(start.id, start.name, start.thumbnail)
-        val page = pageOrNull(centre.id, ask, now) ?: return
-        val shelf = page.toShelf(centre)
-        val web = webStop(centre, shelf.similar, facts, visited)
-        val sample = sampleFor(shelf.songs, facts, now)
-        commitWeb(ask, epoch, web, sample.sample, sample.settled, visited, shelf.similar.associate { it.id to start.name })
+        var anyPageFailed = false
+        for (start in candidates) {
+            val centre = ArtistItem(start.id, start.name, start.thumbnail)
+            val page = pageOrNull(centre.id, ask, now)
+            if (page == null) {
+                anyPageFailed = true
+                continue
+            }
+            val shelf = page.toShelf(centre)
+            val web = webStop(centre, shelf.similar, facts, visited)
+            if (web.around.isEmpty()) continue
+            val sample = sampleFor(shelf.songs, facts, now)
+            commitWeb(ask, epoch, web, sample.sample, sample.settled, visited, shelf.similar.associate { it.id to start.name })
+            return
+        }
+        if (!anyPageFailed) {
+            commitWeb(ask, epoch, null, null, settled = true, visited = visited, similar = emptyMap())
+        }
     }
 
     private suspend fun commitWeb(
@@ -844,7 +877,8 @@ class HomePicks(
                 if (isBlockedArtist(stop.centre.title, stop.centre.id)) {
                     null
                 } else {
-                    stop.copy(around = stop.around.filter { itemAllowed(it) }.filterIsInstance<ArtistItem>())
+                    val around = stop.around.filter { itemAllowed(it) }.filterIsInstance<ArtistItem>()
+                    if (around.isEmpty()) null else stop.copy(around = around)
                 }
             }
         if (saved.web != null && web == null) made = made - MADE_WEB
@@ -1169,7 +1203,8 @@ class HomePicks(
         facts: ListeningFacts,
         today: LocalDate,
     ): HomePicksState {
-        val leaders = saved.leaders
+        val patched = saved.withFilledThumbnails(facts)
+        val leaders = patched.leaders
         val leaderId = saved.leaderId?.takeIf { id -> leaders.any { it.id == id } } ?: leaderOfTheDay(leaders, today)?.id
         val leader = leaderId?.let { id -> leaders.firstOrNull { it.id == id } }
         val kept = saved.mixOf(leaderId)?.let { mix -> mix.copy(songs = mix.songs.filter { downloadedSong(it, facts) }) }
@@ -1219,3 +1254,30 @@ private fun forgottenSongs(sections: List<HomeSection>): List<SongItem> {
 }
 
 private const val KEY_RELEASES = "releases"
+
+/** Fills missing thumbnails on saved leaders and web nodes from [facts] without overwriting existing thumbnails. */
+internal fun SavedPicks.withFilledThumbnails(facts: ListeningFacts): SavedPicks {
+    val lookup = ArtistThumbnailLookup(facts)
+    val filledLeaders =
+        leaders.map { leader ->
+            if (!leader.thumbnail.isNullOrBlank()) {
+                leader
+            } else {
+                val found = lookup.thumbnailFor(leader.id, leader.name)
+                if (found != null) leader.copy(thumbnail = found) else leader
+            }
+        }
+    val filledWeb =
+        web?.let { stop ->
+            val centre = stop.centre.withFilledThumbnail(lookup)
+            val around = stop.around.map { it.withFilledThumbnail(lookup) }
+            if (centre == stop.centre && around == stop.around) stop else WebStop(centre, around)
+        }
+    return if (filledLeaders == leaders && filledWeb == web) this else copy(leaders = filledLeaders, web = filledWeb)
+}
+
+private fun ArtistItem.withFilledThumbnail(lookup: ArtistThumbnailLookup): ArtistItem {
+    if (!thumbnail.isNullOrBlank()) return this
+    val found = lookup.thumbnailFor(id, title) ?: return this
+    return copy(thumbnail = found)
+}

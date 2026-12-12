@@ -60,6 +60,7 @@ import com.metrolist.shared.ui.metroloop.home.HomeLook
 import com.metrolist.shared.ui.metroloop.home.homeFontFamily
 import com.metrolist.shared.ui.metroloop.home.picks.HomePicksState
 import com.metrolist.shared.ui.metroloop.home.picks.PickKind
+import com.metrolist.shared.ui.metroloop.home.picks.WebMoveResult
 import com.metrolist.shared.ui.metroloop.home.picks.YourMix
 import org.jetbrains.compose.resources.stringResource
 
@@ -78,8 +79,8 @@ class HomeBActions(
     val seeSongs: (YourMix) -> Unit,
     val notToday: (PickKind) -> Unit,
     val lead: (String) -> Unit,
-    /** Moves the web to the artist; calls the second argument when it has finished, whether it worked or not. */
-    val goTo: (ArtistItem, done: () -> Unit) -> Unit,
+    /** Moves the web to the artist; calls the second argument on finish with the outcome. */
+    val goTo: (ArtistItem, done: (WebMoveResult) -> Unit) -> Unit,
 )
 
 private const val ROW_SIDE = 20f

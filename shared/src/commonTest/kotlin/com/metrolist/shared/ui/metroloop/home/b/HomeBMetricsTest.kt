@@ -236,24 +236,41 @@ class HomeBMetricsTest {
 
         val mixBase = baseline.sections.first { it.section.part == HomeBPart.MIX }
         val mixShifted = tallBar.sections.first { it.section.part == HomeBPart.MIX }
-        assertEquals(
-            sceneTiltX(16f, mixShifted.section.height, 0f, animationsOn = true),
-            sceneTiltX(mixShifted.top, mixShifted.section.height, 0f, animationsOn = true),
-            0.001f,
-        )
-        assertTrue(
-            sceneTiltX(mixShifted.top, mixShifted.section.height, 0f, animationsOn = true) <
-                sceneTiltX(mixBase.top, mixBase.section.height, 0f, animationsOn = true),
-        )
+        // At scroll 0, Mix at top 0 leans +34/60 = +0.567 deg; shifted down 16 it leans +18/60 = +0.30 deg.
+        assertEquals(0.567f, sceneTiltX(mixBase.top, mixBase.section.height, 0f, animationsOn = true), 0.01f)
+        assertEquals(0.30f, sceneTiltX(mixShifted.top, mixShifted.section.height, 0f, animationsOn = true), 0.01f)
 
         val pixel = homeBPagePlacement(layout, full, HomeTopButtons.WITH_NAMES, statusInsetDp = 42f, scale = 412f / 392f)
         assertEquals(0f, pixel.statusShift, 0.001f)
     }
 
     @Test
-    fun artistInitialExtractsFirstVisibleLetter() {
+    fun iconsOnlyWithTallStatusBarCombinesBothShifts() {
+        val layout = homeBSections(full, HomeTopButtons.ICONS_ONLY)
+        val placed = homeBPagePlacement(layout, full, HomeTopButtons.ICONS_ONLY, statusInsetDp = 60f, scale = 1f)
+
+        assertEquals(16f, placed.statusShift, 0.001f)
+        val mix = placed.sections.first { it.section.part == HomeBPart.MIX }
+        assertEquals(-30f, mix.top, 0.001f)
+        assertEquals(662f, placed.sections.first { it.section.part == HomeBPart.TODAY }.top, 0.001f)
+        assertEquals(1262f, placed.sections.first { it.section.part == HomeBPart.NEW }.top, 0.001f)
+        assertEquals(1708f, placed.sections.first { it.section.part == HomeBPart.WEB }.top, 0.001f)
+        assertEquals(76f, placed.topRowTop, 0.001f)
+        assertEquals(2254f, placed.contentEnd, 0.001f)
+        // Mix at top -30, scroll 0: o = (-30 + 346 - 380) / 420 = -64/420 -> tilt = +64/60 = +1.067 deg.
+        assertEquals(1.067f, sceneTiltX(mix.top, mix.section.height, 0f, animationsOn = true), 0.01f)
+    }
+
+    @Test
+    fun artistInitialTakesFirstLetterOrDigit() {
         assertEquals("A", artistCoverInitial("artist"))
         assertEquals("B", artistCoverInitial("  Beta"))
+        assertEquals("5", artistCoverInitial("50 Cent"))
+        assertEquals("A", artistCoverInitial("(Alpha) Group"))
+        assertEquals("B", artistCoverInitial("\$beta"))
+        assertEquals("É", artistCoverInitial("élan"))
+        assertEquals("", artistCoverInitial("!!!"))
+        assertEquals("", artistCoverInitial("\uD83C\uDFB5\uD83C\uDFB6"))
         assertEquals("", artistCoverInitial(""))
         assertEquals("", artistCoverInitial("   "))
     }

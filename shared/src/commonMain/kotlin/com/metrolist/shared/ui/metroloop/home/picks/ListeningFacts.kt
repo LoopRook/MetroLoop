@@ -237,36 +237,96 @@ internal fun fillArtistThumbnails(
     artists: List<KnownArtist>,
     songs: List<KnownSong>,
 ): List<KnownArtist> {
-    val bestById = HashMap<String, SongCoverChoice>()
-    val bestByIdlessName = HashMap<String, SongCoverChoice>()
-    val bestByAnyName = HashMap<String, SongCoverChoice>()
-    for (known in songs) {
-        val cover = known.song.thumbnail?.takeIf { it.isNotBlank() } ?: continue
-        val latest = known.latestPossiblePlay ?: Long.MIN_VALUE
-        known.song.artists.forEachIndexed { index, ref ->
-            val choice = SongCoverChoice(cover, firstArtist = index == 0, known.plays, known.liked, latest)
-            val refId = ref.id?.takeIf { it.isNotBlank() }
-            val cleaned = cleanedArtistName(ref.name)
-            if (refId != null) {
-                bestById.offer(refId, choice)
+    val index = SongCoverIndex(songs)
+    return artists.map { artist ->
+        if (!artist.thumbnail.isNullOrBlank()) return@map artist
+        artist.copy(thumbnail = index.coverFor(artist.id, artist.name))
+    }
+}
+
+/**
+ * Looks up a missing artist thumbnail from [ListeningFacts] without network calls: prefers an existing non-blank
+ * thumbnail on [ListeningFacts.artists] and falls back to the same best-known-song cover rule over
+ * [ListeningFacts.songs].
+ */
+internal class ArtistThumbnailLookup(
+    facts: ListeningFacts,
+) {
+    private val artistById = HashMap<String, String>()
+    private val artistByIdlessName = HashMap<String, String>()
+    private val artistByAnyName = HashMap<String, String>()
+    private val songCovers = SongCoverIndex(facts.songs)
+
+    init {
+        for (artist in facts.artists) {
+            val thumbnail = artist.thumbnail?.takeIf { it.isNotBlank() } ?: continue
+            val cleaned = cleanedArtistName(artist.name)
+            if (artist.id.isNotBlank()) {
+                artistById.putIfAbsent(artist.id, thumbnail)
             } else if (cleaned.isNotEmpty()) {
-                bestByIdlessName.offer(cleaned, choice)
+                artistByIdlessName.putIfAbsent(cleaned, thumbnail)
             }
             if (cleaned.isNotEmpty()) {
-                bestByAnyName.offer(cleaned, choice)
+                artistByAnyName.putIfAbsent(cleaned, thumbnail)
             }
         }
     }
-    return artists.map { artist ->
-        if (!artist.thumbnail.isNullOrBlank()) return@map artist
-        val cleaned = cleanedArtistName(artist.name)
+
+    fun thumbnailFor(
+        id: String?,
+        name: String,
+    ): String? {
+        val cleanId = id?.takeIf { it.isNotBlank() }
+        val cleaned = cleanedArtistName(name)
+        val fromArtist =
+            if (cleanId != null) {
+                artistById[cleanId] ?: cleaned.takeIf { it.isNotEmpty() }?.let(artistByIdlessName::get)
+            } else {
+                cleaned.takeIf { it.isNotEmpty() }?.let(artistByAnyName::get)
+            }
+        return fromArtist ?: songCovers.coverFor(cleanId.orEmpty(), name)
+    }
+}
+
+private class SongCoverIndex(
+    songs: List<KnownSong>,
+) {
+    private val bestById = HashMap<String, SongCoverChoice>()
+    private val bestByIdlessName = HashMap<String, SongCoverChoice>()
+    private val bestByAnyName = HashMap<String, SongCoverChoice>()
+
+    init {
+        for (known in songs) {
+            val cover = known.song.thumbnail?.takeIf { it.isNotBlank() } ?: continue
+            val latest = known.latestPossiblePlay ?: Long.MIN_VALUE
+            known.song.artists.forEachIndexed { index, ref ->
+                val choice = SongCoverChoice(cover, firstArtist = index == 0, known.plays, known.liked, latest)
+                val refId = ref.id?.takeIf { it.isNotBlank() }
+                val cleaned = cleanedArtistName(ref.name)
+                if (refId != null) {
+                    bestById.offer(refId, choice)
+                } else if (cleaned.isNotEmpty()) {
+                    bestByIdlessName.offer(cleaned, choice)
+                }
+                if (cleaned.isNotEmpty()) {
+                    bestByAnyName.offer(cleaned, choice)
+                }
+            }
+        }
+    }
+
+    fun coverFor(
+        id: String,
+        name: String,
+    ): String? {
+        val cleaned = cleanedArtistName(name)
         val chosen =
-            if (artist.id.isNotBlank()) {
-                betterCover(bestById[artist.id], cleaned.takeIf { it.isNotEmpty() }?.let(bestByIdlessName::get))
+            if (id.isNotBlank()) {
+                betterCover(bestById[id], cleaned.takeIf { it.isNotEmpty() }?.let(bestByIdlessName::get))
             } else {
                 cleaned.takeIf { it.isNotEmpty() }?.let(bestByAnyName::get)
             }
-        artist.copy(thumbnail = chosen?.thumbnail)
+        return chosen?.thumbnail
     }
 }
 

@@ -155,6 +155,14 @@ class ListeningFactsTest {
             "https://cover.test/featured",
             fillArtistThumbnails(listOf(artist), listOf(featuredMorePlays, primaryNoCover)).single().thumbnail,
         )
+
+        // An artist without an id matches by cleaned name.
+        val idlessArtist = KnownArtist("", "Alpha", null, plays90 = 2, songsPlayed90 = 1, likedSongs = 0)
+        val byNameSong = known(SongItem("s9", "Named", "https://cover.test/named", listOf(ArtistTiny(null, "  alpha ")), null), plays = 1)
+        assertEquals(
+            "https://cover.test/named",
+            fillArtistThumbnails(listOf(idlessArtist), listOf(byNameSong)).single().thumbnail,
+        )
     }
 
     @Test

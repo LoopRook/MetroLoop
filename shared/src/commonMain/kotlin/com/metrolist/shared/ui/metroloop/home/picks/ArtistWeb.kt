@@ -13,8 +13,18 @@ import kotlinx.serialization.Serializable
 /** How many covers the web shows around the middle. */
 private const val AROUND_SIZE = 5
 
+/** How many start candidates the web tries when an artist's page has no usable similar artists. */
+internal const val WEB_START_TRIES = 3
+
 /** With no known song length, a sample starts this far in, so it never opens at the first note. */
 private const val UNKNOWN_LENGTH_START_MS = 30_000L
+
+/** Outcome of moving the web to a tapped artist. */
+enum class WebMoveResult {
+    MOVED,
+    NO_SIMILAR,
+    FAILED,
+}
 
 /** The artist in the middle of the web, and the covers around it, in the order they are shown. */
 @Serializable
@@ -35,7 +45,13 @@ data class Sample(
  * The web starts at the most played artist: the first leader, which is always one whose page can be opened. A phone
  * without any play starts at a liked artist instead, or has no web at all.
  */
-fun webStart(facts: ListeningFacts): KnownArtist? = mixLeaders(facts).firstOrNull()
+fun webStart(facts: ListeningFacts): KnownArtist? = webStartCandidates(facts, 1).firstOrNull()
+
+/** Up to [limit] candidate start artists, in leader order, so the day's web can fall back if one has no similar artists. */
+fun webStartCandidates(
+    facts: ListeningFacts,
+    limit: Int = WEB_START_TRIES,
+): List<KnownArtist> = mixLeaders(facts).take(limit.coerceAtLeast(0))
 
 /**
  * Up to five artists around [centre], in YouTube Music's order: never the centre itself, and at most one of the top
