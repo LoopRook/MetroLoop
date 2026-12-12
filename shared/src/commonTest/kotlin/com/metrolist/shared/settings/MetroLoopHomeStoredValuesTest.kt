@@ -33,6 +33,7 @@ class MetroLoopHomeStoredValuesTest {
         assertEquals(HomeTopButtons.WITH_NAMES, settings.metroLoopHomeTopButtonsB)
         assertEquals(HomeMixLook.NAMES, settings.metroLoopHomeMixLookB)
         assertEquals(HomeCubeSides.ACRYLIC, settings.metroLoopHomeCubeSidesB)
+        assertEquals(HomeAPodcasts.SWITCH_AT_TOP, settings.metroLoopHomePodcastsA)
         for (key in HOME_KEYS) {
             assertNull(map.getIntOrNull(key), key)
             assertNull(map.getLongOrNull(key), key)
@@ -54,6 +55,7 @@ class MetroLoopHomeStoredValuesTest {
                 putInt("metroloop_home_top_buttons_b", 1)
                 putInt("metroloop_home_mix_look_b", 2)
                 putInt("metroloop_home_cube_sides_b", 2)
+                putInt("metroloop_home_podcasts_a", 1)
             }
         val settings = Settings(map)
         assertEquals(HomeStyle.HOME_B, settings.metroLoopHomeStyle)
@@ -67,6 +69,7 @@ class MetroLoopHomeStoredValuesTest {
         assertEquals(HomeTopButtons.ICONS_ONLY, settings.metroLoopHomeTopButtonsB)
         assertEquals(HomeMixLook.CUBES, settings.metroLoopHomeMixLookB)
         assertEquals(HomeCubeSides.COVER_ART, settings.metroLoopHomeCubeSidesB)
+        assertEquals(HomeAPodcasts.BUTTON_IN_BAR, settings.metroLoopHomePodcastsA)
         assertEquals(listOf("METROLIST", "HOME_A", "HOME_B"), HomeStyle.entries.map { it.name })
         assertEquals(listOf("LIGHT", "DARK", "FROM_COVER", "SYSTEM", "CUSTOM"), HomeThemeChoice.entries.map { it.name })
         assertEquals(listOf("PLAIN", "FROM_COVER", "OWN"), HomeLettering.entries.map { it.name })
@@ -76,6 +79,7 @@ class MetroLoopHomeStoredValuesTest {
         assertEquals(listOf("WITH_NAMES", "ICONS_ONLY"), HomeTopButtons.entries.map { it.name })
         assertEquals(listOf("NAMES", "FLOATING", "CUBES"), HomeMixLook.entries.map { it.name })
         assertEquals(listOf("ACRYLIC", "PLAIN", "COVER_ART"), HomeCubeSides.entries.map { it.name })
+        assertEquals(listOf("SWITCH_AT_TOP", "BUTTON_IN_BAR"), HomeAPodcasts.entries.map { it.name })
     }
 
     @Test
@@ -99,6 +103,7 @@ class MetroLoopHomeStoredValuesTest {
         settings.metroLoopHomeTopButtonsB = HomeTopButtons.ICONS_ONLY
         settings.metroLoopHomeMixLookB = HomeMixLook.CUBES
         settings.metroLoopHomeCubeSidesB = HomeCubeSides.COVER_ART
+        settings.metroLoopHomePodcastsA = HomeAPodcasts.BUTTON_IN_BAR
         settings.metroloopHomePodcastsJson = "{}"
         assertEquals(before, MetroLoopPresets.detect(settings.metroLoopStyleOptions()))
         assertFalse("metroloopHomePodcastsJson" in METROLOOP_STYLE_KEYS)
@@ -125,6 +130,7 @@ class MetroLoopHomeStoredValuesTest {
         assertEquals("metroloop_home_top_buttons_b", com.metrolist.shared.constants.MetroLoopHomeTopButtonsBKey)
         assertEquals("metroloop_home_mix_look_b", com.metrolist.shared.constants.MetroLoopHomeMixLookBKey)
         assertEquals("metroloop_home_cube_sides_b", com.metrolist.shared.constants.MetroLoopHomeCubeSidesBKey)
+        assertEquals("metroloop_home_podcasts_a", com.metrolist.shared.constants.MetroLoopHomePodcastsAKey)
     }
 
     private companion object {
@@ -146,6 +152,7 @@ class MetroLoopHomeStoredValuesTest {
                 "metroloop_home_top_buttons_b",
                 "metroloop_home_mix_look_b",
                 "metroloop_home_cube_sides_b",
+                "metroloop_home_podcasts_a",
             )
     }
 }

@@ -59,3 +59,7 @@ enum class HomeMixLook { NAMES, FLOATING, CUBES }
 
 // Style B's cube sides (T49), under metroloop_home_cube_sides_b: append only, never reorder.
 enum class HomeCubeSides { ACRYLIC, PLAIN, COVER_ART }
+
+// Where style A puts the Music/Podcasts choice (T59), under metroloop_home_podcasts_a: append only, never reorder.
+// SWITCH_AT_TOP draws a switch in the page's top row; BUTTON_IN_BAR uses the bottom bar's side button, as style B does.
+enum class HomeAPodcasts { SWITCH_AT_TOP, BUTTON_IN_BAR }
