@@ -200,6 +200,16 @@ The picks themselves are in `shared/.../ui/metroloop/home/picks/`; only the stor
 | `viewmodels/HomeViewModel.kt` | The session-change branch and `invalidateCacheForLocaleChange` clear both texts, like `lastHomePageJson`. |
 | `api/YouTubeRepository.kt` | `getAlbumWithoutFallback(albumId)` below `getAlbum`: the album list with `allowOfflineFallback = false`, so a complete downloaded album is a good answer and a failed request throws. Used by `YouTubeHomePicksSource.album` for Go deeper. |
 
+### T58: the Podcasts/Music button (upstream hooks)
+
+The side rules are MetroLoop's own (`shared/.../ui/metroloop/home/b/HomeSide.kt`). Search the files for `// MetroLoop: T58`.
+
+| File | Change | Why |
+|---|---|---|
+| `androidApp/.../ui/MetrolistApp.kt` | Four string imports, four class imports (one an alias, `SideBackHandler`), the block that builds `homeSideButton` and `homeSideBackEnabled` (after `homeBarNames`), `sideButton = homeSideButton` in the `HomeBar` call, a `SideBackHandler` registered after the scene's own handler, the side's back first in the scene's `onBack`, and the predictive back state off while it applies (all `// MetroLoop: T58`) | The bar gets a Podcasts/Music button only with style B and podcasts not hidden. It closes opened pages (`navigateToRoot(Screen.Home)`) and goes to the side it names. Back on the podcast side returns to music before anything else. |
+
+`HomeBar.kt` is MetroLoop's own file: it gained `HomeBarSideButton` and an optional `sideButton` parameter (default null), so nothing changes without a button.
+
 ### `shared/src/commonMain/kotlin/com/metrolist/shared/ui/components/BottomSheet.kt` (MetroLoop morph, sheetOverlay, T40)
 
 | Lines | Purpose |

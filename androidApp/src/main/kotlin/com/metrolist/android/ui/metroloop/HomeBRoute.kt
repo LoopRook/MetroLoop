@@ -8,9 +8,15 @@
 package com.metrolist.android.ui.metroloop
 
 import android.provider.Settings.Global
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -22,9 +28,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import com.metrolist.android.LocalAppAccountButton
 import com.metrolist.android.LocalMiniPlayerBottomInset
 import com.metrolist.android.LocalOpenPlayer
@@ -32,13 +43,17 @@ import com.metrolist.android.LocalStartupPresentation
 import com.metrolist.android.playback.LocalPlayerConnection
 import com.metrolist.shared.db.MusicDatabase
 import com.metrolist.shared.generated.resources.Res
+import com.metrolist.shared.generated.resources.metroloop_home_side_podcasts
 import com.metrolist.shared.generated.resources.metroloop_picks_mix
 import com.metrolist.shared.model.HomeSection
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.ui.metroloop.home.HomeLook
 import com.metrolist.shared.ui.metroloop.home.b.HomeBActions
 import com.metrolist.shared.ui.metroloop.home.b.HomeBPage
+import com.metrolist.shared.ui.metroloop.home.b.HomeSide
+import com.metrolist.shared.ui.metroloop.home.b.HomeSideHolder
 import com.metrolist.shared.ui.metroloop.home.b.LocalHomeBAnimations
+import com.metrolist.shared.ui.metroloop.home.homeFontFamily
 import com.metrolist.shared.ui.metroloop.home.picks.HomePicksHolder
 import com.metrolist.shared.ui.navigation.LocalNavigator
 import com.metrolist.shared.ui.navigation.Screen
@@ -72,12 +87,22 @@ fun HomeBRoute(
     LaunchedEffect(scroll) {
         snapshotFlow { scroll.value }.collect { HomePicksHolder.scrollValue = it }
     }
+    // T58: the podcast side keeps its own scroll while the app is open, as music does. Hiding podcasts shows music at once.
+    val sideState = HomeSideHolder.state
+    val podcastsHidden = settings.hidePodcasts
+    LaunchedEffect(podcastsHidden) { sideState.refresh() }
+    val sideChoice by sideState.side.collectAsState()
+    val side = if (podcastsHidden) HomeSide.MUSIC else sideChoice
+    val podcastScroll = rememberScrollState(HomeSideHolder.podcastScrollValue)
+    LaunchedEffect(podcastScroll) {
+        snapshotFlow { podcastScroll.value }.collect { HomeSideHolder.podcastScrollValue = it }
+    }
     var lastScrollToTopEvent by rememberSaveable { mutableLongStateOf(-1L) }
     LaunchedEffect(scrollToTopEvents) {
         scrollToTopEvents.collect { event ->
             if (event != lastScrollToTopEvent) {
                 lastScrollToTopEvent = event
-                scroll.scrollTo(0)
+                (if (sideState.current() == HomeSide.PODCASTS) podcastScroll else scroll).scrollTo(0)
             }
         }
     }
@@ -120,23 +145,53 @@ fun HomeBRoute(
                 },
             )
         }
+    // T58: the podcast side fades in over music in 300 ms; instant with animations off. Music stays composed underneath.
+    val podcastAlpha by animateFloatAsState(
+        targetValue = if (side == HomeSide.PODCASTS) 1f else 0f,
+        animationSpec = if (animationsOn) tween(SIDE_FADE_MS) else snap(),
+        label = "homeSide",
+    )
     CompositionLocalProvider(LocalHomeBAnimations provides animationsOn) {
         Box(
             Modifier
                 .fillMaxSize()
                 .onGloballyPositioned { startupPresentation?.homeLaidOut = true },
         ) {
-            HomeBPage(
-                state = state,
-                look = look,
-                actions = actions,
-                top = settings.metroLoopHomeTopButtonsB,
-                mixLook = settings.metroLoopHomeMixLookB,
-                cubeSides = settings.metroLoopHomeCubeSidesB,
-                scroll = scroll,
-                bottomInset = LocalMiniPlayerBottomInset.current,
-                accountButton = accountButton,
-            )
+            // The page under the podcast side leaves the tree (and TalkBack and focus) once the fade has covered it.
+            if (podcastAlpha < 1f) {
+                HomeBPage(
+                    state = state,
+                    look = look,
+                    actions = actions,
+                    top = settings.metroLoopHomeTopButtonsB,
+                    mixLook = settings.metroLoopHomeMixLookB,
+                    cubeSides = settings.metroLoopHomeCubeSidesB,
+                    scroll = scroll,
+                    bottomInset = LocalMiniPlayerBottomInset.current,
+                    accountButton = accountButton,
+                )
+            }
+            if (podcastAlpha > 0f) {
+                // Plain label until the podcast page is built (T57). The overlay swallows taps while it fades.
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { alpha = podcastAlpha }
+                        .background(look.background)
+                        .pointerInput(Unit) { detectTapGestures { } },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = stringResource(Res.string.metroloop_home_side_podcasts),
+                        color = look.ink,
+                        fontFamily = homeFontFamily(),
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 32.sp,
+                    )
+                }
+            }
         }
     }
 }
+
+private const val SIDE_FADE_MS = 300

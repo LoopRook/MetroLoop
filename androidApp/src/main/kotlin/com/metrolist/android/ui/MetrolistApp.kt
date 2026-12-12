@@ -292,6 +292,10 @@ import com.metrolist.shared.generated.resources.listen_together_guest_queue
 import com.metrolist.shared.generated.resources.listen_together_guest_solo
 import com.metrolist.shared.generated.resources.menu_history
 import com.metrolist.shared.generated.resources.menu_stop
+import com.metrolist.shared.generated.resources.metroloop_home_side_go_music // MetroLoop: T58
+import com.metrolist.shared.generated.resources.metroloop_home_side_go_podcasts // MetroLoop: T58
+import com.metrolist.shared.generated.resources.metroloop_home_side_music // MetroLoop: T58
+import com.metrolist.shared.generated.resources.metroloop_home_side_podcasts // MetroLoop: T58
 import com.metrolist.shared.generated.resources.mysterious_fourth_tab
 import com.metrolist.shared.generated.resources.mysterious_fourth_tab_description
 import com.metrolist.shared.generated.resources.offline_mode
@@ -357,11 +361,14 @@ import com.metrolist.shared.ui.menu.rememberCursorContextMenuState
 import com.metrolist.shared.ui.menu.settingsPage
 import com.metrolist.shared.ui.metroloop.home.HomeLookTheme // MetroLoop: T39
 import com.metrolist.shared.ui.metroloop.home.LocalHomeLook // MetroLoop: T49
+import com.metrolist.shared.ui.metroloop.home.b.HomeSide // MetroLoop: T58
+import com.metrolist.shared.ui.metroloop.home.b.HomeSideHolder // MetroLoop: T58
 import com.metrolist.shared.ui.metroloop.home.bar.FloatingHomeButton // MetroLoop: T42
 import com.metrolist.shared.ui.metroloop.home.bar.HOME_BAR_WAVE_FADE_IN_END // MetroLoop: T41
 import com.metrolist.shared.ui.metroloop.home.bar.HomeBar // MetroLoop: T40
 import com.metrolist.shared.ui.metroloop.home.bar.HomeBarHomeButtonSize // MetroLoop: T42
 import com.metrolist.shared.ui.metroloop.home.bar.HomeBarMiniPlayerStyle // MetroLoop: T40
+import com.metrolist.shared.ui.metroloop.home.bar.HomeBarSideButton // MetroLoop: T58
 import com.metrolist.shared.ui.metroloop.home.bar.HomeButtonPlace // MetroLoop: T42
 import com.metrolist.shared.ui.metroloop.home.bar.LocalHomeBarHomeRoom // MetroLoop: T42
 import com.metrolist.shared.ui.metroloop.home.bar.LocalHomeBarMiniPlayerStyle // MetroLoop: T40
@@ -443,6 +450,7 @@ import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
 import coil3.compose.AsyncImage as CoilAsyncImage
 import com.metrolist.android.ui.screens.settings.IntegrationsScreen as SettingsIntegrationsScreen
+import com.metrolist.shared.ui.navigation.NavigationBackHandler as SideBackHandler // MetroLoop: T58
 
 private const val NAVIGATION_ROUTE_METADATA_KEY = "metrolist:route"
 
@@ -1045,6 +1053,34 @@ fun MetrolistApp(
                 MiniPlayerHeight
             }
         val homeBarNames = Settings.shared.metroLoopHomeBarNames // MetroLoop: T48
+        // MetroLoop: T58 the Podcasts/Music button: style B with podcasts not hidden. It always goes Home, on the side it names.
+        val homeSideChoice by HomeSideHolder.state.side.collectAsState()
+        LaunchedEffect(Settings.shared.hidePodcasts) { HomeSideHolder.state.refresh() }
+        val homeSideButtonOn = homeLook?.style == HomeStyle.HOME_B && !Settings.shared.hidePodcasts
+        val homeSideOnPodcasts = homeSideButtonOn && homeSideChoice == HomeSide.PODCASTS
+        val homeSideBackEnabled = homeSideOnPodcasts && currentRoute == Screen.Home
+        val homeSideButton =
+            if (homeSideButtonOn) {
+                val toPodcasts = !homeSideOnPodcasts
+                HomeBarSideButton(
+                    icon = if (toPodcasts) MetrolistIcons.Rounded.Mic else MetrolistIcons.Rounded.MusicNote,
+                    label =
+                        stringResource(
+                            if (toPodcasts) Res.string.metroloop_home_side_podcasts else Res.string.metroloop_home_side_music,
+                        ),
+                    description =
+                        stringResource(
+                            if (toPodcasts) Res.string.metroloop_home_side_go_podcasts else Res.string.metroloop_home_side_go_music,
+                        ),
+                    onClick = {
+                        val onHome = navigationState.topLevelRoute == Screen.Home && currentRoute == Screen.Home
+                        HomeSideHolder.state.pressButton()
+                        if (!onHome) navigator.navigateToRoot(Screen.Home)
+                    },
+                )
+            } else {
+                null
+            }
         val homeBarTabsHeight = homeBarTabsHeight(LocalDensity.current, homeBarNames) // MetroLoop: T40, T48
         val homeBarTabsTarget = if (shouldShowNavigationBar) 1f else 0f // MetroLoop: T40
         // MetroLoop: T40 read the animated value only where layout is measured, never in composition
@@ -1702,6 +1738,7 @@ fun MetrolistApp(
                                                         null
                                                     },
                                                 showNames = homeBarNames, // MetroLoop: T48
+                                                sideButton = homeSideButton, // MetroLoop: T58
                                             )
                                         }
                                     } else {
@@ -2016,7 +2053,9 @@ fun MetrolistApp(
                                                         )
                                                         NavSharedTransitionLayout(Modifier.fillMaxSize(), Alignment.TopCenter) {
                                                             val onBack: () -> Unit = {
-                                                                if (navigator.goBack() &&
+                                                                // MetroLoop: T58 the podcast side's back comes first, whatever the start page
+                                                                if (!(homeSideBackEnabled && HomeSideHolder.state.back()) &&
+                                                                    navigator.goBack() &&
                                                                     !navigationState.topLevelRoute.isVisibleNavigationScreen()
                                                                 ) {
                                                                     val target = resolveAndPersistStartupScreen()
@@ -2039,7 +2078,8 @@ fun MetrolistApp(
                                                                 backState.transitionState is NavigationEventTransitionState.InProgress
                                                             SideEffect {
                                                                 navigationState.containers.backState =
-                                                                    backState.takeIf { navigationMotion.enabled }
+                                                                    // MetroLoop: T58 no pop animation while the side takes back
+                                                                    backState.takeIf { navigationMotion.enabled && !homeSideBackEnabled }
                                                                 if (backInProgress) {
                                                                     input.beginBack()
                                                                 } else {
@@ -2052,6 +2092,10 @@ fun MetrolistApp(
                                                                 onBackCancelled = { input.cancelBack() },
                                                                 onBackCompleted = onBack,
                                                             )
+                                                            // MetroLoop: T58 registered after RootExit's and the scene's own, so it is asked first
+                                                            SideBackHandler(enabled = homeSideBackEnabled && !playerHandlesBack) {
+                                                                HomeSideHolder.state.back()
+                                                            }
                                                             NavDisplay(
                                                                 sceneState = sceneState,
                                                                 navigationEventState = backState,
