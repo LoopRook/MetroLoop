@@ -1062,6 +1062,9 @@ class Settings(
     var metroloopHomePicksJson by blobPreference("metroloopHomePicksJson")
     var metroloopHomeReleasesJson by blobPreference("metroloopHomeReleasesJson")
 
+    // MetroLoop: T56 the podcast side's first-seen store, handled like the two above.
+    var metroloopHomePodcastsJson by blobPreference("metroloopHomePodcastsJson")
+
     var enableSystemWindowFrame by preference(false)
     var minimizeToTrayOnClose by preference(defaultMinimizeToTrayOnClose())
     var desktopTrayToggleOnClick by preference(true)

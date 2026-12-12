@@ -119,6 +119,7 @@ object GlobalYouTube {
             settings.lastHomePageJson = ""
             settings.metroloopHomePicksJson = "" // MetroLoop: T47
             settings.metroloopHomeReleasesJson = ""
+            settings.metroloopHomePodcastsJson = "" // MetroLoop: T56
             innerTube.visitorData = ""
         }
         if (resolvedHl != settings.lastResolvedContentLanguage) {
@@ -126,6 +127,7 @@ object GlobalYouTube {
             settings.lastHomePageJson = ""
             settings.metroloopHomePicksJson = "" // MetroLoop: T47
             settings.metroloopHomeReleasesJson = ""
+            settings.metroloopHomePodcastsJson = "" // MetroLoop: T56
         }
 
         resolvedContentLocale.value = YouTubeLocale(gl = resolvedGl, hl = resolvedHl)

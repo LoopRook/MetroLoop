@@ -77,6 +77,7 @@ private fun clearStoredYouTubeSession() {
     // MetroLoop: T47 the saved picks belong to the account that was cleared.
     runCatching { Settings.shared.metroloopHomePicksJson = "" }
     runCatching { Settings.shared.metroloopHomeReleasesJson = "" }
+    runCatching { Settings.shared.metroloopHomePodcastsJson = "" } // MetroLoop: T56
     Settings.shared.applyStringBatch(
         mapOf(
             "innerTubeCookie" to "",

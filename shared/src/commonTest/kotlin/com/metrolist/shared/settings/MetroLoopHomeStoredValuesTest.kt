@@ -99,7 +99,9 @@ class MetroLoopHomeStoredValuesTest {
         settings.metroLoopHomeTopButtonsB = HomeTopButtons.ICONS_ONLY
         settings.metroLoopHomeMixLookB = HomeMixLook.CUBES
         settings.metroLoopHomeCubeSidesB = HomeCubeSides.COVER_ART
+        settings.metroloopHomePodcastsJson = "{}"
         assertEquals(before, MetroLoopPresets.detect(settings.metroLoopStyleOptions()))
+        assertFalse("metroloopHomePodcastsJson" in METROLOOP_STYLE_KEYS)
         for (key in HOME_KEYS) {
             assertFalse(key in METROLOOP_STYLE_KEYS, key)
         }

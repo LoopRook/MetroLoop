@@ -178,6 +178,7 @@ Merge note: upstream's native repeat-one (`setRepeatOne`, `repeatLoopCount`) nee
 | T48 | Tab names: the `MetroLoopHomeBarNamesKey` import and `metroLoopHomeBarNames` (`Boolean`, default `false`) after `metroLoopHomeOpenedTabs`. New key, no migration, outside the presets. |
 | T49 | Style B page: three imports (`// MetroLoop: T49 style B page keys`) and three properties after `metroLoopHomeBarNames`: `metroLoopHomeTopButtonsB` (`HomeTopButtons`, default `WITH_NAMES`), `metroLoopHomeMixLookB` (`HomeMixLook`, default `NAMES`), `metroLoopHomeCubeSidesB` (`HomeCubeSides`, default `ACRYLIC`). New keys, no migration, outside the presets. |
 | T47 | The day's picks: two `blobPreference` properties after `lastHomePageJson`, `metroloopHomePicksJson` and `metroloopHomeReleasesJson` (the saved day and the release store). Both are new keys, outside the presets, and are added to `largeSettingKeys` in `PlatformSettings.kt`. |
+| T56 | The podcast side: one `blobPreference` property after the T47 pair, `metroloopHomePodcastsJson` (the podcast first-seen store). A new key, outside the presets, also added to `largeSettingKeys` in `PlatformSettings.kt`. |
 
 ### T49: style B page (other upstream hooks)
 
@@ -209,6 +210,19 @@ The side rules are MetroLoop's own (`shared/.../ui/metroloop/home/b/HomeSide.kt`
 | `androidApp/.../ui/MetrolistApp.kt` | Four string imports, four class imports (one an alias, `SideBackHandler`), the block that builds `homeSideButton` and `homeSideBackEnabled` (after `homeBarNames`), `sideButton = homeSideButton` in the `HomeBar` call, a `SideBackHandler` registered after the scene's own handler, the side's back first in the scene's `onBack`, and the predictive back state off while it applies (all `// MetroLoop: T58`) | The bar gets a Podcasts/Music button only with style B and podcasts not hidden. It closes opened pages (`navigateToRoot(Screen.Home)`) and goes to the side it names. Back on the podcast side returns to music before anything else. |
 
 `HomeBar.kt` is MetroLoop's own file: it gained `HomeBarSideButton` and an optional `sideButton` parameter (default null), so nothing changes without a button.
+
+### T56: podcast picks (upstream hooks)
+
+The picks and service are in `shared/.../ui/metroloop/home/podcasts/`; only the saved text and one parser parameter are touched outside it. Search the files for `// MetroLoop: T56`.
+
+| File | Hook |
+|---|---|
+| `settings/PlatformSettings.kt` | `metroloopHomePodcastsJson` in `largeSettingKeys`, so the first-seen store is a whole file, not a preference. |
+| `settings/Settings.kt` | The `blobPreference("metroloopHomePodcastsJson")` property after the T47 pair. |
+| `api/YouTubePodcastParser.kt` | `SongItem.toEpisodeItem` takes an optional `publishDateText` and copies it into the `EpisodeItem`. A `SongItem` carries no date, so only a caller that already knows the text can pass it; rows that arrive as `EpisodeItem` keep their own date. |
+| `auth/YouTubeSession.kt` | `clearStoredYouTubeSession` clears `metroloopHomePodcastsJson` beside the T47 picks, because the store belongs to the account that was cleared. |
+| `state/GlobalYouTube.kt` | `applyContentRegion` clears `metroloopHomePodcastsJson` in both resets (country and language) where the T47 picks are cleared. |
+| `viewmodels/HomeViewModel.kt` | The session-change branch and `invalidateCacheForLocaleChange` clear `metroloopHomePodcastsJson` beside the T47 picks. |
 
 ### `shared/src/commonMain/kotlin/com/metrolist/shared/ui/components/BottomSheet.kt` (MetroLoop morph, sheetOverlay, T40)
 
