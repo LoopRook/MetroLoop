@@ -12,6 +12,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -71,9 +73,13 @@ private const val HEADING_TOP = 54f
 private const val HELP_TOP = 92f
 private const val WEB_TOP = 142f
 
-/** The name under a cover: 134 and 200 in the 124 cover's own space, so about 14 sp and 120 wide once scaled by 0.6. */
+/**
+ * The name under a cover is 120 design units wide and about 14 sp on screen (measurements section 7). It is drawn
+ * inside the cover's 0.6 scale, so it needs [LABEL_RAW_WIDTH] of room in the cover's own space.
+ */
+private const val LABEL_WIDTH = 120f
+private const val LABEL_RAW_WIDTH = LABEL_WIDTH / WEB_AROUND_SCALE
 private const val LABEL_TOP = 134f
-private const val LABEL_WIDTH = 200f
 private const val LABEL_SP = 23f
 
 private const val LINE_ALPHA = 0.26f
@@ -94,6 +100,8 @@ private val NodeShadow = 14.dp
 /** The covers that are drawn now, including ones that are fading out. */
 private class WebNodeMotion(
     val artistId: String,
+    /** Kept here, not looked up in the newest stop, so a cover that is leaving still draws while it fades. */
+    val artist: ArtistItem?,
     x: Float,
     y: Float,
     scale: Float,
@@ -122,7 +130,7 @@ fun HomeBWeb(
     val stop = state.web ?: return
     val nodes = remember(stop) { webNodes(stop) }
     val artists = remember(stop) { (listOf(stop.centre) + stop.around).associateBy { it.id } }
-    val motions = rememberWebMotions(nodes, LocalHomeBAnimations.current)
+    val motions = rememberWebMotions(nodes, artists, LocalHomeBAnimations.current)
     val centreId = nodes.firstOrNull { it.centre }?.artistId
     val pxPerDesign = LocalDensity.current.density * metrics.scale
     val nodeSize = metrics.dp(WEB_NODE_SIZE)
@@ -169,7 +177,7 @@ fun HomeBWeb(
             // The middle cover is drawn last, over the others.
             motions.sortedBy { if (it.artistId == centreId) 1 else 0 }.forEach { motion ->
                 key(motion.artistId) {
-                    WebCover(motion, artists[motion.artistId], look, nodeSize, pxPerDesign, metrics) { artist ->
+                    WebCover(motion, look, nodeSize, pxPerDesign, metrics) { artist ->
                         if (motion.artistId == centreId) actions.openArtist(artist.id) else actions.goTo(artist)
                     }
                 }
@@ -209,18 +217,21 @@ private fun WebLines(
 @Composable
 private fun WebCover(
     motion: WebNodeMotion,
-    artist: ArtistItem?,
     look: HomeLook,
     nodeSize: Dp,
     pxPerDesign: Float,
     metrics: HomeBMetrics,
     onTap: (ArtistItem) -> Unit,
 ) {
-    if (artist == null) return
+    val artist = motion.artist ?: return
     val openLabel = stringResource(Res.string.metroloop_homeb_web_open_artist, artist.title)
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
-    val press by animateFloatAsState(if (pressed) PRESS_SCALE else 1f, tween(PRESS_MS), label = "webNodePress")
+    val press by animateFloatAsState(
+        targetValue = if (pressed) PRESS_SCALE else 1f,
+        animationSpec = if (LocalHomeBAnimations.current) tween(PRESS_MS) else snap(),
+        label = "webNodePress",
+    )
     val shadow = homeBShadow(look)
     Box(
         Modifier
@@ -269,9 +280,9 @@ private fun WebCover(
                 modifier =
                     Modifier
                         .offset(
-                            x = metrics.dp((WEB_NODE_SIZE - LABEL_WIDTH) / 2f),
+                            x = metrics.dp((WEB_NODE_SIZE - LABEL_RAW_WIDTH) / 2f),
                             y = metrics.dp(LABEL_TOP),
-                        ).width(metrics.dp(LABEL_WIDTH))
+                        ).requiredWidth(metrics.dp(LABEL_RAW_WIDTH))
                         // The cover already says "Open <artist>"; the name under it must not be read twice.
                         .clearAndSetSemantics { },
                 color = look.ink,
@@ -294,12 +305,14 @@ private fun WebCover(
 @Composable
 private fun rememberWebMotions(
     targets: List<WebNode>,
+    artists: Map<String, ArtistItem>,
     animationsOn: Boolean,
 ): List<WebNodeMotion> {
     val motions =
         remember {
             targets.mapTo(mutableStateListOf()) { node ->
-                WebNodeMotion(node.artistId, node.x, node.y, node.scale, 1f).also { it.around = !node.centre }
+                WebNodeMotion(node.artistId, artists[node.artistId], node.x, node.y, node.scale, 1f)
+                    .also { it.around = !node.centre }
             }
         }
     LaunchedEffect(targets, animationsOn) {
@@ -314,7 +327,8 @@ private fun rememberWebMotions(
         for (target in targets) {
             val known = motions.firstOrNull { it.artistId == target.artistId }
             val motion =
-                known ?: WebNodeMotion(target.artistId, WEB_CENTRE_X, WEB_CENTRE_Y, ENTER_SCALE, 0f).also { motions += it }
+                known ?: WebNodeMotion(target.artistId, artists[target.artistId], WEB_CENTRE_X, WEB_CENTRE_Y, ENTER_SCALE, 0f)
+                    .also { motions += it }
             motion.around = !target.centre
             launch { motion.moveTo(target, animationsOn) }
         }

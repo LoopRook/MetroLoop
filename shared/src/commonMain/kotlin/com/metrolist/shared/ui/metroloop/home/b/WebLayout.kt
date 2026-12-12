@@ -28,8 +28,10 @@ const val WEB_NODE_SIZE = 124f
 internal const val WEB_CENTRE_X = 196f
 internal const val WEB_CENTRE_Y = 184f
 
+/** How big the covers around the middle are; their names are drawn inside this scale. */
+internal const val WEB_AROUND_SCALE = 0.6f
+
 private const val CENTRE_SCALE = 1.22f
-private const val AROUND_SCALE = 0.6f
 
 /** Where the covers around the middle go, in the order the picks list them: above, right, below right, below left, left. */
 private val AroundPlaces =
@@ -55,7 +57,7 @@ fun webNodes(stop: WebStop): List<WebNode> {
         if (out.size > AroundPlaces.size) break
         if (artist.id.isBlank() || !seen.add(artist.id)) continue
         val (x, y) = AroundPlaces[out.size - 1]
-        out += WebNode(artist.id, x, y, AROUND_SCALE, centre = false)
+        out += WebNode(artist.id, x, y, WEB_AROUND_SCALE, centre = false)
     }
     return out
 }
