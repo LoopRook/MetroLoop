@@ -20,6 +20,7 @@ import com.metrolist.shared.settings.HomeStyle
 import com.metrolist.shared.settings.Settings
 import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -169,10 +170,14 @@ class HomePicks(
     private val memory = Any()
     private val pageLocks = HashMap<String, Mutex>()
     private val pageCache = HashMap<String, ArtistPageResult>()
+
+    /** One radio request at a time per leader: a tap waits for preparation's answer instead of asking again. */
+    private val radioCalls = HashMap<String, CompletableDeferred<RadioAnswer>>()
     private var cacheKey: CacheKey? = null
     private val epochs = HashMap<String, Int>()
     private val failedAt = HashMap<String, Long>()
     private var refreshing = false
+    private var quiet = false
 
     init {
         // A blocked artist must leave the picks at once, also while a refresh is running and the page stays open.
@@ -275,6 +280,7 @@ class HomePicks(
         val live = Ask(source.account(), contentLanguage(settings), today)
         ensurePageCache(live)
         setRefreshing(true)
+        setQuiet(false)
         try {
             var previous: SavedPicks? = null
             var record: SavedPicks? = null
@@ -396,11 +402,18 @@ class HomePicks(
                 }
             }
 
-            refreshReleases(facts, ask, now)
-            prepareOtherMixes(facts, ask, now)
+            publishKnownReleases(facts, ask)
+            setQuiet(true)
             stateLock.withLock { readSaved()?.let { publish(filterSaved(it, facts = null), loading = false) } }
+
+            // The page is complete and no longer loading: preparation and the check go on quietly, together.
+            coroutineScope {
+                launch { prepareOtherMixes(facts, ask, now) }
+                launch { refreshReleases(facts, ask, now) }
+            }
         } finally {
             setRefreshing(false)
+            setQuiet(false)
         }
     }
 
@@ -440,6 +453,7 @@ class HomePicks(
     ) {
         val tried = HashSet<String>()
         while (true) {
+            if (settings.metroLoopHomeStyle == HomeStyle.METROLIST) return
             val current = currentRecord() ?: return
             if (!askMatches(current, ask)) return
             val leader =
@@ -671,6 +685,28 @@ class HomePicks(
         rememberSimilar(similar)
     }
 
+    /** Releases the store already knows, so the page can show them without waiting for today's check. */
+    private suspend fun publishKnownReleases(
+        facts: ListeningFacts,
+        ask: Ask,
+    ) {
+        val releases = knownReleases(releaseStoreFor(ask), facts, ask)
+        commit { record ->
+            if (!askMatches(record, ask)) return@commit null
+            record.copy(releases = releases)
+        }
+    }
+
+    private suspend fun knownReleases(
+        store: ReleaseStore,
+        facts: ListeningFacts,
+        ask: Ask,
+    ): List<NewRelease> {
+        val leaders = currentRecord()?.leaders.orEmpty()
+        return newThisWeek(store, facts, similarForReleases(), ask.day)
+            .filter { albumAllowed(it.album) && releaseReasonAllowed(it, facts, leaders) }
+    }
+
     private suspend fun refreshReleases(
         facts: ListeningFacts,
         ask: Ask,
@@ -698,10 +734,7 @@ class HomePicks(
             if (pages % STORE_PAGES_PER_WRITE == 0) saveStoreFor(store, ask)
         }
         saveStoreFor(store, ask)
-        val leaders = currentRecord()?.leaders.orEmpty()
-        val releases =
-            newThisWeek(store, facts, similarForReleases(), ask.day)
-                .filter { albumAllowed(it.album) && releaseReasonAllowed(it, facts, leaders) }
+        val releases = knownReleases(store, facts, ask)
         commit { record ->
             if (!askMatches(record, ask)) return@commit null
             record.copy(
@@ -909,7 +942,7 @@ class HomePicks(
     private suspend fun savePublished(saved: SavedPicks) {
         val shown = filterSaved(saved, facts = null)
         save(shown)
-        publish(shown, loading = isRefreshing())
+        publish(shown, loading = isRefreshing() && !isQuiet())
     }
 
     private fun publish(
@@ -966,6 +999,13 @@ class HomePicks(
         synchronized(memory) { refreshing = value }
     }
 
+    /** True once the page has everything visible: later commits publish without turning the page back to loading. */
+    private fun isQuiet(): Boolean = synchronized(memory) { quiet }
+
+    private fun setQuiet(value: Boolean) {
+        synchronized(memory) { quiet = value }
+    }
+
     private fun epoch(key: String): Int = synchronized(memory) { epochs[key] ?: 0 }
 
     private fun bumpEpoch(key: String): Int =
@@ -981,6 +1021,7 @@ class HomePicks(
             failedAt.clear()
             pageCache.clear()
             pageLocks.clear()
+            radioCalls.clear()
             cacheKey = null
         }
 
@@ -1010,6 +1051,7 @@ class HomePicks(
             if (cacheKey != key) {
                 pageCache.clear()
                 pageLocks.clear()
+                radioCalls.clear()
                 cacheKey = key
             }
         }
@@ -1060,11 +1102,24 @@ class HomePicks(
     ): RadioAnswer {
         val key = "radio:$id"
         if (cooling(key, now)) return RadioAnswer(emptyList(), good = false)
-        val result = answering { request { source.artistRadio(id) } }
-        val songs = result.getOrNull().orEmpty().let(::playable)
-        val good = result.isSuccess && songs.isNotEmpty()
-        if (good) clearFailure(key) else recordFailure(key, now)
-        return RadioAnswer(songs, good)
+        val mine = CompletableDeferred<RadioAnswer>()
+        val shared =
+            synchronized(memory) {
+                radioCalls[id] ?: mine.also { radioCalls[id] = it }
+            }
+        if (shared !== mine) return shared.await()
+        try {
+            val result = answering { request { source.artistRadio(id) } }
+            val songs = result.getOrNull().orEmpty().let(::playable)
+            val good = result.isSuccess && songs.isNotEmpty()
+            if (good) clearFailure(key) else recordFailure(key, now)
+            return RadioAnswer(songs, good).also { mine.complete(it) }
+        } catch (e: Throwable) {
+            mine.completeExceptionally(e)
+            throw e
+        } finally {
+            synchronized(memory) { if (radioCalls[id] === mine) radioCalls.remove(id) }
+        }
     }
 
     private suspend fun homeSections(now: Long): Result<List<HomeSection>> {
