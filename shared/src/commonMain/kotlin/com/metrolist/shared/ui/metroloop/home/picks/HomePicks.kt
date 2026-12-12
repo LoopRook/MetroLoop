@@ -397,6 +397,7 @@ class HomePicks(
             }
 
             refreshReleases(facts, ask, now)
+            prepareOtherMixes(facts, ask, now)
             stateLock.withLock { readSaved()?.let { publish(filterSaved(it, facts = null), loading = false) } }
         } finally {
             setRefreshing(false)
@@ -425,6 +426,30 @@ class HomePicks(
         commit { current ->
             if (!askMatches(current, ask) || MADE_LEADERS in current.made) return@commit null
             current.copy(leaders = mixLeaders(facts), made = current.made + MADE_LEADERS)
+        }
+    }
+
+    /**
+     * Builds every other leader's mix once, one leader at a time, after the rest of the day is done: the chosen leader
+     * skips nothing, and a leader whose radio failed stays for [lead] to try again.
+     */
+    private suspend fun prepareOtherMixes(
+        facts: ListeningFacts,
+        ask: Ask,
+        now: Long,
+    ) {
+        val tried = HashSet<String>()
+        while (true) {
+            val current = currentRecord() ?: return
+            if (!askMatches(current, ask)) return
+            val leader =
+                current.leaders.firstOrNull {
+                    it.id != current.leaderId && it.id !in current.mixSettled && it.id !in tried
+                } ?: return
+            tried += leader.id
+            val radio = radioFor(leader.id, now)
+            val mix = buildMix(leader, current.leaders, facts, radio.songs, ask.day, offline = false)
+            commitPreparedMix(ask, leader.id, mix, radio.good)
         }
     }
 
@@ -478,6 +503,22 @@ class HomePicks(
                 mixes = mixes,
                 mixSettled = mixSettled,
             )
+        }
+    }
+
+    private suspend fun commitPreparedMix(
+        ask: Ask,
+        leaderId: String,
+        mix: YourMix?,
+        settled: Boolean,
+    ) {
+        commit { current ->
+            if (!askMatches(current, ask)) return@commit null
+            if (current.leaders.none { it.id == leaderId }) return@commit null
+            if (leaderId in current.mixSettled) return@commit null
+            val mixes = if (mix == null) current.mixes else current.mixes + (leaderId to mix)
+            val mixSettled = if (settled) current.mixSettled + leaderId else current.mixSettled
+            current.copy(mixes = mixes, mixSettled = mixSettled)
         }
     }
 

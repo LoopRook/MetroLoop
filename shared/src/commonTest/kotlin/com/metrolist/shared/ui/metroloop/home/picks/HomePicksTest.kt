@@ -117,6 +117,133 @@ class HomePicksTest {
         }
 
     @Test
+    fun otherLeadersAreReadyAfterRefresh() =
+        runTest {
+            configureRealistic()
+            picks.refresh()
+            val leaders = picks.state.value.leaders
+            assertTrue(leaders.size > 1, "there are other leaders to prepare")
+            assertEquals(
+                leaders.map { it.id }.toSet(),
+                savedPicks().mixSettled,
+                "every leader's mix is settled by the refresh",
+            )
+            val radioCalls = source.calls.count { it.startsWith("radio:") }
+
+            leaders.forEach { leader ->
+                picks.lead(leader.id)
+                assertEquals(
+                    leader.id,
+                    picks.state.value.mix
+                        ?.leaderId,
+                )
+                assertNotNull(
+                    picks.state.value.mix
+                        ?.songs
+                        ?.lastOrNull(),
+                    "the leader's mix shows at once",
+                )
+            }
+
+            assertEquals(radioCalls, source.calls.count { it.startsWith("radio:") }, "a ready leader is not fetched again")
+        }
+
+    @Test
+    fun preparedMixesStayForTheDay() =
+        runTest {
+            configureRealistic()
+            picks.refresh()
+            val leaders = picks.state.value.leaders
+            val radioCalls = source.calls.count { it.startsWith("radio:") }
+            assertEquals(
+                leaders.map { it.id }.toSet(),
+                savedPicks().mixes.keys,
+                "the saved day holds each leader's mix by ID",
+            )
+
+            val restarted = newPicks()
+            restarted.refresh()
+
+            assertEquals(radioCalls, source.calls.count { it.startsWith("radio:") }, "a restart on the same day refetches no mix")
+            leaders.forEach { leader ->
+                restarted.lead(leader.id)
+                assertEquals(
+                    leader.id,
+                    restarted.state.value.mix
+                        ?.leaderId,
+                )
+            }
+            assertEquals(radioCalls, source.calls.count { it.startsWith("radio:") })
+        }
+
+    @Test
+    fun preparingMixesKeepsToThreeRequests() =
+        runTest {
+            configureRealistic()
+            source.delayMs = 5
+            picks.refresh()
+
+            assertTrue(source.maxInFlight <= 3, "at most three requests at once, saw ${source.maxInFlight}")
+            assertTrue(
+                source.calls.count { it.startsWith("radio:") } >= picks.state.value.leaders.size,
+                "preparing asked for every leader's radio",
+            )
+            assertEquals(
+                picks.state.value.leaders
+                    .map { it.id }
+                    .toSet(),
+                savedPicks().mixSettled,
+            )
+        }
+
+    @Test
+    fun aFailedLeaderIsTriedAgainOnLead() =
+        runTest {
+            configureRealistic()
+            val dayLeader = assertNotNull(leaderOfTheDay(mixLeaders(richFacts()), LocalDate(2026, 12, 10)))
+            val target = mixLeaders(richFacts()).first { it.id != dayLeader.id }
+            source.radios[target.id] = emptyList()
+            picks.refresh()
+
+            assertFalse(target.id in savedPicks().mixSettled, "a failed radio leaves the leader unsettled")
+            assertEquals(1, source.calls.count { it == "radio:${target.id}" }, "preparing tried the failed leader once")
+
+            picks.lead(target.id)
+            assertEquals(
+                target.id,
+                picks.state.value.mix
+                    ?.leaderId,
+            )
+            assertEquals(1, source.calls.count { it == "radio:${target.id}" }, "a failed radio is not asked again at once")
+
+            now += 31.minutes
+            picks.lead(target.id)
+            assertEquals(2, source.calls.count { it == "radio:${target.id}" }, "lead retries the failed leader later")
+        }
+
+    @Test
+    fun cancellingRefreshStopsPreparing() =
+        runTest {
+            configureRealistic()
+            val dayLeader = assertNotNull(leaderOfTheDay(mixLeaders(richFacts()), LocalDate(2026, 12, 10)))
+            val leaders = mixLeaders(richFacts())
+            val target = leaders.first { it.id != dayLeader.id }
+            val later = leaders.filter { it.id != dayLeader.id && it.id != target.id }
+            val gate = gate("radio:${target.id}")
+            val job = launch { picks.refresh() }
+            runCurrent()
+
+            assertEquals(1, source.calls.count { it == "radio:${target.id}" }, "preparing reached the gate")
+            job.cancelAndJoin()
+            gate.complete(Unit)
+            runCurrent()
+
+            assertTrue(later.none { it.id in savedPicks().mixSettled }, "no later leader was prepared after the cancel")
+            assertTrue(later.none { leader -> source.calls.count { it == "radio:${leader.id}" } > 0 })
+            assertFalse(target.id in savedPicks().mixSettled)
+        }
+
+    @Test
     fun blockedAfterSavingIsGone() =
         runTest {
             configureRealistic()
@@ -711,8 +838,11 @@ class HomePicksTest {
     fun aFailedRadioForATappedLeaderIsRetriedLater() =
         runTest {
             configureRealistic()
-            picks.refresh()
             source.radios["UCleader2"] = emptyList()
+            picks.refresh()
+            assertFalse("UCleader2" in savedPicks().mixSettled)
+            assertEquals(1, source.calls.count { it == "radio:UCleader2" }, "preparing tried the failed leader once")
+
             picks.lead("UCleader2")
             assertEquals(
                 "UCleader2",
