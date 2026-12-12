@@ -57,7 +57,7 @@ fun Modifier.homeBBackground(
     }
 
 /** An elliptical glow: [color] at the centre fading to nothing at [stop] of the radii. */
-private fun DrawScope.ellipseGlow(
+internal fun DrawScope.ellipseGlow(
     color: Color,
     cx: Float,
     cy: Float,
