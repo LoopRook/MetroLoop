@@ -29,6 +29,28 @@ fun giantOffset(
     return noNegZero(-pos)
 }
 
+/** Picture parallax offset (design units) for card [index] at horizontal [scroll]; moves slower than the finger. */
+fun slabPictureShift(
+    index: Int,
+    scroll: Float,
+    pitch: Float = NEW_SLAB_PITCH,
+): Float {
+    if (pitch <= 0f) return 0f
+    val o = index - scroll / pitch
+    return noNegZero(-o * PICTURE_SHIFT)
+}
+
+/** Caption parallax offset (design units) for card [index] at horizontal [scroll]; moves faster than the finger. */
+fun slabCaptionShift(
+    index: Int,
+    scroll: Float,
+    pitch: Float = NEW_SLAB_PITCH,
+): Float {
+    if (pitch <= 0f) return 0f
+    val o = index - scroll / pitch
+    return noNegZero(o * CAPTION_SHIFT)
+}
+
 /**
  * Per-card parallax offsets (picture, caption) in design units at horizontal [scroll]. The picture moves slower than
  * the finger and the caption moves faster.
@@ -37,10 +59,6 @@ fun slabShift(
     index: Int,
     scroll: Float,
     pitch: Float = NEW_SLAB_PITCH,
-): Pair<Float, Float> {
-    if (pitch <= 0f) return 0f to 0f
-    val o = index - scroll / pitch
-    return noNegZero(-o * PICTURE_SHIFT) to noNegZero(o * CAPTION_SHIFT)
-}
+): Pair<Float, Float> = slabPictureShift(index, scroll, pitch) to slabCaptionShift(index, scroll, pitch)
 
 private fun noNegZero(value: Float): Float = if (value == 0f) 0f else value

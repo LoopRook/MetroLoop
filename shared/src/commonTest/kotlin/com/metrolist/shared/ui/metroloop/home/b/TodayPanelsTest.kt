@@ -88,4 +88,62 @@ class TodayPanelsTest {
         assertFalse(shortFit.ellipsize)
         assertTrue(shortFit.sp <= panel1.titleSp)
     }
+
+    @Test
+    fun narrowScreenAtLargeTextDropsTitleToOneLine() {
+        val fontScale = 1.3f
+        val narrowScale = homeBMetrics(320f).scale
+        val panel1 = todayPanels(listOf(nearPick)).single()
+
+        fun fakeMeasure(
+            title: String,
+            widthDp: Float,
+            sp: Float,
+            maxLines: Int,
+            lineHeightFactor: Float,
+        ): TitleMeasure {
+            val lineH = sp * lineHeightFactor * fontScale
+            val charsPerLine = (widthDp / (sp * fontScale * 0.58f)).toInt().coerceAtLeast(1)
+            val neededLines = (title.length + charsPerLine - 1) / charsPerLine
+            val drawnLines = neededLines.coerceAtMost(maxLines)
+            return TitleMeasure(height = drawnLines * lineH, overflow = neededLines > maxLines)
+        }
+
+        // Panel 1 on 320 dp at 1.3x text with a three-line reason: two 16 sp lines would overlap the reason.
+        val reasonHeight3 = 11.5f * 1.35f * fontScale * 3f
+        val panelAvailable = (panel1.h - panel1.picture - 15f - 9f - 4f) * narrowScale - reasonHeight3
+        val panelOneLineFloor = PANEL_TITLE_MIN_SP * 0.92f * fontScale
+        val panelWidth = (panel1.w - 40f - 16f) * narrowScale
+        val panelFit =
+            fitTitleForBudget(panel1.titleSp, PANEL_TITLE_MIN_SP, 1f, PANEL_TITLE_MAX_LINES, panelAvailable, panelOneLineFloor) { sp, max ->
+                fakeMeasure("Second Window Extended", panelWidth, sp, max, 0.92f)
+            }
+        assertEquals(PANEL_TITLE_MIN_SP, panelFit.sp)
+        assertEquals(1, panelFit.maxLines)
+        assertTrue(panelFit.ellipsize)
+        assertTrue(panelFit.maxLines * panelOneLineFloor <= panelAvailable)
+
+        // New-this-week caption on 320 dp at 1.3x text with a two-line reason: drops to one line cleanly.
+        val capReasonHeight2 = 11.5f * 1.3f * fontScale * 2f
+        val capAvailable = (116f - 14f - 12f - 4f) * narrowScale - capReasonHeight2
+        val capOneLineFloor = 16f * 0.98f * fontScale
+        val capWidth = (196f - 30f) * narrowScale
+        val capFit =
+            fitTitleForBudget(25f, 16f, 1f, 2, capAvailable, capOneLineFloor) { sp, max ->
+                fakeMeasure("A Very Long Release Title", capWidth, sp, max, 0.98f)
+            }
+        assertEquals(16f, capFit.sp)
+        assertEquals(1, capFit.maxLines)
+        assertTrue(capFit.ellipsize)
+        assertTrue(capFit.maxLines * capOneLineFloor <= capAvailable)
+
+        // At 392 dp design width with 1.3x text, Panel 1 still has vertical budget for two lines.
+        val wideAvailable = (panel1.h - panel1.picture - 15f - 9f - 4f) - reasonHeight3
+        val wideFit =
+            fitTitleForBudget(panel1.titleSp, PANEL_TITLE_MIN_SP, 1f, PANEL_TITLE_MAX_LINES, wideAvailable, panelOneLineFloor) { sp, max ->
+                fakeMeasure("Second Window", panel1.w - 56f, sp, max, 0.92f)
+            }
+        assertEquals(2, wideFit.maxLines)
+        assertTrue(wideFit.maxLines * panelOneLineFloor <= wideAvailable)
+    }
 }

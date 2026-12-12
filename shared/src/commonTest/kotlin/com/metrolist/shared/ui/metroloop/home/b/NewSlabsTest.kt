@@ -28,5 +28,10 @@ class NewSlabsTest {
         assertEquals(0f to 0f, slabShift(1, 338f))
         assertEquals(20f to -46f, slabShift(0, 338f))
         assertEquals(0f to 0f, slabShift(0, 0f))
+
+        assertEquals(-20f, slabPictureShift(1, 0f))
+        assertEquals(46f, slabCaptionShift(1, 0f))
+        assertEquals(0f.toBits(), slabPictureShift(1, 338f).toBits())
+        assertEquals(0f.toBits(), slabCaptionShift(1, 338f).toBits())
     }
 }

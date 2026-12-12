@@ -92,7 +92,8 @@ private const val PANEL_BACK_PIC_GAP = 8f
 private const val DETAIL_GAP_NEAR = 9f
 private const val DETAIL_GAP_DEEPER = 10f
 private const val TEXT_PIC_CLEARANCE = 4f
-private const val TITLE_MAX_LINES = 2
+private const val TITLE_STEP_SP = 1f
+private const val TITLE_LINE_HEIGHT_FACTOR = 0.92f
 private const val DETAIL_MAX_LINES = 3
 
 private val PanelClipShape = RoundedCornerShape(2.dp)
@@ -236,9 +237,17 @@ private fun TodayPanelCard(
                         val gap = if (spot.kind == PickKind.SOMEWHERE_NEAR) DETAIL_GAP_NEAR else DETAIL_GAP_DEEPER
                         metrics.dp(spot.h - spot.picture - PANEL_PAD_TOP - gap - TEXT_PIC_CLEARANCE).roundToPx() - detailHeightPx
                     }
-                }.coerceAtLeast(with(density) { (PANEL_TITLE_MIN_SP * 0.92f).sp.roundToPx() })
+                }.coerceAtLeast(0).toFloat()
+            val oneLineFloorPx = with(density) { (PANEL_TITLE_MIN_SP * TITLE_LINE_HEIGHT_FACTOR).sp.toPx() }
 
-            fitPanelTitle(spot) { sp ->
+            fitTitleForBudget(
+                maxSp = spot.titleSp,
+                minSp = PANEL_TITLE_MIN_SP,
+                stepSp = TITLE_STEP_SP,
+                maxLines = PANEL_TITLE_MAX_LINES,
+                availableHeight = availableTitleHeightPx,
+                oneLineFloorHeight = oneLineFloorPx,
+            ) { sp, maxLines ->
                 val result =
                     textMeasurer.measure(
                         text = pick.item.title,
@@ -248,13 +257,13 @@ private fun TodayPanelCard(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = sp.sp,
                                 letterSpacing = (-0.05).em,
-                                lineHeight = (sp * 0.92f).sp,
+                                lineHeight = (sp * TITLE_LINE_HEIGHT_FACTOR).sp,
                             ),
-                        maxLines = TITLE_MAX_LINES,
+                        maxLines = maxLines,
                         overflow = TextOverflow.Ellipsis,
                         constraints = Constraints(maxWidth = titleMaxWidthPx),
                     )
-                !result.hasVisualOverflow && result.size.height <= availableTitleHeightPx
+                TitleMeasure(height = result.size.height.toFloat(), overflow = result.hasVisualOverflow)
             }
         }
 
@@ -298,9 +307,9 @@ private fun TodayPanelCard(
                     fontWeight = FontWeight.Bold,
                     fontSize = fittedTitle.sp.sp,
                     letterSpacing = (-0.05).em,
-                    lineHeight = (fittedTitle.sp * 0.92f).sp,
-                    maxLines = TITLE_MAX_LINES,
-                    overflow = TextOverflow.Ellipsis,
+                    lineHeight = (fittedTitle.sp * TITLE_LINE_HEIGHT_FACTOR).sp,
+                    maxLines = fittedTitle.maxLines,
+                    overflow = if (fittedTitle.ellipsize) TextOverflow.Ellipsis else TextOverflow.Clip,
                     modifier =
                         Modifier
                             .align(Alignment.TopStart)
@@ -342,9 +351,9 @@ private fun TodayPanelCard(
                         fontWeight = FontWeight.Bold,
                         fontSize = fittedTitle.sp.sp,
                         letterSpacing = (-0.05).em,
-                        lineHeight = (fittedTitle.sp * 0.92f).sp,
-                        maxLines = TITLE_MAX_LINES,
-                        overflow = TextOverflow.Ellipsis,
+                        lineHeight = (fittedTitle.sp * TITLE_LINE_HEIGHT_FACTOR).sp,
+                        maxLines = fittedTitle.maxLines,
+                        overflow = if (fittedTitle.ellipsize) TextOverflow.Ellipsis else TextOverflow.Clip,
                     )
                     Spacer(Modifier.height(metrics.dp(gap)))
                     Text(

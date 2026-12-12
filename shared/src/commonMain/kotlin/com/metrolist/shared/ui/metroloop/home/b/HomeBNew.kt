@@ -96,6 +96,7 @@ private const val CAP_TITLE_MAX_SP = 25f
 private const val CAP_TITLE_MIN_SP = 16f
 private const val CAP_TITLE_STEP_SP = 1f
 private const val CAP_TITLE_MAX_LINES = 2
+private const val CAP_TITLE_LINE_HEIGHT_FACTOR = 0.98f
 private const val CAP_REASON_MAX_LINES = 2
 private const val CAP_TEXT_GAP = 4f
 private const val LIT_RADIUS = 130f
@@ -262,7 +263,7 @@ private fun NewReleaseSlab(
             )
         }
     val capInnerWidthPx = with(density) { metrics.dp(CAP_WIDTH - CAP_PAD_X * 2f).roundToPx().coerceAtLeast(1) }
-    val titleSp =
+    val fittedTitle =
         remember(release.album.title, reason, capInnerWidthPx, density.density, density.fontScale, fontFamily) {
             val reasonHeightPx =
                 textMeasurer
@@ -276,9 +277,17 @@ private fun NewReleaseSlab(
             val availableTitleHeightPx =
                 with(density) {
                     metrics.dp(CAP_HEIGHT - CAP_PAD_TOP - CAP_PAD_BOTTOM - CAP_TEXT_GAP).roundToPx() - reasonHeightPx
-                }.coerceAtLeast(with(density) { (CAP_TITLE_MIN_SP * 0.98f).sp.roundToPx() })
+                }.coerceAtLeast(0).toFloat()
+            val oneLineFloorPx = with(density) { (CAP_TITLE_MIN_SP * CAP_TITLE_LINE_HEIGHT_FACTOR).sp.toPx() }
 
-            fitTextSize(CAP_TITLE_MAX_SP, CAP_TITLE_MIN_SP, CAP_TITLE_STEP_SP) { sp ->
+            fitTitleForBudget(
+                maxSp = CAP_TITLE_MAX_SP,
+                minSp = CAP_TITLE_MIN_SP,
+                stepSp = CAP_TITLE_STEP_SP,
+                maxLines = CAP_TITLE_MAX_LINES,
+                availableHeight = availableTitleHeightPx,
+                oneLineFloorHeight = oneLineFloorPx,
+            ) { sp, maxLines ->
                 val result =
                     textMeasurer.measure(
                         text = release.album.title,
@@ -288,13 +297,13 @@ private fun NewReleaseSlab(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = sp.sp,
                                 letterSpacing = (-0.045).em,
-                                lineHeight = (sp * 0.98f).sp,
+                                lineHeight = (sp * CAP_TITLE_LINE_HEIGHT_FACTOR).sp,
                             ),
-                        maxLines = CAP_TITLE_MAX_LINES,
+                        maxLines = maxLines,
                         overflow = TextOverflow.Ellipsis,
                         constraints = Constraints(maxWidth = capInnerWidthPx),
                     )
-                !result.hasVisualOverflow && result.size.height <= availableTitleHeightPx
+                TitleMeasure(height = result.size.height.toFloat(), overflow = result.hasVisualOverflow)
             }
         }
 
@@ -351,7 +360,7 @@ private fun NewReleaseSlab(
                         .align(Alignment.Center)
                         .requiredSize(width = metrics.dp(SLAB_IMAGE_WIDTH), height = metrics.dp(SLAB_PIC_SIZE))
                         .graphicsLayer {
-                            val shift = slabShift(index, stripScroll()).first.coerceIn(-SLAB_IMAGE_SLACK, SLAB_IMAGE_SLACK)
+                            val shift = slabPictureShift(index, stripScroll()).coerceIn(-SLAB_IMAGE_SLACK, SLAB_IMAGE_SLACK)
                             translationX = shift * pxPerUnit
                         },
             )
@@ -363,7 +372,7 @@ private fun NewReleaseSlab(
                 .align(Alignment.BottomStart)
                 .padding(bottom = metrics.dp(CAP_BOTTOM))
                 .graphicsLayer {
-                    translationX = slabShift(index, stripScroll()).second * pxPerUnit
+                    translationX = slabCaptionShift(index, stripScroll()) * pxPerUnit
                 }.size(width = metrics.dp(CAP_WIDTH), height = metrics.dp(CAP_HEIGHT))
                 .shadow(elevation = 12.dp, shape = SlabShape, clip = false, ambientColor = CapShadow, spotColor = CapShadow)
                 .background(look.panel, SlabShape)
@@ -394,11 +403,11 @@ private fun NewReleaseSlab(
                     color = CapTitleInk,
                     fontFamily = fontFamily,
                     fontWeight = FontWeight.Bold,
-                    fontSize = titleSp.sp,
+                    fontSize = fittedTitle.sp.sp,
                     letterSpacing = (-0.045).em,
-                    lineHeight = (titleSp * 0.98f).sp,
-                    maxLines = CAP_TITLE_MAX_LINES,
-                    overflow = TextOverflow.Ellipsis,
+                    lineHeight = (fittedTitle.sp * CAP_TITLE_LINE_HEIGHT_FACTOR).sp,
+                    maxLines = fittedTitle.maxLines,
+                    overflow = if (fittedTitle.ellipsize) TextOverflow.Ellipsis else TextOverflow.Clip,
                 )
                 Text(
                     text = reason,
