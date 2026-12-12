@@ -177,20 +177,9 @@ private fun CarryTitle(
     metrics: HomeBMetrics,
 ) {
     val text = stringResource(Res.string.metroloop_home_side_podcasts)
-    val sp = rememberFittedSp(text, 60f, 30f, metrics.px(CARRY_TITLE.width), metrics.px(CARRY_TITLE.height * 1.6f), 1, 0.9f, -0.06f)
+    val sp = rememberFittedSp(text, 60f, 30f, metrics.px(CARRY_TITLE.width), metrics.px(300f), 1, BIG_TITLE_LINE, -0.06f)
     Box(Modifier.podcastDepth(CARRY_TITLE, CARRY_ORIGIN_Y, metrics).zIndex(CARRY_TITLE.z)) {
-        Text(
-            text = text,
-            color = look.ink,
-            fontFamily = homeFontFamily(),
-            fontWeight = FontWeight.Bold,
-            fontSize = sp.sp,
-            letterSpacing = (-0.06).em,
-            lineHeight = (sp * 0.9f).sp,
-            maxLines = 1,
-            softWrap = false,
-            modifier = Modifier.semantics { heading() },
-        )
+        BigTitleText(text, look.ink, sp)
     }
 }
 
