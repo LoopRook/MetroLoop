@@ -27,8 +27,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.State
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -104,7 +104,6 @@ private const val REVERT_AFTER_MS = 15_000L
 private val MoveEasing = CubicBezierEasing(0.22f, 0.8f, 0.26f, 1f)
 private val PanelInk = Color(0xFF141517)
 private val PanelInkSoft = Color(0x99141517)
-
 
 @Composable
 fun HomeBMix(
@@ -354,7 +353,6 @@ private fun MixPlayButton(
     }
 }
 
-
 /** One cover's position, size and turn: the numbers it travels with, shared by the cover and its label. */
 private class CoverMotion(
     slot: CoverSlot,
@@ -514,7 +512,14 @@ private fun MixCubeCover(
 ) {
     val context = LocalPlatformContext.current
     val px = (MIX_LEAD_SIZE * ppu).roundToInt()
-    val request = remember(url, px) { ImageRequest.Builder(context).data(url).size(Size(px, px)).build() }
+    val request =
+        remember(url, px) {
+            ImageRequest
+                .Builder(context)
+                .data(url)
+                .size(Size(px, px))
+                .build()
+        }
     val painter = rememberAsyncImagePainter(request)
     // The colour is only read for a cover that has been a front one.
     var wantsColour by remember { mutableStateOf(false) }

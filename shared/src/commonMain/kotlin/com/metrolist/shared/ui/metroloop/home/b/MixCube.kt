@@ -366,7 +366,7 @@ fun DrawScope.drawCube(
             if (a <= 0f) continue
             val path = tools.quad(s, i)
             when (sides) {
-                HomeCubeSides.PLAIN ->
+                HomeCubeSides.PLAIN -> {
                     if (isCover) {
                         clipPath(path) { drawPainterOn(tools, s, i, cover) }
                     } else {
@@ -378,7 +378,9 @@ fun DrawScope.drawCube(
                             }
                         drawPath(path, fill, a)
                     }
-                HomeCubeSides.COVER_ART ->
+                }
+
+                HomeCubeSides.COVER_ART -> {
                     if (isCover) {
                         clipPath(path) { drawPainterOn(tools, s, i, cover) }
                     } else {
@@ -391,7 +393,11 @@ fun DrawScope.drawCube(
                             }
                         drawPath(tools.quad(s, i), shade, a)
                     }
-                HomeCubeSides.ACRYLIC -> drawAcrylicFace(tools, s, i, kind, path, cover, colour, a)
+                }
+
+                HomeCubeSides.ACRYLIC -> {
+                    drawAcrylicFace(tools, s, i, kind, path, cover, colour, a)
+                }
             }
         }
     }
@@ -408,13 +414,20 @@ private fun DrawScope.drawAcrylicFace(
     alpha: Float,
 ) {
     when (kind) {
-        FaceKind.FRONT -> clipPath(path) { drawPainterOn(tools, s, i, cover) }
-        FaceKind.GLASS -> fillUnit(tools, s, i, tools.glass, alpha)
+        FaceKind.FRONT -> {
+            clipPath(path) { drawPainterOn(tools, s, i, cover) }
+        }
+
+        FaceKind.GLASS -> {
+            fillUnit(tools, s, i, tools.glass, alpha)
+        }
+
         FaceKind.TOP -> {
             drawPath(path, colour.copy(alpha = 0.26f), alpha)
             fillUnit(tools, s, i, tools.top, alpha)
             drawPath(tools.quad(s, i), Color(0x80FFFFFF), alpha, tools.stroke)
         }
+
         else -> {
             drawPath(path, colour.copy(alpha = 0.34f), alpha)
             fillUnit(tools, s, i, tools.side, alpha)
