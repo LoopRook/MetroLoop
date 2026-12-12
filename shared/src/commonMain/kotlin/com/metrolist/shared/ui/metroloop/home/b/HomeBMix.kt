@@ -409,6 +409,8 @@ private fun MixCover(
     val blurPx = BLUR_DP * ppu * MIX_LEAD_SIZE / slot.size
     val blur = remember(blurPx) { BlurEffect(blurPx, blurPx, TileMode.Decal) }
     val shadow = homeBShadow(look)
+    // An artist the app has no picture for would draw nothing but its shadow: a pale empty box. It gets a plain panel square.
+    val noPicture = artist.thumbnail.isNullOrBlank()
     val half = MIX_LEAD_SIZE / 2f
     val description = stringResource(Res.string.metroloop_homeb_mix_lead_this, artist.name)
     val tapModifier =
@@ -435,7 +437,7 @@ private fun MixCover(
                 if (cubes) {
                     clip = false
                 } else {
-                    shadowElevation = 14f * ppu * k * shown.value
+                    shadowElevation = if (noPicture) 0f else 14f * ppu * k * shown.value
                     ambientShadowColor = shadow
                     spotShadowColor = shadow
                     this.shape = CoverShape
@@ -446,6 +448,8 @@ private fun MixCover(
     ) {
         if (cubes) {
             MixCubeCover(artist.thumbnail, look, cubeSides, motion, cubeAmount, front, shadow, ppu)
+        } else if (noPicture) {
+            Box(Modifier.fillMaxSize().background(look.panel))
         } else {
             AsyncImage(
                 url = artist.thumbnail,
