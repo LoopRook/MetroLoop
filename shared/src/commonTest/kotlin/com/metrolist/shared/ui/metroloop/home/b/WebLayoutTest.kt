@@ -61,4 +61,26 @@ class WebLayoutTest {
             assertTrue(node.y + half <= 404f, "${node.artistId} leaves the bottom")
         }
     }
+
+    @Test
+    fun aNameIsCentredOnItsCoverAndNoWiderThan120() {
+        val nodes = webNodes(WebStop(artist("lead"), List(5) { artist("a$it") }))
+        for (node in nodes.filter { !it.centre }) {
+            val rect = webLabelRect(node.x, node.y, node.scale)
+            assertEquals(node.x, rect.left + rect.width / 2f, 0.001f)
+            assertTrue(rect.width <= 120f)
+            // Under the cover: below its bottom edge, and not further than a name's height from it.
+            val coverBottom = node.y + WEB_NODE_SIZE * node.scale / 2f
+            assertTrue(rect.top > coverBottom && rect.top < coverBottom + 12f)
+        }
+        assertEquals(140f + 43.2f, webLabelRect(328f, 140f, 0.6f).top, 0.01f)
+    }
+
+    @Test
+    fun theTappedCoverGoesToTheMiddleAtOnceAndTheRestAreLeftOut() {
+        val nodes = webNodes(WebStop(artist("lead"), listOf(artist("a"), artist("b"))))
+        val moved = optimisticWebNodes(nodes, "b")
+        assertEquals(listOf(WebNode("b", 196f, 184f, 1.22f, centre = true)), moved)
+        assertEquals(nodes, optimisticWebNodes(nodes, "nobody"))
+    }
 }

@@ -24,6 +24,15 @@ class HomeBMetrics(
 
 fun homeBMetrics(widthDp: Float): HomeBMetrics = HomeBMetrics(widthDp / HOME_B_DESIGN_WIDTH)
 
+/** The top of the design is the top of the screen: its first 44 units are the status bar. */
+const val HOME_B_STATUS_BAND = 44f
+
+/** How far the page must move down for a real status bar of [statusInsetDp]: only what is taller than the design's band. */
+fun statusShiftDp(
+    statusInsetDp: Float,
+    scale: Float,
+): Float = maxOf(0f, statusInsetDp - HOME_B_STATUS_BAND * scale)
+
 private const val TILT_CENTRE = 380f
 private const val TILT_RANGE = 420f
 private const val TILT_PER_UNIT = 7f
@@ -75,7 +84,13 @@ private const val TODAY_HEIGHT = 590f
 private const val NEW_GAP = 10f
 private const val NEW_HEIGHT = 480f
 private const val WEB_OVERLAP = 34f
-private const val WEB_HEIGHT = 756f
+
+/**
+ * The web part's height. The mockup's part is 756 tall so the song card and the trail (part 6) fit under the covers.
+ * Until part 6 exists the section ends 26 under the lowest name: web area end 142 + 404 = 546 (lowest name ends near 520).
+ * Part 6 restores 756.
+ */
+const val WEB_SECTION_HEIGHT = 546f
 
 /**
  * The parts that have something to show, in order. A part with nothing is left out, and the parts below close up and
@@ -104,7 +119,7 @@ fun homeBSections(
     }
     if (state.web != null) {
         val webTop = if (state.releases.isNotEmpty()) y - WEB_OVERLAP else y
-        out += HomeBSection(HomeBPart.WEB, webTop, WEB_HEIGHT)
+        out += HomeBSection(HomeBPart.WEB, webTop, WEB_SECTION_HEIGHT)
     }
     return out
 }

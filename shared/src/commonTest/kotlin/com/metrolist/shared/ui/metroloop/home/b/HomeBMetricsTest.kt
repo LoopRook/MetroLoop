@@ -72,7 +72,7 @@ class HomeBMetricsTest {
                 HomeBSection(HomeBPart.MIX, 0f, 692f),
                 HomeBSection(HomeBPart.TODAY, 692f, 590f),
                 HomeBSection(HomeBPart.NEW, 1292f, 480f),
-                HomeBSection(HomeBPart.WEB, 1738f, 756f),
+                HomeBSection(HomeBPart.WEB, 1738f, 546f),
             ),
             s,
         )
@@ -169,5 +169,15 @@ class HomeBMetricsTest {
         assertTrue(!homeBPartHasData(HomeBPart.MIX, HomePicksState()))
         assertTrue(homeBSections(HomePicksState(), HomeTopButtons.WITH_NAMES).isEmpty())
         assertTrue(homeBPartHasData(HomeBPart.MIX, full), "a mix alone still shows its numbers")
+    }
+
+    @Test
+    fun theStatusBarIsPartOfTheDesignsTopBand() {
+        // 44 design units are the status bar: a taller bar only moves the page by the difference.
+        assertEquals(0f, statusShiftDp(42f, 412f / 392f), 0.001f)
+        assertEquals(0f, statusShiftDp(44f, 1f), 0.001f)
+        assertEquals(6f, statusShiftDp(50f, 1f), 0.001f)
+        assertEquals(0f, statusShiftDp(0f, 1f), 0.001f)
+        assertEquals(0f, statusShiftDp(50f, 1.5f), 0.001f)
     }
 }

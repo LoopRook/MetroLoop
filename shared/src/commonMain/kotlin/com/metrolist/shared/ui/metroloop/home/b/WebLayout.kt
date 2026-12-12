@@ -61,3 +61,38 @@ fun webNodes(stop: WebStop): List<WebNode> {
     }
     return out
 }
+
+/** A name's width under a cover, design units. */
+const val WEB_LABEL_WIDTH = 120f
+
+/** Where a name starts below the middle of a cover, in the cover's own 124 space. */
+private const val WEB_LABEL_TOP = 134f
+
+/** Where a name goes in the web area: [left] and [top] are its top left corner, [width] its width. All design units. */
+data class WebLabelRect(
+    val left: Float,
+    val top: Float,
+    val width: Float,
+)
+
+/**
+ * The final place of the name under a cover whose middle is ([x], [y]) at [scale]: centred on x, [WEB_LABEL_WIDTH] wide,
+ * starting where the mockup's name starts (134 in the cover's 124 space, so 72 under its middle, times the scale).
+ */
+fun webLabelRect(
+    x: Float,
+    y: Float,
+    scale: Float,
+): WebLabelRect = WebLabelRect(x - WEB_LABEL_WIDTH / 2f, y + (WEB_LABEL_TOP - WEB_NODE_SIZE / 2f) * scale, WEB_LABEL_WIDTH)
+
+/**
+ * What to draw the moment the cover [tappedId] is tapped, before the new web arrives: only that cover, in the middle.
+ * The others are left out so they fade. An id that is not drawn changes nothing.
+ */
+fun optimisticWebNodes(
+    nodes: List<WebNode>,
+    tappedId: String,
+): List<WebNode> {
+    val tapped = nodes.firstOrNull { it.artistId == tappedId } ?: return nodes
+    return listOf(WebNode(tapped.artistId, WEB_CENTRE_X, WEB_CENTRE_Y, CENTRE_SCALE, centre = true))
+}
