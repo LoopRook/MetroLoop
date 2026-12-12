@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.luminance
 import com.metrolist.shared.settings.HomeLettering
 import com.metrolist.shared.settings.HomeStyle
 import com.metrolist.shared.settings.HomeThemeChoice
+import com.metrolist.shared.ui.metroloop.home.a.fromCoverInk
 import com.metrolist.shared.ui.theme.contrastRatio
 
 /** Style A's two inks. */
@@ -176,9 +177,18 @@ private fun letteringAccentA(
     ink: Color,
 ): AdjustedColor =
     when (input.letteringA) {
-        HomeLettering.PLAIN -> AdjustedColor(ink, false)
-        HomeLettering.FROM_COVER -> input.cover?.let { moveUntilReadable(it, background, TEXT_CONTRAST) } ?: AdjustedColor(ink, false)
-        HomeLettering.OWN -> moveUntilReadable(input.letteringColorA, background, TEXT_CONTRAST)
+        HomeLettering.PLAIN -> {
+            AdjustedColor(ink, false)
+        }
+
+        // T59: the mockup's OKLab rule, moved until it reads
+        HomeLettering.FROM_COVER -> {
+            input.cover?.let { fromCoverInk(it, background) } ?: AdjustedColor(ink, false)
+        }
+
+        HomeLettering.OWN -> {
+            moveUntilReadable(input.letteringColorA, background, TEXT_CONTRAST)
+        }
     }
 
 private fun resolveStyleB(input: HomeLookInput): HomeLook {

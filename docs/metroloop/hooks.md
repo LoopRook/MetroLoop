@@ -203,13 +203,24 @@ The picks themselves are in `shared/.../ui/metroloop/home/picks/`; only the stor
 
 ### T58: the Podcasts/Music button (upstream hooks)
 
-The side rules are MetroLoop's own (`shared/.../ui/metroloop/home/b/HomeSide.kt`). Search the files for `// MetroLoop: T58`.
+The side rules are MetroLoop's own (`shared/.../ui/metroloop/home/side/HomeSide.kt`, moved there from `home/b/` by T59). Search the files for `// MetroLoop: T58`.
 
 | File | Change | Why |
 |---|---|---|
 | `androidApp/.../ui/MetrolistApp.kt` | Four string imports, four class imports (one an alias, `SideBackHandler`), the block that builds `homeSideButton` and `homeSideBackEnabled` (after `homeBarNames`), `sideButton = homeSideButton` in the `HomeBar` call, a `SideBackHandler` registered after the scene's own handler, the side's back first in the scene's `onBack`, and the predictive back state off while it applies (all `// MetroLoop: T58`) | The bar gets a Podcasts/Music button only with style B and podcasts not hidden. It closes opened pages (`navigateToRoot(Screen.Home)`) and goes to the side it names. Back on the podcast side returns to music before anything else. |
 
 `HomeBar.kt` is MetroLoop's own file: it gained `HomeBarSideButton` and an optional `sideButton` parameter (default null), so nothing changes without a button.
+
+### T59: style A's frame (upstream hooks)
+
+Style A's pages are MetroLoop's own (`shared/.../ui/metroloop/home/a/`, `androidApp/.../ui/metroloop/HomeARoute.kt`). Search the files for `// MetroLoop: T59`.
+
+| File | Change | Why |
+|---|---|---|
+| `androidApp/.../ui/MetrolistApp.kt` | Imports `HomeARoute` and `homeSideUse`; `HomeSide` and `HomeSideHolder` imports now come from `home.side` (T58 lines, new package). `shouldShowTopBar` is also false on Home while A is on. `homeBOn` is now "style A or B is on" (History, the extra account rows and the account button slot). The block that builds `homeSideButton` asks `homeSideUse(style, Settings.shared.metroLoopHomePodcastsA, hidePodcasts)`: the bar button is B always, A only with "Button in the bottom bar"; side back is on for both. `entry<Screen.Home>` shows `HomeARoute` while A is on. | A draws its own top row and Home page; the Podcasts/Music choice is a switch at the top unless the owner puts it in the bar. |
+| `shared/.../settings/Settings.kt`, `constants/MetroLoopPreferenceKeys.kt`, `settings/MetroLoopSettingEnums.kt` | Key `metroloop_home_podcasts_a`, property `metroLoopHomePodcastsA` (`HomeAPodcasts`, default `SWITCH_AT_TOP`), enum `HomeAPodcasts { SWITCH_AT_TOP, BUTTON_IN_BAR }` (ordinals, append only) | New key, no migration, outside the presets. |
+| `shared/.../ui/settings/MetroLoopHomeSettingsRegistration.kt`, `composeResources/values/metroloop_strings.xml` | The "Podcasts sits" row in the `HOME_A` branch; four strings | MetroLoop's own files. |
+| `shared/.../ui/metroloop/home/HomeLook.kt` | Style A's From the cover lettering uses `fromCoverInk` (the mockup's OKLab rule, then moved until it reads 4.5:1) instead of the cover moved towards black or white | MetroLoop's own file. Only the hidden style A Custom look changes. |
 
 ### T56: podcast picks (upstream hooks)
 

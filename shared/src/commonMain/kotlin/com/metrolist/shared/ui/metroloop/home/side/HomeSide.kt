@@ -1,11 +1,13 @@
 /*
  * MetroLoop (Metrolist fork), GPL-3.0.
- * T58: which side of style B's Home is showing, and the rules for moving between the two. Pure, so it is tested without
+ * T58: which side of Home (style A or B) is showing, and the rules for moving between the two. Pure, so it is tested without
  * a screen. One [HomeSideState] lives for the process so the bottom bar, the Home tab and the back gesture all reach it.
  */
 
-package com.metrolist.shared.ui.metroloop.home.b
+package com.metrolist.shared.ui.metroloop.home.side
 
+import com.metrolist.shared.settings.HomeAPodcasts
+import com.metrolist.shared.settings.HomeStyle
 import com.metrolist.shared.settings.Settings
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -44,6 +46,14 @@ class HomeSideState(
         return target
     }
 
+    /** Goes straight to [side] (style A's switch at the top). Podcasts are refused while hidden. Returns the side now showing. */
+    fun set(side: HomeSide): HomeSide {
+        refresh()
+        if (podcastsHidden()) return HomeSide.MUSIC
+        mutableSide.value = side
+        return side
+    }
+
     /** Back on the podcast side returns to music. True when it did. */
     fun back(): Boolean {
         refresh()
@@ -60,3 +70,25 @@ object HomeSideHolder {
     /** Where the podcast side was scrolled to, kept for the life of the app. (Music's is on HomePicksHolder.) */
     var podcastScrollValue: Int = 0
 }
+
+/** What the bottom bar and the back gesture do about the sides: [barButton] draws the Podcasts/Music button, [sideActive] lets back leave the podcast side. */
+data class HomeSideUse(
+    val barButton: Boolean,
+    val sideActive: Boolean,
+)
+
+/**
+ * Style B always has the bar button; style A has it only when "Podcasts sits" says the bottom bar, but side back applies
+ * to both. Nothing applies while podcasts are hidden or no fork style is on.
+ */
+fun homeSideUse(
+    style: HomeStyle,
+    placementA: HomeAPodcasts,
+    podcastsHidden: Boolean,
+): HomeSideUse =
+    when {
+        podcastsHidden -> HomeSideUse(barButton = false, sideActive = false)
+        style == HomeStyle.HOME_B -> HomeSideUse(barButton = true, sideActive = true)
+        style == HomeStyle.HOME_A -> HomeSideUse(barButton = placementA == HomeAPodcasts.BUTTON_IN_BAR, sideActive = true)
+        else -> HomeSideUse(barButton = false, sideActive = false)
+    }

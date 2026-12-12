@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.metrolist.shared.BuildConfig
 import com.metrolist.shared.generated.resources.*
+import com.metrolist.shared.settings.HomeAPodcasts // MetroLoop: T59
 import com.metrolist.shared.settings.HomeBarMaterial
 import com.metrolist.shared.settings.HomeBarShape
 import com.metrolist.shared.settings.HomeCubeSides // MetroLoop: T49
@@ -216,6 +217,21 @@ internal fun SettingsPageRegistryBuilder.metroLoopHomeGroup(
                         )
                     }
                 }
+
+                // MetroLoop: T59 where the Music/Podcasts choice sits on style A's page
+                val podcastsChoices =
+                    listOf(
+                        SettingsChoice(HomeAPodcasts.SWITCH_AT_TOP.name, stringResource(Res.string.metroloop_home_podcasts_switch)),
+                        SettingsChoice(HomeAPodcasts.BUTTON_IN_BAR.name, stringResource(Res.string.metroloop_home_podcasts_button)),
+                    )
+                val podcastsA = settings.metroLoopHomePodcastsA
+                choice(
+                    id = "metroloopHomePodcastsA",
+                    title = stringResource(Res.string.metroloop_home_podcasts_sits),
+                    valueLabel = podcastsChoices.first { it.id == podcastsA.name }.label,
+                    choices = podcastsChoices,
+                    selectedChoiceId = podcastsA.name,
+                ) { settings.metroLoopHomePodcastsA = HomeAPodcasts.valueOf(it) }
 
                 homeBarRows(
                     settings = settings,

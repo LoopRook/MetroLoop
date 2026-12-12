@@ -46,12 +46,12 @@ import com.metrolist.shared.ui.metroloop.home.b.HomeBActions
 import com.metrolist.shared.ui.metroloop.home.b.HomeBPage
 import com.metrolist.shared.ui.metroloop.home.b.HomeBPodcastActions
 import com.metrolist.shared.ui.metroloop.home.b.HomeBPodcastPage
-import com.metrolist.shared.ui.metroloop.home.b.HomeSide
-import com.metrolist.shared.ui.metroloop.home.b.HomeSideHolder
 import com.metrolist.shared.ui.metroloop.home.b.LocalHomeBAnimations
 import com.metrolist.shared.ui.metroloop.home.picks.HomePicksHolder
 import com.metrolist.shared.ui.metroloop.home.picks.WebMoveResult
 import com.metrolist.shared.ui.metroloop.home.podcasts.PodcastHomeHolder
+import com.metrolist.shared.ui.metroloop.home.side.HomeSide
+import com.metrolist.shared.ui.metroloop.home.side.HomeSideHolder
 import com.metrolist.shared.ui.navigation.LocalNavigator
 import com.metrolist.shared.ui.navigation.Screen
 import kotlinx.coroutines.Dispatchers

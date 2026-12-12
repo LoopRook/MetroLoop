@@ -195,6 +195,12 @@
     <string name="metroloop_picks_day">Day: %1$s</string>
     <!-- T49: style B's Home page, its top buttons and settings (debug builds only). -->
     <string name="metroloop_home_liked_music">Liked music</string>
+    <string name="metroloop_home_podcasts_sits">Podcasts sits</string>
+    <string name="metroloop_home_podcasts_switch">Switch at the top</string>
+    <string name="metroloop_home_podcasts_button">Button in the bottom bar</string>
+    <!-- T59: style A's frame, until its parts are built. -->
+    <string name="metroloop_homea_carry_on">Carry on</string>
+    <string name="metroloop_homea_also_unfinished">Also unfinished</string>
     <string name="metroloop_home_top_buttons">Top buttons</string>
     <string name="metroloop_home_top_buttons_with_names">With names</string>
     <string name="metroloop_home_top_buttons_icons_only">Icons only</string>
