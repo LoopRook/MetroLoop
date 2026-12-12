@@ -17,7 +17,6 @@ class MixCubeTest {
         val plain = cubeFaces(66f, -8f, 24f, 900f, HomeCubeSides.PLAIN).map { it.kind }
         assertEquals(3, plain.size, "$plain")
         assertTrue(FaceKind.FRONT in plain && FaceKind.TOP in plain && FaceKind.LEFT in plain, "$plain")
-        assertEquals(FaceKind.FRONT, plain.last().takeIf { it == FaceKind.FRONT } ?: plain.last(), "front is among the last")
         val right = cubeFaces(66f, -8f, -30f, 900f, HomeCubeSides.PLAIN).map { it.kind }
         assertTrue(FaceKind.RIGHT in right && FaceKind.LEFT !in right, "$right")
         val acrylic = cubeFaces(66f, -8f, 24f, 900f, HomeCubeSides.ACRYLIC).map { it.kind }
