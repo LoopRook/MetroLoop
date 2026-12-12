@@ -101,6 +101,7 @@ fun EpisodeStore.withShowPage(
 fun carryOn(facts: PodcastFacts): List<Episode> =
     facts.unfinished
         .asSequence()
+        .filter { it.hasShow }
         .filterNot { it.isFinished() }
         .distinctBy { it.song.id }
         .sortedWith(
@@ -123,6 +124,7 @@ fun fitsIn(
     val used = HashSet<String>()
 
     fun pick(episode: Episode): Episode? {
+        if (!episode.hasShow) return null
         if (episode.isFinished()) return null
         if (!used.add(episode.song.id)) return null
         val left = episode.leftMs ?: return null
@@ -165,7 +167,7 @@ fun newEpisodes(
     val oldest = today.toEpochDays() - (NEWS_DAYS - 1)
     val recent =
         store.seen
-            .filter { !it.old && isRecent(it, oldest, today) }
+            .filter { it.episode.hasShow && !it.old && isRecent(it, oldest, today) }
             .distinctBy { it.episode.song.id }
     val groups =
         recent

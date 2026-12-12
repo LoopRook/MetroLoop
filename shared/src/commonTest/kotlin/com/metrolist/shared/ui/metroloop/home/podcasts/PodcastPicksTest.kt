@@ -177,6 +177,33 @@ class PodcastPicksTest {
         assertEquals(store, episodeStoreJson.decodeFromString<EpisodeStore>(text))
     }
 
+    @Test
+    fun anEpisodeWithoutAShowIsNeverCarriedOnOrPicked() {
+        val video = Episode(song("v"), null, lengthMs = 600_000, positionMs = 100_000, lastPlayed = 900)
+        val episode = Episode(song("e"), "Sample show", lengthMs = 600_000, positionMs = 100_000, lastPlayed = 100)
+        val facts = PodcastFacts(listOf(video, episode), listOf(video), emptyList())
+
+        assertEquals(listOf("e"), carryOn(facts).map { it.song.id })
+        assertEquals("e", fitsIn(TimeChoice.THIRTY, facts, listOf(video))?.song?.id)
+        assertNull(fitsIn(TimeChoice.THIRTY, PodcastFacts(listOf(video), listOf(video), emptyList()), listOf(video)))
+    }
+
+    @Test
+    fun anEpisodeWithoutAShowIsNotNews() {
+        val store =
+            EpisodeStore(
+                seen =
+                    listOf(
+                        SeenEpisode(Episode(song("v"), null, 600_000, 0, null), today, today, old = false),
+                        SeenEpisode(episode("e1", "Sample show"), today, today, old = false),
+                    ),
+            )
+        assertEquals(
+            setOf("e1"),
+            newEpisodes(store, today).flatMapTo(HashSet()) { group -> group.episodes.map { it.song.id } },
+        )
+    }
+
     private fun fits(
         choice: TimeChoice,
         minutesLeft: Int,

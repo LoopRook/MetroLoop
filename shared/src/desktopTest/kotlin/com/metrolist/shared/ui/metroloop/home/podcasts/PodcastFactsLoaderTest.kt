@@ -62,6 +62,23 @@ class PodcastFactsLoaderTest {
             assertEquals("Sample show", facts.shows.single().title)
         }
 
+    @Test
+    fun aWatchLaterVideoMarkedAsAnEpisodeIsNotAnEpisode() =
+        withTemporaryDatabase { database ->
+            database.addEpisode("real-started", 1_800, positionMs = 600_000)
+            database.addEpisode("real-saved", 900, positionMs = null, saved = true)
+            database.addEpisode("video-started", 240, positionMs = 60_000, showId = null, video = true)
+            database.addEpisode("video-saved", 180, positionMs = null, saved = true, showId = null, video = true)
+            database.play("real-started", now - 1_000)
+            database.play("video-started", now - 2_000)
+
+            val facts = database.podcastFacts(now)
+
+            assertEquals(listOf("real-started"), facts.unfinished.map { it.song.id })
+            assertEquals(listOf("real-saved"), facts.saved.map { it.song.id })
+            assertEquals(SHOW, facts.saved.single().showId)
+        }
+
     private fun withTemporaryDatabase(block: suspend (MusicDatabase) -> Unit) =
         runBlocking {
             val directory = Files.createTempDirectory("podcast-facts")
@@ -80,6 +97,8 @@ class PodcastFactsLoaderTest {
         durationSeconds: Int,
         positionMs: Long?,
         saved: Boolean = false,
+        showId: String? = SHOW,
+        video: Boolean = false,
     ) {
         dao().upsertSongEntities(
             listOf(
@@ -87,10 +106,11 @@ class PodcastFactsLoaderTest {
                     id = id,
                     title = "Episode " + id,
                     duration = durationSeconds,
-                    albumId = SHOW,
+                    albumId = showId,
                     albumName = "Sample show",
                     inLibrary = STAMP.takeIf { saved },
                     isEpisode = true,
+                    isVideo = video,
                     playbackPosition = positionMs,
                 ),
             ),
