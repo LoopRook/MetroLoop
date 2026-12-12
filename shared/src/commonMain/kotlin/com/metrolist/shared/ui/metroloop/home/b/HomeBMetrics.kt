@@ -79,6 +79,8 @@ data class HomeBSection(
 
 const val HOME_B_ICONS_ONLY_SHIFT = 46f
 const val HOME_B_TOP_ROW_HEIGHT = 92f
+const val HOME_B_ICONS_ONLY_ROW_TOP = 60f
+const val HOME_B_TOP_ROW_BAND_HEIGHT = 48f
 private const val MIX_HEIGHT = 692f
 private const val TODAY_HEIGHT = 590f
 private const val NEW_GAP = 10f
@@ -108,17 +110,18 @@ fun homeBSections(
         out += HomeBSection(HomeBPart.MIX, y, MIX_HEIGHT)
         y += MIX_HEIGHT
     }
-    if (state.today.isNotEmpty()) {
+    if (homeBPartHasData(HomeBPart.TODAY, state)) {
         out += HomeBSection(HomeBPart.TODAY, y, TODAY_HEIGHT)
         y += TODAY_HEIGHT
     }
-    if (state.releases.isNotEmpty()) {
+    val hasNew = homeBPartHasData(HomeBPart.NEW, state)
+    if (hasNew) {
         y += NEW_GAP
         out += HomeBSection(HomeBPart.NEW, y, NEW_HEIGHT)
         y += NEW_HEIGHT
     }
-    if (state.web != null) {
-        val webTop = if (state.releases.isNotEmpty()) y - WEB_OVERLAP else y
+    if (homeBPartHasData(HomeBPart.WEB, state)) {
+        val webTop = if (hasNew) y - WEB_OVERLAP else y
         out += HomeBSection(HomeBPart.WEB, webTop, WEB_SECTION_HEIGHT)
     }
     return out
@@ -133,8 +136,47 @@ fun homeBPartHasData(
         HomeBPart.MIX -> state.leaders.isNotEmpty() || state.mix != null
         HomeBPart.TODAY -> state.today.isNotEmpty()
         HomeBPart.NEW -> state.releases.isNotEmpty()
-        HomeBPart.WEB -> state.web != null
+        HomeBPart.WEB -> state.web?.let { webNodes(it).size > 1 } == true
     }
+
+/** One part's drawn position on the page, in design units from the top of the scroll content (also used for tilt). */
+data class HomeBDrawnSection(
+    val section: HomeBSection,
+    val top: Float,
+)
+
+/** Every vertical position [HomeBPage] draws from, in design units from the top of the scroll content. */
+data class HomeBPagePlacement(
+    val statusShift: Float,
+    val sections: List<HomeBDrawnSection>,
+    val topRowTop: Float,
+    val contentEnd: Float,
+)
+
+/**
+ * Places the drawn sections, the top row and the scroll content height. [layout] already carries the -46 shift of
+ * [HomeTopButtons.ICONS_ONLY]; a real status bar taller than [HOME_B_STATUS_BAND] moves every drawn position (and
+ * therefore every scene's tilt origin) down by the excess.
+ */
+fun homeBPagePlacement(
+    layout: List<HomeBSection>,
+    state: HomePicksState,
+    top: HomeTopButtons,
+    statusInsetDp: Float,
+    scale: Float,
+): HomeBPagePlacement {
+    val statusShift = if (scale > 0f) statusShiftDp(statusInsetDp, scale) / scale else 0f
+    val iconsOnly = top == HomeTopButtons.ICONS_ONLY
+    val topRowBase = if (iconsOnly) HOME_B_ICONS_ONLY_ROW_TOP else HOME_B_STATUS_BAND
+    val rowEnd = if (iconsOnly) HOME_B_ICONS_ONLY_ROW_TOP + HOME_B_TOP_ROW_BAND_HEIGHT else HOME_B_TOP_ROW_HEIGHT
+    val contentBase = maxOf(layout.maxOfOrNull { it.top + it.height } ?: 0f, rowEnd)
+    return HomeBPagePlacement(
+        statusShift = statusShift,
+        sections = drawnSections(layout, state).map { HomeBDrawnSection(it, it.top + statusShift) },
+        topRowTop = topRowBase + statusShift,
+        contentEnd = contentBase + statusShift,
+    )
+}
 
 /**
  * The layout to use now. Nothing may jump while picks are still arriving, so the layout last used ([previous]) is kept

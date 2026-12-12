@@ -60,6 +60,7 @@ import com.metrolist.shared.ui.metroloop.home.HomeLook
 import com.metrolist.shared.ui.metroloop.home.homeFontFamily
 import com.metrolist.shared.ui.metroloop.home.picks.HomePicksState
 import com.metrolist.shared.ui.metroloop.home.picks.PickKind
+import com.metrolist.shared.ui.metroloop.home.picks.WebMoveResult
 import com.metrolist.shared.ui.metroloop.home.picks.YourMix
 import org.jetbrains.compose.resources.stringResource
 
@@ -78,14 +79,11 @@ class HomeBActions(
     val seeSongs: (YourMix) -> Unit,
     val notToday: (PickKind) -> Unit,
     val lead: (String) -> Unit,
-    /** Moves the web to the artist; calls the second argument when it has finished, whether it worked or not. */
-    val goTo: (ArtistItem, done: () -> Unit) -> Unit,
+    /** Moves the web to the artist; calls the second argument on finish with the outcome. */
+    val goTo: (ArtistItem, done: (WebMoveResult) -> Unit) -> Unit,
 )
 
 private const val ROW_SIDE = 20f
-private const val ROW_ICON_BAND_TOP = 44f
-private const val ROW_ICONS_ONLY_BAND_TOP = 60f
-private const val ROW_BAND_HEIGHT = 48f
 private const val ROW_ICON_GAP = 4f
 
 /**
@@ -112,14 +110,10 @@ fun HomeBPage(
         val layoutHolder = remember(top) { arrayOfNulls<List<HomeBSection>>(1) }
         val layout = stableSections(layoutHolder[0], state, top, state.loading)
         layoutHolder[0] = layout
-        val sections = drawnSections(layout, state)
         val iconsOnly = top == HomeTopButtons.ICONS_ONLY
-        val shift = if (iconsOnly) HOME_B_ICONS_ONLY_SHIFT else 0f
         // Design y 0 is the top of the screen and its first 44 units are the status bar, so only a taller bar moves the page.
         val realStatusBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-        val statusInset = statusShiftDp(realStatusBar.value, metrics.scale).dp
-        val rowEnd = if (iconsOnly) ROW_ICONS_ONLY_BAND_TOP + ROW_BAND_HEIGHT else HOME_B_TOP_ROW_HEIGHT
-        val contentEnd = maxOf(layout.maxOfOrNull { it.top + it.height + shift } ?: 0f, rowEnd)
+        val placement = homeBPagePlacement(layout, state, top, realStatusBar.value, metrics.scale)
         val pxPerUnit = density.density * metrics.scale
         val scrollUnits: () -> Float = { scroll.value / pxPerUnit }
         Box(
@@ -131,28 +125,26 @@ fun HomeBPage(
                 Modifier
                     .fillMaxWidth()
                     .heightIn(min = viewportHeight)
-                    .height(statusInset + metrics.dp(contentEnd) + bottomInset)
+                    .height(metrics.dp(placement.contentEnd) + bottomInset)
                     .homeBBackground(look, pxPerUnit),
             ) {
-                Box(Modifier.fillMaxWidth().offset(y = statusInset)) {
-                    sections.forEach { section ->
-                        val sceneTop = section.top + shift
-                        Box(
-                            Modifier
-                                .offset(y = metrics.dp(sceneTop))
-                                .fillMaxWidth()
-                                .height(metrics.dp(section.height)),
-                        ) {
-                            when (section.part) {
-                                HomeBPart.MIX -> HomeBMix(state, look, metrics, sceneTop, scrollUnits, actions, mixLook, cubeSides)
-                                HomeBPart.TODAY -> HomeBToday(state, look, metrics, sceneTop, scrollUnits, actions)
-                                HomeBPart.NEW -> HomeBNew(state, look, metrics, sceneTop, scrollUnits, actions)
-                                HomeBPart.WEB -> HomeBWeb(state, look, metrics, sceneTop, scrollUnits, actions)
-                            }
+                placement.sections.forEach { drawn ->
+                    val sceneTop = drawn.top
+                    Box(
+                        Modifier
+                            .offset(y = metrics.dp(sceneTop))
+                            .fillMaxWidth()
+                            .height(metrics.dp(drawn.section.height)),
+                    ) {
+                        when (drawn.section.part) {
+                            HomeBPart.MIX -> HomeBMix(state, look, metrics, sceneTop, scrollUnits, actions, mixLook, cubeSides)
+                            HomeBPart.TODAY -> HomeBToday(state, look, metrics, sceneTop, scrollUnits, actions)
+                            HomeBPart.NEW -> HomeBNew(state, look, metrics, sceneTop, scrollUnits, actions)
+                            HomeBPart.WEB -> HomeBWeb(state, look, metrics, sceneTop, scrollUnits, actions)
                         }
                     }
-                    HomeBTopRow(look, metrics, iconsOnly, actions, accountButton)
                 }
+                HomeBTopRow(look, metrics, iconsOnly, placement.topRowTop, actions, accountButton)
             }
         }
     }
@@ -163,28 +155,28 @@ private fun HomeBTopRow(
     look: HomeLook,
     metrics: HomeBMetrics,
     iconsOnly: Boolean,
+    bandTop: Float,
     actions: HomeBActions,
     accountButton: @Composable (Modifier) -> Unit,
 ) {
     val label = stringResource(Res.string.metroloop_home_liked_music)
-    val bandTop = if (iconsOnly) ROW_ICONS_ONLY_BAND_TOP else ROW_ICON_BAND_TOP
     Box(
         Modifier
             .offset(y = metrics.dp(bandTop))
             .fillMaxWidth()
-            .height(metrics.dp(ROW_BAND_HEIGHT))
+            .height(metrics.dp(HOME_B_TOP_ROW_BAND_HEIGHT))
             .padding(horizontal = metrics.dp(ROW_SIDE)),
     ) {
         if (iconsOnly) {
             Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) {
                 LikedButton(look, label, actions.openLiked, withName = false)
                 Box(Modifier.width(metrics.dp(ROW_ICON_GAP)))
-                accountButton(Modifier.size(metrics.dp(ROW_BAND_HEIGHT)))
+                accountButton(Modifier.size(metrics.dp(HOME_B_TOP_ROW_BAND_HEIGHT)))
             }
         } else {
             LikedButton(look, label, actions.openLiked, withName = true, modifier = Modifier.align(Alignment.CenterStart))
             // The app wraps its button in its own Box, so an align passed to it would land on a child of that Box and do nothing.
-            Box(Modifier.align(Alignment.CenterEnd)) { accountButton(Modifier.size(metrics.dp(ROW_BAND_HEIGHT))) }
+            Box(Modifier.align(Alignment.CenterEnd)) { accountButton(Modifier.size(metrics.dp(HOME_B_TOP_ROW_BAND_HEIGHT))) }
         }
     }
 }

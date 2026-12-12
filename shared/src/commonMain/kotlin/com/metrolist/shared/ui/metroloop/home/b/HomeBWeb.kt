@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -40,10 +41,11 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -57,10 +59,10 @@ import com.metrolist.shared.generated.resources.metroloop_homeb_web_heading
 import com.metrolist.shared.generated.resources.metroloop_homeb_web_help
 import com.metrolist.shared.generated.resources.metroloop_homeb_web_open_artist
 import com.metrolist.shared.model.ArtistItem
-import com.metrolist.shared.ui.components.images.AsyncImage
 import com.metrolist.shared.ui.metroloop.home.HomeLook
 import com.metrolist.shared.ui.metroloop.home.homeFontFamily
 import com.metrolist.shared.ui.metroloop.home.picks.HomePicksState
+import com.metrolist.shared.ui.metroloop.home.picks.WebMoveResult
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
@@ -122,12 +124,14 @@ fun HomeBWeb(
     scroll: () -> Float,
     actions: HomeBActions,
 ) {
-    // A held slot may have no web to draw.
-    val stop = state.web ?: return
+    // A held slot may have no web (or no artists around the middle) to draw. Guard before any composable state.
+    val stop = state.web?.takeIf { webNodes(it).size > 1 } ?: return
     val shown = remember(stop) { webNodes(stop) }
     val artists = remember(stop) { (listOf(stop.centre) + stop.around).associateBy { it.id } }
-    // The cover just tapped, until the new web arrives (a new stop starts this over) or the move fails.
+    // The cover just tapped, until the new web arrives (a new stop starts this over) or the move ends without moving.
     var tapped by remember(stop) { mutableStateOf<String?>(null) }
+    var active by remember { mutableStateOf(true) }
+    DisposableEffect(Unit) { onDispose { active = false } }
     val nodes = tapped?.let { optimisticWebNodes(shown, it) } ?: shown
     val motions = rememberWebMotions(nodes, artists, LocalHomeBAnimations.current)
     val centreId = nodes.firstOrNull { it.centre }?.artistId
@@ -181,8 +185,14 @@ fun HomeBWeb(
                             actions.openArtist(artist.id)
                         } else if (tapped == null) {
                             tapped = artist.id
-                            // If the web has not moved when this ends, it failed: the covers go back.
-                            actions.goTo(artist) { tapped = null }
+                            // If the web has not moved when this ends, the covers go back; if the artist has no similar
+                            // artists, open that artist's page instead of leaving a dead-end web.
+                            actions.goTo(artist) { result ->
+                                tapped = null
+                                if (active && result == WebMoveResult.NO_SIMILAR) {
+                                    actions.openArtist(artist.id)
+                                }
+                            }
                         }
                     }
                 }
@@ -239,6 +249,8 @@ private fun WebCover(
         label = "webNodePress",
     )
     val shadow = homeBShadow(look)
+    var loadFailed by remember(artist.thumbnail) { mutableStateOf(false) }
+    val noPicture = artist.thumbnail.isNullOrBlank() || loadFailed
     Box(
         Modifier
             .offset {
@@ -266,18 +278,28 @@ private fun WebCover(
                     scaleY = press
                 },
         ) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .shadow(NodeShadow, NodeShape, clip = false, ambientColor = shadow, spotColor = shadow),
-            ) {
-                AsyncImage(
-                    url = artist.thumbnail,
-                    modifier = Modifier.size(nodeSize),
-                    contentDescription = openLabel,
-                    contentScale = ContentScale.Crop,
+            if (noPicture) {
+                HomeBMissingCover(
+                    name = artist.title,
+                    look = look,
                     shape = NodeShape,
+                    boxSize = nodeSize,
+                    modifier = Modifier.size(nodeSize).semantics { contentDescription = openLabel },
                 )
+            } else {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .shadow(NodeShadow, NodeShape, clip = false, ambientColor = shadow, spotColor = shadow),
+                ) {
+                    HomeBCoverImage(
+                        url = artist.thumbnail.orEmpty(),
+                        modifier = Modifier.size(nodeSize),
+                        contentDescription = openLabel,
+                        shape = NodeShape,
+                        onError = { loadFailed = true },
+                    )
+                }
             }
         }
     }

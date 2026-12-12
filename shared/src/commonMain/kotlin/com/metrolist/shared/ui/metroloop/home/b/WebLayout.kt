@@ -28,7 +28,7 @@ const val WEB_NODE_SIZE = 124f
 internal const val WEB_CENTRE_X = 196f
 internal const val WEB_CENTRE_Y = 184f
 
-/** How big the covers around the middle are; their names are drawn inside this scale. */
+/** How big the covers around the middle are. */
 internal const val WEB_AROUND_SCALE = 0.6f
 
 private const val CENTRE_SCALE = 1.22f
