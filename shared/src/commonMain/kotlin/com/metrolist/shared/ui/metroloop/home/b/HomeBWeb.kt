@@ -122,9 +122,10 @@ fun HomeBWeb(
     scroll: () -> Float,
     actions: HomeBActions,
 ) {
-    // A held slot may have no web to draw.
+    // A held slot may have no web (or no artists around the middle) to draw.
     val stop = state.web ?: return
     val shown = remember(stop) { webNodes(stop) }
+    if (shown.size <= 1) return
     val artists = remember(stop) { (listOf(stop.centre) + stop.around).associateBy { it.id } }
     // The cover just tapped, until the new web arrives (a new stop starts this over) or the move fails.
     var tapped by remember(stop) { mutableStateOf<String?>(null) }

@@ -26,6 +26,7 @@ import kotlin.test.assertTrue
 class HomeBMetricsTest {
     private val song = SongItem(id = "s", title = "Song", thumbnail = null, artists = emptyList(), album = null)
     private val artist = ArtistItem(id = "a", title = "Artist", thumbnail = null)
+    private val otherArtist = ArtistItem(id = "b", title = "Other Artist", thumbnail = null)
     private val album = AlbumItem(id = "al", title = "Album", thumbnail = null, artists = emptyList())
 
     private val full =
@@ -33,7 +34,7 @@ class HomeBMetricsTest {
             mix = YourMix(leaderId = "a", songs = listOf(song), newIds = emptySet()),
             today = listOf(TodayPick(PickKind.GO_DEEPER, album, PickReason.LikedNotRecent)),
             releases = listOf(NewRelease(album, ReleaseReason.ON_YOUTUBE_MUSIC, artistId = null, artist = null)),
-            web = WebStop(centre = artist, around = emptyList()),
+            web = WebStop(centre = artist, around = listOf(otherArtist)),
         )
 
     @Test
@@ -179,5 +180,73 @@ class HomeBMetricsTest {
         assertEquals(6f, statusShiftDp(50f, 1f), 0.001f)
         assertEquals(0f, statusShiftDp(0f, 1f), 0.001f)
         assertEquals(0f, statusShiftDp(50f, 1.5f), 0.001f)
+    }
+
+    @Test
+    fun webWithNoAroundIsHidden() {
+        val emptyAround = full.copy(web = WebStop(centre = artist, around = emptyList()))
+        assertTrue(!homeBPartHasData(HomeBPart.WEB, emptyAround))
+        assertTrue(homeBSections(emptyAround, HomeTopButtons.WITH_NAMES).none { it.part == HomeBPart.WEB })
+
+        val onlyCentreAndBlank =
+            full.copy(
+                web =
+                    WebStop(
+                        centre = artist,
+                        around = listOf(artist, ArtistItem(id = "", title = "Blank", thumbnail = null)),
+                    ),
+            )
+        assertTrue(!homeBPartHasData(HomeBPart.WEB, onlyCentreAndBlank))
+        assertTrue(homeBSections(onlyCentreAndBlank, HomeTopButtons.WITH_NAMES).none { it.part == HomeBPart.WEB })
+
+        assertTrue(homeBPartHasData(HomeBPart.WEB, full))
+    }
+
+    @Test
+    fun iconsOnlyDrawnPositionsMoveEverythingUp46() {
+        val withLayout = homeBSections(full, HomeTopButtons.WITH_NAMES)
+        val iconsLayout = homeBSections(full, HomeTopButtons.ICONS_ONLY)
+        val withDrawn = homeBPagePlacement(withLayout, full, HomeTopButtons.WITH_NAMES, statusInsetDp = 44f, scale = 1f)
+        val iconsDrawn = homeBPagePlacement(iconsLayout, full, HomeTopButtons.ICONS_ONLY, statusInsetDp = 44f, scale = 1f)
+
+        assertEquals(withDrawn.sections.size, iconsDrawn.sections.size)
+        withDrawn.sections.zip(iconsDrawn.sections).forEach { (a, b) ->
+            assertEquals(a.section.part, b.section.part)
+            assertEquals(a.top - 46f, b.top, 0.001f)
+        }
+        assertEquals(-46f, iconsDrawn.sections.first { it.section.part == HomeBPart.MIX }.top, 0.001f)
+        assertEquals(withDrawn.contentEnd - 46f, iconsDrawn.contentEnd, 0.001f)
+        assertEquals(44f, withDrawn.topRowTop, 0.001f)
+        assertEquals(60f, iconsDrawn.topRowTop, 0.001f)
+    }
+
+    @Test
+    fun statusBarShiftMovesDrawnPositionsAndTiltOrigin() {
+        val layout = homeBSections(full, HomeTopButtons.WITH_NAMES)
+        val baseline = homeBPagePlacement(layout, full, HomeTopButtons.WITH_NAMES, statusInsetDp = 44f, scale = 1f)
+        val tallBar = homeBPagePlacement(layout, full, HomeTopButtons.WITH_NAMES, statusInsetDp = 60f, scale = 1f)
+
+        assertEquals(0f, baseline.statusShift, 0.001f)
+        assertEquals(16f, tallBar.statusShift, 0.001f)
+        baseline.sections.zip(tallBar.sections).forEach { (a, b) ->
+            assertEquals(a.top + 16f, b.top, 0.001f)
+        }
+        assertEquals(baseline.topRowTop + 16f, tallBar.topRowTop, 0.001f)
+        assertEquals(baseline.contentEnd + 16f, tallBar.contentEnd, 0.001f)
+
+        val mixBase = baseline.sections.first { it.section.part == HomeBPart.MIX }
+        val mixShifted = tallBar.sections.first { it.section.part == HomeBPart.MIX }
+        assertEquals(
+            sceneTiltX(16f, mixShifted.section.height, 0f, animationsOn = true),
+            sceneTiltX(mixShifted.top, mixShifted.section.height, 0f, animationsOn = true),
+            0.001f,
+        )
+        assertTrue(
+            sceneTiltX(mixShifted.top, mixShifted.section.height, 0f, animationsOn = true) <
+                sceneTiltX(mixBase.top, mixBase.section.height, 0f, animationsOn = true),
+        )
+
+        val pixel = homeBPagePlacement(layout, full, HomeTopButtons.WITH_NAMES, statusInsetDp = 42f, scale = 412f / 392f)
+        assertEquals(0f, pixel.statusShift, 0.001f)
     }
 }
