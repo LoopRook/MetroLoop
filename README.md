@@ -1,4 +1,4 @@
-# MetroLoop preview page
+# Ander preview page
 
 A static page with two working phone demos. No build step, no framework, nothing loaded from another site.
 Every cover, artist, song and show on it is made up.
@@ -20,5 +20,5 @@ Then go to http://localhost:8000/
 - `share.jpg`: the 1200 by 630 picture for link previews. `python tools/make_share.py` redraws it from `tools/share.html`.
 - `fonts/`: Inter, with its licence (`OFL.txt`).
 
-All links are relative, so the folder works under a sub-path such as `/MetroLoop/`.
-The page address in the share tags is `https://looprook.github.io/MetroLoop/`.
+All links are relative, so the folder works under a sub-path such as `/Ander/`.
+The page address in the share tags is `https://looprook.github.io/Ander/`.

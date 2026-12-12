@@ -1,4 +1,4 @@
-/* MetroLoop preview page. Plain script, no libraries. */
+/* Ander preview page. Plain script, no libraries. */
 (() => {
   const $ = (s, e = document) => e.querySelector(s);
   const $$ = (s, e = document) => [...e.querySelectorAll(s)];
