@@ -168,4 +168,8 @@
     <string name="metroloop_home_cube_sides_acrylic">Acrylic</string>
     <string name="metroloop_home_cube_sides_plain">Plain</string>
     <string name="metroloop_home_cube_sides_cover_art">Cover art</string>
+    <!-- T52: the web of style B's page (debug builds only). -->
+    <string name="metroloop_homeb_web_heading">Go somewhere new</string>
+    <string name="metroloop_homeb_web_help">Tap an artist to go there.</string>
+    <string name="metroloop_homeb_web_open_artist">Open %1$s</string>
 </resources>

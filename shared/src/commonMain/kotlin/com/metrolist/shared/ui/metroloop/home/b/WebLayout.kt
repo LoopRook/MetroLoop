@@ -24,13 +24,15 @@ const val WEB_AREA_HEIGHT = 404f
 /** The cover's draw size before [WebNode.scale], design units. */
 const val WEB_NODE_SIZE = 124f
 
-private const val CENTRE_X = 196f
-private const val CENTRE_Y = 184f
+/** Where the middle cover sits, in the web area. */
+internal const val WEB_CENTRE_X = 196f
+internal const val WEB_CENTRE_Y = 184f
+
 private const val CENTRE_SCALE = 1.22f
 private const val AROUND_SCALE = 0.6f
 
 /** Where the covers around the middle go, in the order the picks list them: above, right, below right, below left, left. */
-private val AROUND_PLACES =
+private val AroundPlaces =
     listOf(
         196f to 42f,
         328f to 140f,
@@ -45,14 +47,14 @@ private val AROUND_PLACES =
  * it close up so no place is left empty.
  */
 fun webNodes(stop: WebStop): List<WebNode> {
-    val out = ArrayList<WebNode>(AROUND_PLACES.size + 1)
-    out += WebNode(stop.centre.id, CENTRE_X, CENTRE_Y, CENTRE_SCALE, centre = true)
-    val seen = HashSet<String>(AROUND_PLACES.size + 1)
+    val out = ArrayList<WebNode>(AroundPlaces.size + 1)
+    out += WebNode(stop.centre.id, WEB_CENTRE_X, WEB_CENTRE_Y, CENTRE_SCALE, centre = true)
+    val seen = HashSet<String>(AroundPlaces.size + 1)
     seen += stop.centre.id
     for (artist in stop.around) {
-        if (out.size > AROUND_PLACES.size) break
+        if (out.size > AroundPlaces.size) break
         if (artist.id.isBlank() || !seen.add(artist.id)) continue
-        val (x, y) = AROUND_PLACES[out.size - 1]
+        val (x, y) = AroundPlaces[out.size - 1]
         out += WebNode(artist.id, x, y, AROUND_SCALE, centre = false)
     }
     return out
