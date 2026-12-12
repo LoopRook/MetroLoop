@@ -11,12 +11,10 @@ import android.provider.Settings.Global
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -28,14 +26,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.sp
 import com.metrolist.android.LocalAppAccountButton
 import com.metrolist.android.LocalMiniPlayerBottomInset
 import com.metrolist.android.LocalOpenPlayer
@@ -43,18 +38,19 @@ import com.metrolist.android.LocalStartupPresentation
 import com.metrolist.android.playback.LocalPlayerConnection
 import com.metrolist.shared.db.MusicDatabase
 import com.metrolist.shared.generated.resources.Res
-import com.metrolist.shared.generated.resources.metroloop_home_side_podcasts
 import com.metrolist.shared.generated.resources.metroloop_picks_mix
 import com.metrolist.shared.model.HomeSection
 import com.metrolist.shared.settings.Settings
 import com.metrolist.shared.ui.metroloop.home.HomeLook
 import com.metrolist.shared.ui.metroloop.home.b.HomeBActions
 import com.metrolist.shared.ui.metroloop.home.b.HomeBPage
+import com.metrolist.shared.ui.metroloop.home.b.HomeBPodcastActions
+import com.metrolist.shared.ui.metroloop.home.b.HomeBPodcastPage
 import com.metrolist.shared.ui.metroloop.home.b.HomeSide
 import com.metrolist.shared.ui.metroloop.home.b.HomeSideHolder
 import com.metrolist.shared.ui.metroloop.home.b.LocalHomeBAnimations
-import com.metrolist.shared.ui.metroloop.home.homeFontFamily
 import com.metrolist.shared.ui.metroloop.home.picks.HomePicksHolder
+import com.metrolist.shared.ui.metroloop.home.podcasts.PodcastHomeHolder
 import com.metrolist.shared.ui.navigation.LocalNavigator
 import com.metrolist.shared.ui.navigation.Screen
 import kotlinx.coroutines.flow.Flow
@@ -93,10 +89,14 @@ fun HomeBRoute(
     LaunchedEffect(podcastsHidden) { sideState.refresh() }
     val sideChoice by sideState.side.collectAsState()
     val side = if (podcastsHidden) HomeSide.MUSIC else sideChoice
+    // T57: the podcast side's state, refreshed each time the side is shown (the service keeps its own once-a-day rule).
+    val podcastHome = remember(database) { PodcastHomeHolder.get(database) }
+    val podcastState by podcastHome.state.collectAsState()
     val podcastScroll = rememberScrollState(HomeSideHolder.podcastScrollValue)
     LaunchedEffect(podcastScroll) {
         snapshotFlow { podcastScroll.value }.collect { HomeSideHolder.podcastScrollValue = it }
     }
+    LaunchedEffect(podcastHome, side) { if (side == HomeSide.PODCASTS) podcastHome.refresh() }
     var lastScrollToTopEvent by rememberSaveable { mutableLongStateOf(-1L) }
     LaunchedEffect(scrollToTopEvents) {
         scrollToTopEvents.collect { event ->
@@ -145,6 +145,20 @@ fun HomeBRoute(
                 },
             )
         }
+    val podcastActions =
+        remember(podcastHome, navigator, playerConnection, openPlayer) {
+            HomeBPodcastActions(
+                // An episode always plays alone: an empty queue would add Metrolist's radio. It resumes where it was stopped.
+                play = { song ->
+                    playerConnection?.playQueue(listOf(song), 0)
+                    openPlayer()
+                },
+                openShow = { navigator.navigate(Screen.Podcast(it)) },
+                openSaved = { navigator.navigate(Screen.AutoPlaylist("SE")) },
+                choose = {},
+                fits = { podcastHome.fits(it) },
+            )
+        }
     // T58: the podcast side fades in over music in 300 ms; instant with animations off. Music stays composed underneath.
     val podcastAlpha by animateFloatAsState(
         targetValue = if (side == HomeSide.PODCASTS) 1f else 0f,
@@ -172,21 +186,22 @@ fun HomeBRoute(
                 )
             }
             if (podcastAlpha > 0f) {
-                // Plain label until the podcast page is built (T57). The overlay swallows taps while it fades.
+                // The overlay swallows taps while it fades; the page draws its own opaque background.
                 Box(
                     Modifier
                         .fillMaxSize()
                         .graphicsLayer { alpha = podcastAlpha }
-                        .background(look.background)
                         .pointerInput(Unit) { detectTapGestures { } },
-                    contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        text = stringResource(Res.string.metroloop_home_side_podcasts),
-                        color = look.ink,
-                        fontFamily = homeFontFamily(),
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 32.sp,
+                    HomeBPodcastPage(
+                        state = podcastState,
+                        look = look,
+                        actions = podcastActions,
+                        top = settings.metroLoopHomeTopButtonsB,
+                        cubeSides = settings.metroLoopHomeCubeSidesB,
+                        scroll = podcastScroll,
+                        bottomInset = LocalMiniPlayerBottomInset.current,
+                        accountButton = accountButton,
                     )
                 }
             }
